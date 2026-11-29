@@ -5,6 +5,12 @@
 //   node scripts/biome-preview.mjs out.png "seed=7&biome=downs&level=0&budget=300000&jump=4000&kmh=0" [WxH]
 //   extra options: beat=<mast spacing m>, tint=r,g,b (time-of-day tint), hour=<0..24 passed to generators>
 //   night: add  tint=0.2,0.22,0.3&haze=0.02,0.03,0.06&hour=23  (splats with a channel >= 0.97 are lights and keep their colour)
+//   for finding out what a patch of the picture is made of:
+//     proto=/abs/path/copy.js  draw a copy of a biome file instead of the registered one (its first export named
+//                              ...Biome). Give a pass's splats a loud colour in the copy, or set palette.underlay
+//                              to pure green, and the picture says which pass drew a patch, or that nothing did.
+//     beatSeq=0..3             the tree groups' beat, pinned at its peak (MOVE.GROVE and MOVE.BEAT swell 1.42x; no hop, no glow)
+//     tags=1                   colour splats by tree group, grey for MOVE.STILL, everything else dimmed
 import fs from 'fs';
 import zlib from 'zlib';
 const APP = new URL('../src/window', import.meta.url).href;
@@ -18,7 +24,9 @@ const out = process.argv[2];
 const q = new URLSearchParams(process.argv[3] || '');
 const [W, H] = (process.argv[4] || '960x540').split('x').map(Number);
 const seed = hashString(q.get('seed') || '7');
-const biome = getBiome(q.get('biome') || 'downs');
+const proto = q.get('proto') && await import(q.get('proto') + '?' + Date.now());
+const biome = proto ? proto[Object.keys(proto).find((k) => k.endsWith('Biome'))] : getBiome(q.get('biome') || 'downs');
+const BSEQ = q.has('beatSeq') ? Number(q.get('beatSeq')) : null, TAGS = q.get('tags') === '1';
 const level = Number(q.get('level') || 0);
 const budget = Number(q.get('budget') || 300000);
 const travelled = Number(q.get('jump') || 0);
@@ -48,7 +56,13 @@ for (const layer of LAYERS) {
       x0, length: layer.chunkLen, zNear: layer.zNear, zFar: layer.zFar, count, index, terrain, palette: biome.palette,
       dials: { ...LEVELS[level] }, level, beatMetres: beat, layer: layer.name, seed, hour: Number(q.get("hour") || 12),
     };
-    const emit = (x, y, z, sx, sy, sz, r, g, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1) => splats.push([x0 + x, y, z, sx, sy, sz, r, g, b, o, qx, qy, qz, qw]);
+    const emit = (x, y, z, sx, sy, sz, r, g, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = 10, mv = 0) => {
+      const cls = mv & 15, grp = (mv >> 4) & 3;
+      // (as sparkPatch.js lights tree group g: fract(g / 4 + beatSeq * 0.382) <= 0.4)
+      if (BSEQ != null && (cls === 6 || (cls === 15 && ((grp * 0.25 + BSEQ * 0.382) % 1) <= 0.4))) { sx *= 1.42; sy *= 1.42; sz *= 1.42; y += 0.3 * sy; }
+      if (TAGS) { const t = cls === 15 ? [[0.95, 0.25, 0.15], [0.95, 0.47, 0.43], [0.95, 0.69, 0.71], [0.95, 0.91, 0.99]][grp] : cls === 13 ? [0.2, 0.2, 0.2] : null; if (t) { r = t[0]; g = t[1]; b = t[2]; } else { r *= 0.3; g *= 0.3; b *= 0.3; } }
+      splats.push([x0 + x, y, z, sx, sy, sz, r, g, b, o, qx, qy, qz, qw]);
+    };
     const t0 = performance.now();
     const gen = (biome.generators[layer.name])(ctx, emit);
     while (!gen.next().done);
@@ -81,6 +95,13 @@ const img = new Float32Array(W * H * 3);
 for (let y = 0; y < H; y++) {
   const t = Math.min(1, Math.max(0, ((H - y) / H - 0.45) / 0.55)); const s = t * t * (3 - 2 * t);
   for (let x = 0; x < W; x++) { const i = (y * W + x) * 3; img[i] = 0.72 + (0.25 - 0.72) * s; img[i + 1] = 0.8 + (0.45 - 0.8) * s; img[i + 2] = 0.88 + (0.8 - 0.88) * s; }
+  // the engine's underlay below the horizon: haze at the horizon to palette.underlay * tint a little
+  // way down. It is what shows through a hole in the land.
+  if (y >= H / 2) {
+    const ul = (biome.palette && (biome.palette.underlay || biome.palette.ground)) || [0.3, 0.38, 0.2];
+    const v = (y + 0.5 - H / 2) / (H / 2), tt = Math.min(1, v / 0.3), k = tt * tt * (3 - 2 * tt);
+    for (let x = 0; x < W; x++) { const i = (y * W + x) * 3; for (let c = 0; c < 3; c++) img[i + c] = haze[c] + (ul[c] * tint[c] - haze[c]) * k; }
+  }
 }
 let drawn = 0;
 for (const sp of splats) {
