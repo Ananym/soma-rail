@@ -5,10 +5,13 @@
 // motorway drifting nearer and farther, on a low bank or in a shallow cutting, now and then
 // swinging away behind a belt of trees. It is unlit between junctions and lit around them, so the
 // view runs dark stretch, lit stretch: tall columns every 40 m with sodium or LED heads and the
-// pools they throw on the tarmac. Traffic is long-exposure light: white trails along the
-// carriageway nearer the line (coming towards us), red along the other, in bunches. Gantries,
-// blue signs, marker posts, overbridges, junctions with slip roads and lit roundabouts, a service
-// area now and then, a lorry with its hazards on the hard shoulder.
+// pools they throw on the tarmac. Traffic runs on every lane (kit MOVE.TRAFFIC): cars and lorries
+// with bodies (kit trafficBody, drawn 1.35 times life size) and their lamps, white headlamps on the
+// carriageway nearer the line (coming towards us), red tail lamps on the other; with motion off
+// the lamp lines show as long-exposure trails. The slip roads, roundabouts and the out road keep
+// static trails. Gantries, blue signs, marker posts, overbridges, junctions with slip roads and
+// lit roundabouts, a service area now and then, a lorry with its hazards on the hard shoulder.
+// Scrub on the motorway's banks, thick on the far one, its face lit where it stands under lamps.
 // Beyond: farms with a lit window and a yard light, villages as clusters of warm points with a
 // floodlit church, a line of pylons, a distant A-road; and on the low horizon, sparse landmarks
 // each with its own light: a town and its low glow, a floodlit cathedral, a TV mast with red
@@ -21,7 +24,12 @@
 // a fifth at night). Lights are KIND.LIGHT with their brightest channel pinned at 1.0 and dimmed only
 // by opacity; lit surfaces (pools on the road, floodlit stone, lit canopies) are faint light splats.
 // Lights switch on with the hour the chunk was built at (ctx.hour); by day the same geometry stands
-// unlit.
+// unlit. Trees and scrub catch the moon: a thin rim of faint light on their tops.
+//
+// The beat: every star on the kick (sky.starsOnKick); every plant on the kick in turns (kit grove():
+// trees on groups 0 and 2, hedges, scrub and bushes on 1 and 3, neighbours alternating, so half of
+// each answer on every beat); the marker posts' reflectors in turns (kit chorus()); the lights on
+// the hats, the lamp columns in a chase along the road. Vehicles are rigid and never swell.
 //
 // Structure (as karst.js): one pure layout of WORLD x, hashed from the world seed and cached per
 // terrain: the motorway's course (distance and level along x), junctions, service areas, lit
@@ -41,7 +49,7 @@ import { makeTerrain } from '../terrain.js';
 import {
   KIND, MOVE, makeOut, worldSeed, worldRng, worldHash, cellsAround, groundY, detail, jitter, mul3, mix3, smooth,
   clamp, lerp, quatXTo, strut, hedge, broadleaf, house, overheadLine, fence, blob, bush, treeSplats,
-  facetRock,
+  facetRock, BODY, trafficBody, grove, chorus,
 } from './kit.js';
 import { downsLayout } from './downs.js';
 
@@ -715,18 +723,33 @@ function* climbingLamps(ctx, out, W, R, Ls, dz) {
   }
 }
 
-// Light trails: long-exposure traffic as thin ribbons of light over each lane, in bunches.
-// Near carriageway (towards the railway, traffic coming towards us): white; far: red.
+// Traffic: a lamp line over each lane (kit MOVE.TRAFFIC), along which the shader runs the vehicles'
+// lamps, and the body lines beside it. Near carriageway (towards the railway, traffic coming
+// towards us): white; far: red, the train's way. With motion off the lamp lines show as
+// long-exposure ribbons, in bunches. Topology's loops and its second motorway of light are lamps
+// only: a body there would be left on the road under lamps flying through the air.
 function trailI(ws, wx, lane, Ls) {
   const flow = (0.55 + 0.45 * noise1(wx / 2600, ws + 60)) * Ls.traffic;
   const bunch = smooth(0.24, 0.56, noise1((wx + lane * 713) / 150, ws + 61 + lane));
   if (bunch <= 0) return 0;
   return flow * bunch * (0.5 + 0.5 * noise1(wx / 19 + lane * 5.3, ws + 62));
 }
+// Vehicle bodies (kit.js trafficBody): one line of markers per part, laid at every lamp position of
+// a lane, which the shader shows only under a vehicle, in its paint, gliding with its lamps. Each
+// entry is [part, height of its middle above the road, half height], drawn BODY_K times life size:
+// the road lies 60 to 280 m out and some 10 m below the eye, where a car at life size is a sliver
+// of 6 to 20 px. (Lengths are the shader's: 4.2 m a car, 13 m a lorry.) Six lines cost six lamp
+// lines (6000 near-band splats a 200 m chunk, a tenth of it); below 0.7 of the default budget the
+// last two (a wheel and the top of a lorry's box) are left out.
+const BODY_K = 1.35;
+const BODY_LINES = [[BODY.LOWER, 0.58, 0.3], [BODY.CABIN, 1.18, 0.24], [BODY.BOX, 1.65, 0.45], [BODY.BOX, 2.35, 0.45], [BODY.WHEEL, 0.28, 0.24], [BODY.BOX, 3.05, 0.45]];
+// The lamp line's height above the road: a vehicle's lamps at the ends of its lower body.
+const LAMP_Y_HEAD = 0.62 * BODY_K, LAMP_Y_TAIL = 0.75 * BODY_K;
 function* trails(ctx, out, W, R, Ls, dz) {
   if (!Ls.on) return;
   const ws = W.ws;
   const st = 1.2 / Math.min(1, Math.sqrt(out.density));
+  const nBody = out.density < 0.7 ? 4 : BODY_LINES.length;
   const topo = dz.topology || 0;
   const loopy = (wx) => topo > 0 && noise1(wx / 1700, ws + 80) > 1 - 0.5 * topo;
   const doubled = (wx) => topo > 0 && noise1(wx / 2300, ws + 81) > 1 - 0.38 * topo;
@@ -745,7 +768,7 @@ function* trails(ctx, out, W, R, Ls, dz) {
       const I = trailI(ws, wx, lane, Ls);
       const d = D + c * (LANES[k] + 0.3 * (noise1(wx / 41, ws + 63 + lane) - 0.5));
       const col = c < 0 ? (k === 1 ? HEAD2 : HEAD) : TAIL;
-      const y = Y + (c < 0 ? 0.62 : 0.78);
+      const y = Y + (c < 0 ? LAMP_Y_HEAD : LAMP_Y_TAIL);
       const r = Math.max(0.06, 0.0007 * d) * (0.7 + 0.6 * I);
       const op = I < 0.04 ? 0.04 : Math.min(1, 0.45 + 0.7 * I);
       if (k === 1 && loopy(wx)) {
@@ -762,7 +785,13 @@ function* trails(ctx, out, W, R, Ls, dz) {
       }
       if (!inside || !inBand(ctx, d)) continue;
       out(wx - ctx.x0, y, -d, st * 0.72, r, r, col[0], col[1], col[2], op, q[0], q[1], q[2], q[3], KIND.LIGHT, MOVE.TRAFFIC_0 + k);
-      // (lorries are drawn by the shader, as longer vehicles with amber markers, in this lane)
+      // (lorries are drawn by the shader, as longer vehicles with amber markers, mostly in lane 2)
+      // The bodies: a tenth of a metre behind the lamps, so a lamp at a body's end draws over it.
+      // The far carriageway (red line) runs the train's way.
+      for (let p = 0; p < nBody; p++) {
+        const B = BODY_LINES[p];
+        trafficBody(out, wx - ctx.x0, Y + B[1] * BODY_K, -(d + 0.1), st, B[2] * BODY_K, B[0], c > 0, k, q);
+      }
       if (doubled(wx)) {
         // topology: a second motorway of light running above the first
         const lift = 24 + 8 * topo;
@@ -803,14 +832,15 @@ function* furniture(ctx, out, W, R, Ls, dz) {
     nat(out, x, Y + 0.03, D + EDGE, sx, 0.02, 0.1, [0.62, 0.62, 0.6], 1, KIND.GROUND);
     if (out.due()) yield;
   }
-  // marker posts every 100 m on both verges, with a reflector catching the traffic
-  for (const { wx0 } of cellsAround(ctx, 100, 0)) {
+  // marker posts every 100 m on both verges, with a reflector catching the traffic; the reflectors
+  // answer the beat in turns (kit chorus(): a few of eight groups on each beat), post by post
+  for (const { i, wx0 } of cellsAround(ctx, 100, 0)) {
     rAt(R, wx0);
     for (const c of [-1, 1]) {
       const d = RD + c * 18.8, x = wx0 - ctx.x0;
       if (!inBand(ctx, d)) continue;
       nat(out, x, RY + 0.5, d, 0.07, 0.5, 0.07, [0.74, 0.74, 0.72]);
-      if (Ls.on) L(out, x, RY + 0.85, d - 0.1, Math.max(0.07, 0.0008 * d), Math.max(0.07, 0.0008 * d), 0.04, c < 0 ? WHITE : AMBER, 0.55);
+      if (Ls.on) L(out, x, RY + 0.85, d - 0.1, Math.max(0.07, 0.0008 * d), Math.max(0.07, 0.0008 * d), 0.04, c < 0 ? WHITE : AMBER, 0.55, chorus((i * 3 + (c > 0 ? 4 : 0)) & 7));
     }
   }
 }
@@ -1064,12 +1094,12 @@ function* junctionNearBand(ctx, out, W, R, Ls, dz) {
       const wx = j.jx + (J_RING + 6.5) * Math.cos(a), d = dc + (J_RING + 6.5) * Math.sin(a);
       yield* sideLamp(ctx, out, wx - ctx.x0, Tc, d, col, Ls, 10, 4.5 * Math.sin(a));
     }
-    // the island: a low mound with a few shrubs
+    // the island: a low mound with a few shrubs, on the beat in turns, lit by the ring of lamps
     const r = makeRng(hashInts(j.seed, 5, c));
-    for (let k = 0; k < 6; k++) {
+    for (let k = 0; k < 7; k++) {
       const a = r() * Math.PI * 2, rr = (J_RING - 7) * Math.sqrt(r());
       const d = dc + rr * Math.sin(a);
-      if (inBand(ctx, d)) yield* bush(ctx, out, x + rr * Math.cos(a), d, 3 + 3 * r(), 1.5 + r(), { rng: r, color: PAL.scrub });
+      if (inBand(ctx, d)) yield* shrub(ctx, out, x + rr * Math.cos(a), Tc + 0.3, d, 3 + 3 * r(), 1.5 + r(), { rng: r, color: PAL.scrub }, plantGroup(k), Ls.on ? col : null, 0.6);
     }
   }
   // the road leaving the far roundabout: lamps either side for 640 m, trails all the way
@@ -1195,6 +1225,18 @@ function* serviceArea(ctx, out, W, R, Ls, dz) {
       }
     }
   }
+  // a planted strip along the front of the car park, in the floodlights' light, on the beat in turns
+  // (drawn from its own rng, so everything placed after it stays where it was)
+  {
+    const pr = makeRng(hashInts(s.seed, 7)), pd = D + 84;
+    if (inBand(ctx, pd)) {
+      for (let k = 0; k < 30; k++) {
+        const px = x - 150 + k * 7 + (pr() - 0.5) * 3, w = 2.6 + 2 * pr(), h = 1.4 + 1.4 * pr();
+        if (pr() < 0.15) continue;
+        yield* shrub(ctx, out, px, Tp - 0.1, pd + (pr() - 0.5) * 2, w, h, { rng: pr, color: jitter(PAL.scrub, pr, 0.12) }, plantGroup(k), Ls.on ? LED : null, 0.55);
+      }
+    }
+  }
   // car park and lorry park: tall floodlights with pools, rows of dark parked vehicles
   for (let k = 0; k < 8; k++) {
     const fx = x - 140 + k * 40, fd = D + 92 + (k & 1) * 4;
@@ -1286,6 +1328,96 @@ function* shoulderStops(ctx, out, W, R, Ls) {
 // The countryside
 // ---------------------------------------------------------------------------------------------
 
+// Plants on the beat, in turns (kit grove()). The land lies below the eye, so the raised rule moves
+// none of it: every plant is tagged by hand. Trees take groups 0 and 2, hedges and bushes 1 and 3
+// (two apart, so never lit together), each individual one or the other of its pair by its place,
+// so that neighbours alternate and on every beat half the trees and half the hedges answer.
+// Every splat of a plant carries its one group. The woods of the mid and far bands (clumps) are
+// masses, not crowns, and stay still.
+const moveOuts = new WeakMap();
+function withMove(out, move) {
+  let byMove = moveOuts.get(out);
+  if (!byMove) { byMove = new Map(); moveOuts.set(out, byMove); }
+  let m = byMove.get(move);
+  if (m) return m;
+  m = (x, y, z, sx, sy, sz, r, g, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, mv = 0) => out(x, y, z, sx, sy, sz, r, g, b, o, qx, qy, qz, qw, kind, mv || move);
+  wrapLike(m, out);
+  byMove.set(move, m);
+  return m;
+}
+function wrapLike(m, out) {
+  m.q = (x, y, z, sx, sy, sz, c, o, q, k) => m(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, k);
+  m.due = out.due; m.left = out.left; m.density = out.density; m.detailK = out.detailK; m.ctx = out.ctx;
+  Object.defineProperty(m, 'n', { get: () => out.n });
+  Object.defineProperty(m, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
+}
+// A hedge answers in lengths of HEDGE_CELL metres of world x, neighbouring lengths on the other
+// group of the pair (and the next row of hedges a length out of step), so a hedge line ripples.
+const HEDGE_CELL = 13.3;
+const alongOuts = new WeakMap();
+function hedgeOut(ctx, out, row) {
+  let byRow = alongOuts.get(out);
+  if (!byRow) { byRow = new Map(); alongOuts.set(out, byRow); }
+  const key = row & 1;
+  let m = byRow.get(key);
+  if (m) return m;
+  const x0 = ctx.x0;
+  m = (x, y, z, sx, sy, sz, r, g, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, mv = 0) =>
+    out(x, y, z, sx, sy, sz, r, g, b, o, qx, qy, qz, qw, kind, mv || grove(1 + 2 * ((Math.floor((x0 + x) / HEDGE_CELL) + key) & 1)));
+  wrapLike(m, out);
+  byRow.set(key, m);
+  return m;
+}
+const treeGroup = (alt) => 2 * (alt & 1);           // 0 or 2
+const plantGroup = (alt) => 1 + 2 * (alt & 1);      // 1 or 3
+const hashAlt = (W, wx, d) => hashInts(W.ws, 977, Math.round(wx), Math.round(d)) & 1;
+
+// Moonlight on a crown. The moon hangs high in the sky beyond (as on the stones, hengeStone), so at
+// night a tree's top catches a thin cold rim. Without it a tree is black on black and its turn on
+// the beat shows nothing: the rim shows the crown's outline, and the crown swells and hops under it.
+const MOON = [0.82, 0.86, 0.9];
+// A faint light (a moonlit rim, a lamp-lit face): the colour raised to a light's (brightest channel
+// 1.0, so the night tint leaves it alone; a colour between 0.8 and 0.97 is not allowed) and drawn at
+// 0.41 of the opacity, which over the dark land shows it at about what a 0.9 surface would keep at
+// night. Being a light it answers the hats with the other lights, not its plant's grove (the shader
+// gives a light no grove), so it keeps the plant's tag only for the record.
+function dim(out, x, y, z, sx, sy, sz, c, o, move) {
+  const m = Math.max(c[0], c[1], c[2]);
+  return out(x, y, z, sx, sy, sz, c[0] / m, c[1] / m, c[2] / m, o * 0.41, 0, 0, 0, 1, KIND.LIGHT, move);
+}
+function moonRim(out, x, cy, d, rx, ry, move, seed, k = 1) {
+  const r = makeRng(seed), n = clamp(Math.round(rx * 2.2), 4, 12);
+  const s = Math.max(rx * 0.32, 0.0008 * d), sy = Math.max(ry * 0.16, 0.0006 * d);
+  for (let i = 0; i < n; i++) {
+    const a = Math.PI * (0.2 + 0.6 * (i + r()) / n);      // across the upper arc
+    dim(out, x + Math.cos(a) * rx * 0.82, cy + Math.sin(a) * ry * 0.9, -(d + rx * 0.15), s, sy, s * 0.6, MOON, (0.55 + 0.25 * r()) * k, move);
+  }
+}
+// A broadleaf tree on the beat (group g), with its moonlit rim when the lights are on.
+function* tree(ctx, out, W, Ls, x, d, opts, g) {
+  const mv = grove(g);
+  const y0 = opts.y != null ? opts.y : groundY(ctx, x, d) - 0.2;
+  yield* broadleaf(ctx, withMove(out, mv), x, d, { ...opts, y: y0 });
+  if (!Ls.on) return;
+  const H = opts.height || 12, Wc = Math.min(opts.crown || H * 0.75, H * 1.1);
+  moonRim(out, x, y0 + H - Wc * 0.5 * 0.85, d, Wc * 0.5, Wc * 0.5 * 0.85, mv, hashInts(W.ws, 991, Math.round((ctx.x0 + x) * 4), Math.round(d * 4)), Ls.night);
+}
+// A shrub on the beat (group g) at height y, and, standing in a lamp's light (k > 0, colour col),
+// its lit face: a few splats of faint light on the side towards the camera (and the lamps), so
+// that it shows at night and its outline shows as it swells.
+function* shrub(ctx, out, x, y, d, w, h, opts, g, col = null, k = 0) {
+  const mv = grove(g), o = withMove(out, mv);
+  const rng = opts.rng;
+  yield* blob(ctx, o, x, y + h * 0.3, d, w / 2, h * 0.7, w / 2 * 0.7, { n: opts.n || Math.max(3, Math.round(treeSplats(out, d, w) * 0.6)), color: opts.color, rng, kind: KIND.HEDGE, inner: 0.4 });
+  if (!col || k <= 0.02) return;
+  const m = Math.max(3, Math.round(w * 1.5)), m0 = Math.max(col[0], col[1], col[2]);
+  const c = mul3(col, 0.9 / m0), s = Math.max(Math.min(w, h) * 0.22, 0.0008 * d);
+  for (let i = 0; i < m; i++) {
+    const a = rng() * Math.PI, v = 0.15 + 0.75 * rng();
+    dim(out, x + Math.cos(a) * w * 0.38, y + h * (0.3 + 0.7 * v) * 0.9, -(d - w * 0.28 * Math.sin(a)), s, s * 0.8, s * 0.5, c, clamp(0.18 + 0.55 * k, 0, 0.75), mv);
+  }
+}
+
 // A farm: the house (front lit windows, a lit window in the gable), a barn and a yard light,
 // a car with its lights on at the gate, a tree behind.
 function* farmstead(ctx, out, W, f, Ls) {
@@ -1338,7 +1470,7 @@ function* farmstead(ctx, out, W, f, Ls) {
     }
   }
   // a tree behind the house
-  yield* broadleaf(ctx, out, x + (r() - 0.5) * 12, d + 9 + r() * 5, { height: 7 + 1.5 * r(), rng: r, color: PAL.foliage });
+  yield* tree(ctx, out, W, Ls, x + (r() - 0.5) * 12, d + 9 + r() * 5, { height: 7 + 1.5 * r(), rng: r, color: PAL.foliage }, treeGroup(f.seed));
 }
 function* farms(ctx, out, W, Ls) {
   for (let i = Math.floor((ctx.x0 - 50) / FMCELL); i <= Math.floor((ctx.x0 + ctx.length + 50) / FMCELL); i++) {
@@ -1365,7 +1497,7 @@ function* ponds(ctx, out, W) {
       if (out.due()) yield;
     }
     // reeds round the far edge
-    for (let k = 0; k < 6; k++) { const a = Math.PI * (0.1 + 0.8 * r()); yield* bush(ctx, out, x + Math.cos(a) * p.rx, p.pd + Math.sin(a) * p.rz, 2 + 2 * r(), 1.2, { rng: r, color: [0.22, 0.26, 0.12] }); }
+    for (let k = 0; k < 6; k++) { const a = Math.PI * (0.1 + 0.8 * r()); yield* bush(ctx, withMove(out, grove(plantGroup(k))), x + Math.cos(a) * p.rx, p.pd + Math.sin(a) * p.rz, 2 + 2 * r(), 1.2, { rng: r, color: [0.22, 0.26, 0.12] }); }
   }
 }
 
@@ -1385,12 +1517,12 @@ function* hedges(ctx, out, W, R, dLo, dHi, opts = {}) {
       if (R && d < 340 && !clearOfRoad(W, R, wx0 + P / 2, d, 30)) continue;
       const rng = worldRng(ctx, 7, k, i);
       const path = (t) => { const wx = wx0 + t * P; return [wx - ctx.x0, downsLayout.edgeD(F, k, wx)]; };
-      yield* hedge(ctx, out, path, P, { rng, height: 1.6 + 1.4 * noise1(wx0 / 900, W.ws + k), width: 2, gaps: present < 0.42 ? 0.6 : 0.15, wobbleSalt: k * 7, color: PAL.hedge, minR: opts.minR });
+      yield* hedge(ctx, hedgeOut(ctx, out, k), path, P, { rng, height: 1.6 + 1.4 * noise1(wx0 / 900, W.ws + k), width: 2, gaps: present < 0.42 ? 0.6 : 0.15, wobbleSalt: k * 7, color: PAL.hedge, minR: opts.minR });
       if (opts.trees !== false && d > (opts.treeFrom || 90)) {
         const pT = 0.12 + 0.25 * noise1(wx0 / 1400, W.ws + 17);
         if (rng() < pT) {
           const wx = wx0 + rng() * P, dd = downsLayout.edgeD(F, k, wx) + (rng() - 0.5) * 2;
-          yield* broadleaf(ctx, out, wx - ctx.x0, dd, { height: 6 + 2.5 * rng(), rng, color: PAL.foliage });
+          yield* tree(ctx, out, W, opts.Ls, wx - ctx.x0, dd, { height: 6 + 2.5 * rng(), rng, color: PAL.foliage }, treeGroup(i + k));
         }
       }
       if (out.n > out.limit) return;
@@ -1398,7 +1530,7 @@ function* hedges(ctx, out, W, R, dLo, dHi, opts = {}) {
   }
 }
 // Where the motorway swings away, a belt of trees on its near side hides it.
-function* shelterBelt(ctx, out, W, R) {
+function* shelterBelt(ctx, out, W, R, Ls) {
   for (const { i, wx0 } of cellsAround(ctx, 9, 6)) {
     roadDe(W, wx0);
     const away = smooth(0.78, 0.9, noise1(wx0 / 6400, W.ws + 13));
@@ -1407,12 +1539,60 @@ function* shelterBelt(ctx, out, W, R) {
     const r = worldRng(ctx, 121, i);
     const d = RD - 34 - 6 * r();
     if (!inBand(ctx, d) || r() > away) continue;
-    yield* broadleaf(ctx, out, wx0 + r() * 9 - ctx.x0, d, { height: 8 + 2 * r(), crown: 9 + 3 * r(), rng: r, color: PAL.foliage });
+    yield* tree(ctx, out, W, Ls, wx0 + r() * 9 - ctx.x0, d, { height: 8 + 2 * r(), crown: 9 + 3 * r(), rng: r, color: PAL.foliage }, treeGroup(i));
+    if (out.n > out.limit) return;
+  }
+}
+// How much of a lit stretch's lamps falls on a point o metres across the motorway (from its
+// centreline) at world x, 0..1: the nearest heads of motorwayLamps, 12 m up.
+function lampLight(R, st, wx, o) {
+  let k = 0;
+  for (let i = Math.round(wx / LSP) - 1; i <= Math.round(wx / LSP) + 1; i++) {
+    const lx = i * LSP;
+    if (!litIn(R.lit, lx) || (R.j && Math.abs(lx - R.j.jx) < 8)) continue;
+    for (const oh of st.central ? [-2.6, 2.6] : [i & 1 ? -15.6 : 15.6]) {
+      const dist = Math.hypot(wx - lx, o - oh, 10);
+      k = Math.max(k, Math.pow(Math.max(0, 1 - dist / 34), 1.5));
+    }
+  }
+  return k;
+}
+// Scrub planted on the motorway's banks, as English motorways have it: thick on the far bank, where
+// it stands behind the traffic and, in a lit stretch, in the lamps' light (its face painted lit);
+// low and broken on the near bank, so it never hides the near carriageway. On the beat in turns,
+// neighbours alternating. Unlit, a moonlit rim keeps it from being black on black.
+function* vergeScrub(ctx, out, W, R, Ls, dz) {
+  const obs = [];
+  for (let i = Math.floor((ctx.x0 - 60) / OCELL); i <= Math.floor((ctx.x0 + ctx.length + 60) / OCELL); i++) { const b = overbridge(W, i); if (b) obs.push(b.bx); }
+  for (const { i, wx0 } of cellsAround(ctx, 6.5, 4)) {
+    const r = worldRng(ctx, 131, i);
+    for (const c of [1, -1]) {
+      const wx = wx0 + r() * 6.5, u = r(), v = r(), sz = r(), hz = r();
+      if (u > (c > 0 ? 0.8 : 0.3)) continue;
+      if (R.j && Math.abs(wx - R.j.jx) < 560) continue;
+      if (c > 0 && R.s && Math.abs(wx - R.s.sx) < 620) continue;
+      if (obs.some((bx) => Math.abs(wx - bx) < 36)) continue;
+      rAt(R, wx);
+      const D = RD, Y = RY;
+      const T = W.H(wx, D + c * (VERGE + 3)), bw = 4 + 1.8 * Math.abs(Y - T);
+      const o = c * (VERGE + 0.8 + v * Math.max(1, (c > 0 ? bw + 3 : bw) - 0.5)), d = D + o;
+      if (!inBand(ctx, d)) continue;
+      surf(W, R, wx, d, W.H(wx, d));
+      if (ST !== S.BANK && ST !== S.VERGE && ST !== S.FIELD) continue;
+      const w = c > 0 ? 2.4 + 2.2 * sz : 1.6 + 1.4 * sz, h = c > 0 ? 1.6 + 1.6 * hz + (hz > 0.88 ? 1.4 : 0) : 0.8 + 0.5 * hz;
+      const g = plantGroup(i);
+      const st = Ls.on ? litIn(R.lit, wx) : null;
+      const k = st && c > 0 ? lampLight(R, st, wx, o) : 0;
+      const sr = worldRng(ctx, 132, i, c);
+      yield* shrub(ctx, out, wx - ctx.x0, SY - 0.15, d, w, h, { rng: sr, color: jitter(PAL.scrub, sr, 0.12) }, g, k > 0 ? stretchColor(st, dz) : null, k);
+      if (Ls.on && k < 0.3) moonRim(out, wx - ctx.x0, SY - 0.15 + h * 0.3, d, w * 0.5, h * 0.7, grove(g), hashInts(W.ws, 133, i, c), 0.75 * Ls.night * (1 - k / 0.3));
+    }
+    if (out.due()) yield;
     if (out.n > out.limit) return;
   }
 }
 // Copses: downs wood fields, as trees (near) beyond the road only.
-function* woods(ctx, out, W, R, dLo, dHi, sp) {
+function* woods(ctx, out, W, R, Ls, dLo, dHi, sp) {
   const F = W.F;
   for (let gd = Math.floor(dLo / sp); gd * sp < dHi; gd++) {
     for (let gx = Math.floor((ctx.x0 - 10) / sp); gx * sp < ctx.x0 + ctx.length + 10; gx++) {
@@ -1422,7 +1602,7 @@ function* woods(ctx, out, W, R, dLo, dHi, sp) {
       const f = downsLayout.fieldAt(F, wx, d);
       if (!f.wood) continue;
       if (R && d < 340 && !clearOfRoad(W, R, wx, d, 40)) continue;
-      yield* broadleaf(ctx, out, wx - ctx.x0, d, { height: 6.5 + 2 * tr(), crown: sp * 1.5, rng: tr, color: PAL.foliage, n: Math.max(3, Math.round(treeSplats(out, d, sp * 1.5) * 0.5)) });
+      yield* tree(ctx, out, W, Ls, wx - ctx.x0, d, { height: 6.5 + 2 * tr(), crown: sp * 1.5, rng: tr, color: PAL.foliage, n: Math.max(3, Math.round(treeSplats(out, d, sp * 1.5) * 0.5)) }, treeGroup(gx + gd));
       if (out.n > out.limit) return;
     }
   }
@@ -1521,9 +1701,9 @@ function* trackside(ctx, emit) {
   for (const { i, wx0 } of cellsAround(ctx, 8, 4)) {
     if (ctx.terrain.stretch(wx0, 260, 43) < 0.5) continue;
     const r = worldRng(ctx, 205, i);
-    if (r() < 0.5) yield* bush(ctx, out, wx0 + r() * 8 - ctx.x0, FOOT + 1.5 + r() * 2, 3 + 3 * r(), 0.6 + 0.9 * r(), { rng: r, color: PAL.scrub });
+    if (r() < 0.5) yield* bush(ctx, withMove(out, grove(plantGroup(i))), wx0 + r() * 8 - ctx.x0, FOOT + 1.5 + r() * 2, 3 + 3 * r(), 0.6 + 0.9 * r(), { rng: r, color: PAL.scrub });
   }
-  yield* hedges(ctx, out, W, null, FOOT + 3, ctx.zFar, { trees: false });
+  yield* hedges(ctx, out, W, null, FOOT + 3, ctx.zFar, { trees: false, Ls });
 
   // ground: ballast on the shelf, the bank, then the field at its foot
   out.limit = Infinity;
@@ -1572,9 +1752,10 @@ function* near(ctx, emit) {
   out.limit = ctx.count * 0.62;
   yield* farms(ctx, out, W, Ls);
   yield* ponds(ctx, out, W);
-  yield* shelterBelt(ctx, out, W, R);
-  yield* hedges(ctx, out, W, R, ctx.zNear, ctx.zFar, { treeFrom: 100 });
-  yield* woods(ctx, out, W, R, ctx.zNear, ctx.zFar, 9);
+  yield* shelterBelt(ctx, out, W, R, Ls);
+  yield* vergeScrub(ctx, out, W, R, Ls, dz);
+  yield* hedges(ctx, out, W, R, ctx.zNear, ctx.zFar, { treeFrom: 100, Ls });
+  yield* woods(ctx, out, W, R, Ls, ctx.zNear, ctx.zFar, 9);
   out.limit = Infinity;
   yield* fillLand(ctx, out, W, R, { dNear: ctx.zNear, dFar: ctx.zFar, power: 1.45, cover: 3.2 });
 }
@@ -1686,7 +1867,7 @@ function* villages(ctx, out, W, Ls, dz) {
     for (let k = 0; k < 8; k++) {
       const wx = v.cx + (r() - 0.5) * v.R * 2.4, d = v.dc + 10 + r() * v.R * 0.6;
       if (!inBand(ctx, d)) continue;
-      yield* broadleaf(ctx, out, wx - ctx.x0, d, { height: 7 + 2 * r(), rng: r, color: PAL.foliage, n: Math.max(4, Math.round(treeSplats(out, d, 10) * 0.4)) });
+      yield* tree(ctx, out, W, Ls, wx - ctx.x0, d, { height: 7 + 2 * r(), rng: r, color: PAL.foliage, n: Math.max(4, Math.round(treeSplats(out, d, 10) * 0.4)) }, treeGroup(k));
     }
   }
 }
@@ -1835,7 +2016,7 @@ function* mid(ctx, emit) {
   yield* scatterLights(ctx, out, W, Ls, 420, 0.22, 301);
   yield* landmarks(ctx, out, W, Ls, dz);
   yield* pylons(ctx, out, W);
-  yield* hedges(ctx, out, W, null, ctx.zNear, 1300, { trees: true, treeFrom: 300, minR: 0.5 });
+  yield* hedges(ctx, out, W, null, ctx.zNear, 1300, { trees: true, treeFrom: 300, minR: 0.5, Ls });
   yield* clumps(ctx, out, W, 150, Math.max(3, Math.round(14 * Math.sqrt(out.density))), ctx.count * 0.6);
   out.limit = Infinity;
   // the motorway's far bank, where it reaches past 300 m
@@ -2106,8 +2287,11 @@ export const motorwayBiome = {
   hours: [21.5, 3.5],
   holdHours: true,   // its lights are baked into the scenery: never let the clock run on into day
   // the night sky is the other half of this biome: more and fainter stars, the Milky Way, few
-  // clouds, and a horizon lowered in the frame so the sky has most of the window
-  sky: { stars: 1.25, deep: 1, milkyWay: 1, clear: 0.8, constellations: 1 },
+  // clouds, and a horizon lowered in the frame so the sky has most of the window. Every star
+  // answers the kick together (starsOnKick). The lights stay on the hats (no lightsOnKick): with
+  // the stars and the plants on the kick, lamps, signs and traffic on the hats are the counterpoint,
+  // and the lamp columns run their own chase along the road.
+  sky: { stars: 1.25, deep: 1, milkyWay: 1, clear: 0.8, constellations: 1, starsOnKick: 1 },
   horizon: 0.3,
   generators: { trackside, near, mid, far },
 };

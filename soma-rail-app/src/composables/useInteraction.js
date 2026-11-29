@@ -8,7 +8,10 @@ import { CONFIG } from '../config';
 const PANELS = '.now-playing, .channel-selector, .channel-modal, .view-controls, .hide-bar, .slow-notice, .credits-backdrop, .start-overlay, .resume-overlay';
 const TOUCH_FADE_DELAY = 7500;    // ms without a touch before the overlay fades on a touch screen
 
-export function useInteraction({ touch = null, running = null } = {}) {
+// `paused` (a ref, optional): with a mouse, the pause button. While it is set the score climbs as
+// it does under distraction, so the train brakes to a stand and the music fades with it; released,
+// it recovers as it does when the listener settles.
+export function useInteraction({ touch = null, running = null, paused = null } = {}) {
   const isTouch = () => !!(touch && touch.value);
   const mousePosition = ref({ x: 0, y: 0 });
   const lastMousePosition = ref({ x: 0, y: 0 });
@@ -154,8 +157,11 @@ export function useInteraction({ touch = null, running = null } = {}) {
       isMouseMoving.value = false;
     }
 
-    // Increase distraction if mouse is moving or window is not focused
-    if (isMouseMoving.value || !isFocused.value) {
+    // Increase distraction if mouse is moving or window is not focused (or the listener has paused)
+    if (paused && paused.value) {
+      distractionScore.value = Math.min(distractionScore.value + CONFIG.DISTRACTION_INCREMENT, CONFIG.DISTRACTION_MAX);
+      lastDistractionIncreaseTime.value = now - 2000;   // so the train pulls away at once when play is pressed
+    } else if (isMouseMoving.value || !isFocused.value) {
       // Increase with activity
       distractionScore.value = Math.min(
         distractionScore.value + CONFIG.DISTRACTION_INCREMENT,

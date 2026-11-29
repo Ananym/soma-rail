@@ -835,7 +835,7 @@ export function createSky(THREE) {
   const sunDirOut = new THREE.Vector3(0, 1, 0);
 
   function update(state) {
-    const { hour = 12, level = 0, dials = {}, time = 0, dt = 0, aspect = 16 / 9, fovDeg = 50, travelled = 0, energy = 0, beat = 0, sparkle = 0, sky: hint = null, shift = 0, motionT = 0, moving = true, twinkle = 1 } = state;
+    const { hour = 12, level = 0, dials = {}, time = 0, dt = 0, aspect = 16 / 9, fovDeg = 50, travelled = 0, energy = 0, beat = 0, beatBig = beat, sparkle = 0, sky: hint = null, shift = 0, motionT = 0, moving = true, twinkle = 1 } = state;
     U.uShift.value = shift;
     // A biome may ask for a richer night sky: { stars: brightness x, deep: 0..1 extra faint stars,
     // milkyWay: 0..1, clear: 0..1 fewer clouds, constellations: 1 figures that answer the beat },
@@ -905,7 +905,8 @@ export function createSky(THREE) {
     if (onset) { beatSeq = (beatSeq + 1) % 1024; if (twinkle > 0 && moving && meteorT < 0 && meteorWait <= 0 && beat > 0.7 && Math.random() < 0.3) startMeteor(aspect, shift); }
     lastBeat = beat;
     U.uBeatSeq.value = beatSeq;
-    U.uStarBeat.value = twinkle * beat;
+    // (starsOnKick: every star answers the kick together, instead of a third of them each beat)
+    U.uStarBeat.value = twinkle * (skyHint.starsOnKick ? 0.75 * beatBig : beat);
     meteorWait -= dt;
     if (twinkle > 0 && moving && meteorT < 0 && meteorWait <= -40 && Math.random() < dt / 30) startMeteor(aspect, shift);   // and without music, one every minute or so
     if (meteorT >= 0) { meteorT += dt / 0.75; if (meteorT >= 1) meteorT = -1; }
@@ -913,6 +914,7 @@ export function createSky(THREE) {
     U.uMeteorT.value = meteorT;
     // constellations: only where a biome asks, only while there are stars to see
     updateConstellations((skyHint.constellations || 0) > 0 && U.uStars.value > 0.003, twinkle > 0 && moving, onset, beat, dt, aspect, shift);
+    if (skyHint.starsOnKick) U.uFlareThr.value.set(0, 0);
     U.uStarThresh.value = 0.86 - 0.05 * (skyHint.deep || 0);
     U.uMilky.value = skyHint.milkyWay || 0;
     // under a deck the cumulus layer becomes ragged scud below it

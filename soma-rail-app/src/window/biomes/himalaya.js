@@ -21,6 +21,16 @@
 // are now built larger than life (village houses 1.6 times, monasteries 1.5, hamlet houses 1.4,
 // yaks 1.8 to 2.3, people 1.6) and nearer; shrines stand 31-40 m from the line every kilometre or
 // so, and a footpath with people on it runs the whole way along the near slope.
+// Sherpa trails (about one a kilometre): a pale path zigzagging up the nose of a spur of the wall
+// from expedition tents or a tea house on the floor to prayer flags at the top, a line of 8-25
+// porters, trekkers and pack yaks on it, a chorten at a switchback and often a rope team on the
+// snow above. Their figures grow with distance (2.5 times life low down, up to 5 high up).
+//
+// The beat (see groveOut): nothing answers in unison but the lights. Every tree, shrub, house,
+// hall, chorten, tent and lodge answers in turns on a grove pair, neighbours alternating, from the
+// trees by the line to the separate crowns of the forest on the wall; the alpine flowers and the
+// prayer wheels answer as a chorus; people and animals flash; flags flutter; the mountains, the
+// bridges and the ruined forts keep still.
 //
 // Structure (as karst.js): one pure layout of WORLD x and distance, hashed from the world seed and
 // cached per world: the valley profile, villages, monasteries, hamlets, flag sites, herds, blue
@@ -42,7 +52,7 @@
 import { hashInts, hashString, makeRng } from '../rng.js';
 import { makeTerrain } from '../terrain.js';
 import {
-  KIND, MOVE, makeOut, worldSeed, worldRng, cellsAround, detail, shade, jitter, mul3, mix3, smooth,
+  KIND, MOVE, grove, chorus, makeOut, worldSeed, worldRng, cellsAround, detail, shade, jitter, mul3, mix3, smooth,
   clamp, lerp, norm3, quatXTo, quatYaw, quatUpTo, quatMul, quatAxis, quatPitch, overheadLine, blob, strut, house,
   rotY, SUN,
   facetRock,
@@ -764,7 +774,7 @@ function* lineShrines(ctx, out, W, dLo, dHi) {
   for (let i = Math.floor((ctx.x0 - 60) / LSCELL); i <= Math.floor((ctx.x0 + ctx.length + 60) / LSCELL); i++) {
     const s = lineShrine(W, i);
     if (!s || !inX(ctx, s.wx, 60)) continue;
-    for (const c of s.chortens) if (inD(c.d, dLo, dHi) && inX(ctx, c.wx, 8)) yield* drawChorten(ctx, out, W, c, { white: c.white });
+    for (let k = 0; k < s.chortens.length; k++) { const c = s.chortens[k]; if (inD(c.d, dLo, dHi) && inX(ctx, c.wx, 8)) yield* drawChorten(ctx, groveOut(out, s.chortens.length > 2 ? 1 + 2 * (k & 1) : gSeed(1, c.seed)), W, c, { white: c.white }); }
     for (const p of s.poles) if (inD(p.d, dLo, dHi) && inX(ctx, p.wx, 5)) yield* flagPole(ctx, out, W, p);
     for (const st of s.strings) yield* flagString(ctx, out, st, dLo, dHi);
     if (s.mani && inD(s.mani.d, dLo, dHi) && inX(ctx, s.mani.wx, s.mani.len)) yield* maniWall(ctx, out, W, s.mani);
@@ -1575,7 +1585,7 @@ function* flagPole(ctx, out, W, p, kind = KIND.OTHER) {
 // ears or a saddle blanket. Built from a handful of shaped splats so it reads at 40-150 m.
 //   o: { yaw (heading in the x-d plane), k (scale), col, graze, tassel, blanket, white, lod, kind }
 // Animals have no KIND of their own: they answer the beat through MOVE.FLASH on every splat
-// (they brighten, they do not swell). Floating houses go through beatOut (MOVE.BEAT).
+// (they brighten, they do not swell).
 function moveOut(out, key, move) {
   if (out[key]) return out[key];
   const b = (x, y, z, sx, sy, sz, r, g, bb, o, qx, qy, qz, qw, k) => out(x, y, z, sx, sy, sz, r, g, bb, o, qx, qy, qz, qw, k, move);
@@ -1584,8 +1594,28 @@ function moveOut(out, key, move) {
   out[key] = b;
   return b;
 }
-function beatOut(out) { return moveOut(out, 'beatOut', MOVE.BEAT); }
 function flashOut(out) { return moveOut(out, 'flashOut', MOVE.FLASH); }
+// The split beat (kit.js grove()): each beat lights two neighbouring groups of the four, so it
+// lights exactly one of every pair two apart (0 and 2, or 1 and 3). A kind given a pair therefore
+// answers with half of itself on every beat and the other half on the next, and a thing takes one
+// of its pair from its place in the world (a hash of its seed, or the parity of its cell), so that
+// neighbours of one kind alternate. Every splat of the thing goes through its one groveOut.
+//   pair 0: firs and blue pines, juniper, houses and halls, tents
+//   pair 1: birches, poplars, willows, apricots, rhododendron, chortens
+// (unlike moveOut, a splat that already has a motion keeps it: the flags on a lodge flutter, its
+// smoke billows and the people at it flash; and lights answer the beat by themselves)
+function groveOut(out, g) {
+  const key = 'groveOut' + (g & 3);
+  if (out[key]) return out[key];
+  const mv = grove(g);
+  const b = (x, y, z, sx, sy, sz, r, gg, bb, o, qx, qy, qz, qw, k, m) => out(x, y, z, sx, sy, sz, r, gg, bb, o, qx, qy, qz, qw, k, m || (k === KIND.LIGHT ? 0 : mv));
+  b.due = out.due; b.density = out.density; b.detailK = out.detailK; b.ctx = out.ctx;
+  b.q = (x, y, z, sx, sy, sz, c, o, q, kind) => b(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, kind);
+  out[key] = b;
+  return b;
+}
+const gOf = (pair, u) => pair + (u < 0.5 ? 0 : 2);
+const gSeed = (pair, seed) => gOf(pair, hh(seed | 0, 3, 1717));
 function* yak(ctx, out, wx, y, d, o) {
   out = flashOut(out);
   const k = o.k || 1, kind = o.kind != null ? o.kind : KIND.OTHER;
@@ -1847,16 +1877,17 @@ function* villages(ctx, out, W, dLo, dHi, opts = {}) {
     // on the steep wall a tier lifted straight up would only lie against the slope above it: it
     // drifts out over the valley as well, so the sky or the wall shows under it
     const fwd = floating ? Math.min(150, lift * 1.2) : 0;
-    for (const hz of v.houses) {
-      const fl = floating && hz.tier === v.floatTier;
+    // (the houses of a tier are listed along it, so alternate ones answer alternate beats)
+    for (let j = 0; j < v.houses.length; j++) {
+      const hz = v.houses[j], fl = floating && hz.tier === v.floatTier, go = groveOut(out, j & 1 ? 2 : 0);
       if (!inD(hz.d - (fl ? fwd : 0), dLo, dHi) || !inX(ctx, hz.wx, 20)) continue;
-      if (fl) yield* houseOf(ctx, beatOut(out), W, { ...hz, d: hz.d - fwd }, { lit, y: minGround(W, hz), lift, kind: KIND.SURREAL });
-      else yield* houseOf(ctx, out, W, hz, { lit, kind: KIND.BUILDING, k: out.density > 1.2 ? 0.7 : 1 });
+      if (fl) yield* houseOf(ctx, go, W, { ...hz, d: hz.d - fwd }, { lit, y: minGround(W, hz), lift, kind: KIND.SURREAL });
+      else yield* houseOf(ctx, go, W, hz, { lit, kind: KIND.BUILDING, k: out.density > 1.2 ? 0.7 : 1 });
     }
     yield* terraceLines(ctx, out, W, v, dLo, dHi);
     if (floating) yield* floatingRoot(ctx, out, W, v, lift, dLo, dHi, fwd);
-    for (const t of v.trees) if (inD(t.d, dLo, dHi) && inX(ctx, t.wx, 10)) yield* bareTree(ctx, out, W, t);
-    for (const c of v.chortens) if (inD(c.d, dLo, dHi) && inX(ctx, c.wx, 10)) yield* drawChorten(ctx, out, W, c);
+    for (const t of v.trees) if (inD(t.d, dLo, dHi) && inX(ctx, t.wx, 10)) yield* bareTree(ctx, groveOut(out, gSeed(1, t.seed)), W, t);
+    for (const c of v.chortens) if (inD(c.d, dLo, dHi) && inX(ctx, c.wx, 10)) yield* drawChorten(ctx, groveOut(out, gSeed(1, c.seed)), W, c);
     for (const p of v.poles) if (inD(p.d, dLo, dHi) && inX(ctx, p.wx, 5)) yield* flagPole(ctx, out, W, { ...p, banner: true });
     for (const s of v.strings) yield* flagString(ctx, out, s, dLo, dHi);
   }
@@ -1945,31 +1976,34 @@ function* gompas(ctx, out, W, dLo, dHi, opts = {}) {
     const kind = floatG ? KIND.SURREAL : KIND.BUILDING;
     const fwd = floatG ? Math.min(150, lift * 1.1) : 0;     // out over the valley, clear of the wall
     const m0 = g.main, m = floatG ? { ...m0, d: m0.d - fwd } : m0;
+    // the main hall on one group of a pair, the halls beside it on the other
+    const gm = gSeed(0, m0.seed), go = groveOut(out, gm);
     if (inD(m.d, dLo, dHi) && inX(ctx, m.wx, m.w)) {
       const rng = makeRng(m.seed);
       const g0 = minGround(W, m0), y = Math.max(g0, GR.max - 0.3 * m.h) - 0.5 + lift;
       const s = sizeS(out, m.d, 0.8);
-      if (y - lift > g0 + 0.8) yield* plinth(floatG ? beatOut(out) : out, m.wx - ctx.x0, m.d, m.w, m.dep, m.yaw, g0 - 0.6 + lift, y + 0.2, s, kind, rng);
-      yield* flatHouse(ctx, floatG ? beatOut(out) : out, m.wx - ctx.x0, m.d, { w: m.w, dep: m.dep, h: m.h, yaw: m.yaw, wall: m.wall, y, s, rng, band: true, lit, kind, salt: m.seed & 0xffff });
+      if (y - lift > g0 + 0.8) yield* plinth(go, m.wx - ctx.x0, m.d, m.w, m.dep, m.yaw, g0 - 0.6 + lift, y + 0.2, s, kind, rng);
+      yield* flatHouse(ctx, go, m.wx - ctx.x0, m.d, { w: m.w, dep: m.dep, h: m.h, yaw: m.yaw, wall: m.wall, y, s, rng, band: true, lit, kind, salt: m.seed & 0xffff });
       // the gilded roof pavilion and the gold victory banners on the roof corners
-      yield* house(ctx, out, m.wx - ctx.x0, m.d + 1, { w: Math.min(13.5, m.w * 0.3), depth: 9, h: 4.2, roofH: 3.3, wall: C.maroon, roof: C.gold, windows: false, chimney: false, rng, y: y + m.h, yaw: m.yaw, s, kind });
+      yield* house(ctx, go, m.wx - ctx.x0, m.d + 1, { w: Math.min(13.5, m.w * 0.3), depth: 9, h: 4.2, roofH: 3.3, wall: C.maroon, roof: C.gold, windows: false, chimney: false, rng, y: y + m.h, yaw: m.yaw, s, kind });
       const gr = Math.max(0.35, 0.0011 * m.d);
       const [ex, ez] = rotY(1, 0, m.yaw), [fx, fz] = rotY(0, 1, m.yaw);
       for (const a of [-0.46, 0.46]) {
         for (const b of [0.42]) {
           const px = m.wx - ctx.x0 + ex * a * m.w + fx * b * m.dep, pz = -m.d + ez * a * m.w + fz * b * m.dep;
-          strut(out, px, y + m.h, pz, px, y + m.h + 2.4, pz, gr, C.gold, 2, 1, kind);
+          strut(go, px, y + m.h, pz, px, y + m.h + 2.4, pz, gr, C.gold, 2, 1, kind);
         }
       }
       if (floatG) yield* floatingRoot(ctx, out, W, { houses: [{ ...m0, tier: 0 }], floatTier: 0, seed: m.seed }, lift, dLo, dHi, fwd);
     }
+    const gh = groveOut(out, gm ^ 2);
     for (const h of g.halls) {
       if (!inD(h.d - fwd, dLo, dHi) || !inX(ctx, h.wx, h.w)) continue;
-      if (floatG) yield* houseOf(ctx, beatOut(out), W, { ...h, d: h.d - fwd }, { lit, k: 0.9, y: minGround(W, h), lift, kind });
-      else yield* houseOf(ctx, out, W, h, { lit, k: 0.9, kind });
+      if (floatG) yield* houseOf(ctx, gh, W, { ...h, d: h.d - fwd }, { lit, k: 0.9, y: minGround(W, h), lift, kind });
+      else yield* houseOf(ctx, gh, W, h, { lit, k: 0.9, kind });
     }
-    for (const h of g.houses) if (inD(h.d, dLo, dHi) && inX(ctx, h.wx, 15)) yield* houseOf(ctx, out, W, h, { lit });
-    for (const c of g.chortens) if (inD(c.d, dLo, dHi) && inX(ctx, c.wx, 10)) yield* drawChorten(ctx, out, W, c);
+    for (const h of g.houses) if (inD(h.d, dLo, dHi) && inX(ctx, h.wx, 15)) yield* houseOf(ctx, groveOut(out, gSeed(0, h.seed)), W, h, { lit });
+    for (const c of g.chortens) if (inD(c.d, dLo, dHi) && inX(ctx, c.wx, 10)) yield* drawChorten(ctx, groveOut(out, gSeed(1, c.seed)), W, c);
     for (const p of g.poles) if (inD(p.d, dLo, dHi) && inX(ctx, p.wx, 5)) yield* flagPole(ctx, out, W, p);
     for (const s of g.strings) {
       if (!floatG) { yield* flagString(ctx, out, s, dLo, dHi); continue; }
@@ -1988,9 +2022,9 @@ function* hamlets(ctx, out, W, dLo, dHi) {
     // (k: at the default budget and above the larger houses are drawn a little coarser, so a
     // hamlet costs what it did and leaves the chunk's count for what grows round it; below that
     // they are coarse already, and any coarser would lose their windows)
-    for (const hz of h.houses) if (inD(hz.d, dLo, dHi) && inX(ctx, hz.wx, 15)) yield* houseOf(ctx, out, W, hz, { lit, k: out.density > 0.6 ? 1.25 : 1 });
-    for (const t of h.trees) if (inD(t.d, dLo, dHi) && inX(ctx, t.wx, 10)) yield* bareTree(ctx, out, W, t);
-    for (const c of h.chortens) if (inD(c.d, dLo, dHi) && inX(ctx, c.wx, 8)) yield* drawChorten(ctx, out, W, c);
+    for (let j = 0; j < h.houses.length; j++) { const hz = h.houses[j]; if (inD(hz.d, dLo, dHi) && inX(ctx, hz.wx, 15)) yield* houseOf(ctx, groveOut(out, j & 1 ? 2 : 0), W, hz, { lit, k: out.density > 0.6 ? 1.25 : 1 }); }
+    for (const t of h.trees) if (inD(t.d, dLo, dHi) && inX(ctx, t.wx, 10)) yield* bareTree(ctx, groveOut(out, gSeed(1, t.seed)), W, t);
+    for (const c of h.chortens) if (inD(c.d, dLo, dHi) && inX(ctx, c.wx, 8)) yield* drawChorten(ctx, groveOut(out, gSeed(1, c.seed)), W, c);
     for (const p of h.poles) if (inD(p.d, dLo, dHi) && inX(ctx, p.wx, 5)) yield* flagPole(ctx, out, W, p);
     for (const s of h.strings) yield* flagString(ctx, out, s, dLo, dHi);
     if (h.mani && inD(h.mani.d, dLo, dHi) && inX(ctx, h.mani.wx, h.mani.len)) yield* maniWall(ctx, out, W, h.mani);
@@ -2002,7 +2036,7 @@ function* flagSites(ctx, out, W, dLo, dHi) {
   for (let i = i0; i <= i1; i++) {
     const f = flagSite(W, i);
     if (!f || !inX(ctx, f.wx, 80)) continue;
-    for (const c of f.chortens) if (inD(c.d, dLo, dHi) && inX(ctx, c.wx, 8)) yield* drawChorten(ctx, out, W, c);
+    for (const c of f.chortens) if (inD(c.d, dLo, dHi) && inX(ctx, c.wx, 8)) yield* drawChorten(ctx, groveOut(out, gSeed(1, c.seed)), W, c);
     for (const p of f.poles) if (inD(p.d, dLo, dHi) && inX(ctx, p.wx, 5)) yield* flagPole(ctx, out, W, p);
     for (const c of f.cairns) if (inD(c.d, dLo, dHi) && inX(ctx, c.wx, 2)) yield* cairn(ctx, out, W, c);
     for (const s of f.strings) yield* flagString(ctx, out, s, dLo, dHi);
@@ -2126,7 +2160,7 @@ function* scatter(ctx, out, W, dLo, dHi) {
         if (out.due()) yield;
       } else if (u < 0.7 && S.t === T.NEAR) {
         const w = 1 + 1.6 * sz;
-        yield* blob(ctx, out, wx - ctx.x0, y + 0.25, d, w * 0.5, 0.4 + 0.2 * sz, w * 0.4, { n: Math.round(clamp(treeSplats2(out, d, w) * 0.8, 4, 80)), color: C.juniper, rng: r, kind: KIND.HEDGE, inner: 0.4, amb: 0.55 });
+        yield* blob(ctx, groveOut(out, gOf(0, hh(i, k, W.ws + 977))), wx - ctx.x0, y + 0.25, d, w * 0.5, 0.4 + 0.2 * sz, w * 0.4, { n: Math.round(clamp(treeSplats2(out, d, w) * 0.8, 4, 80)), color: C.juniper, rng: r, kind: KIND.HEDGE, inner: 0.4, amb: 0.55 });
       } else if (u < 0.74 && S.t === T.NEAR) {
         yield* cairn(ctx, out, W, { wx, d, seed: i * 3 + k });
       }
@@ -2274,7 +2308,7 @@ function* panel(out, o, u, p, lu, s, colorAt, kind, rng) {
   yield* quad(out, o, u, v, lu, lv, s, colorAt, quatBasis(u[0], u[1], u[2], v[0], v[1], v[2]), kind, rng);
 }
 // Smoke from a chimney, a tent or a fire: a few pale puffs rising and spreading, billowing in the
-// shader (MOVE.VAPOUR; drawn through the plain out, never beatOut, which would replace the motion).
+// shader (MOVE.VAPOUR; groveOut keeps it, a moveOut would replace it).
 function smoke(out, x, y, d, seed, n = 7, rise = 9, k = 1) {
   for (let i = 0; i < n; i++) {
     const t = (i + 0.5) / n, s = (0.45 + 2.2 * t) * k;
@@ -2349,9 +2383,11 @@ function* person(ctx, out, wx, y, d, o) {
   else if (o.hat) E(lean, 1.66, 0, 0.1, 0.04, 0.1, o.hat);
   else E(lean - 0.01, 1.64, 0, 0.077, 0.045, 0.077, HAIR);
   if (role === 'porter') {
-    // the doko: a tall wicker basket on the back, the load lashed under a blue tarpaulin
+    // the doko: a tall wicker basket on the back, the load lashed under a blue tarpaulin, and on an
+    // expedition a bright duffel lashed across the top
     E(lean * 0.5 - 0.24, 1.22, 0, 0.13, 0.24, 0.16, [0.55, 0.42, 0.24]);
     E(lean * 0.5 - 0.26, 1.56, 0, 0.15, 0.11, 0.18, o.load || [0.14, 0.32, 0.62]);
+    if (o.duffel) E(lean * 0.5 - 0.27, 1.8, 0, 0.13, 0.09, 0.24, o.duffel);
   } else if (role === 'trekker') {
     E(-0.18, 1.25, 0, 0.07, 0.15, 0.11, o.pack || [0.62, 0.36, 0.08]);
   }
@@ -2511,8 +2547,8 @@ function* monkLines(ctx, out, W, dLo, dHi) {
     if (!m || !inX(ctx, m.wx, 190)) continue;
     yield* drawPath(ctx, out, W, m.path, dLo, dHi);
     yield* drawWalkers(ctx, out, m.walkers, dLo, dHi);
-    if (inD(m.gate.d, dLo, dHi) && inX(ctx, m.gate.wx, 8)) yield* kaniGate(ctx, out, W, m.gate);
-    if (inD(m.chorten.d, dLo, dHi) && inX(ctx, m.chorten.wx, 8)) yield* drawChorten(ctx, out, W, m.chorten);
+    if (inD(m.gate.d, dLo, dHi) && inX(ctx, m.gate.wx, 8)) yield* kaniGate(ctx, groveOut(out, gSeed(1, m.gate.seed)), W, m.gate);
+    if (inD(m.chorten.d, dLo, dHi) && inX(ctx, m.chorten.wx, 8)) yield* drawChorten(ctx, groveOut(out, gSeed(1, m.chorten.seed)), W, m.chorten);
   }
 }
 
@@ -2549,7 +2585,7 @@ function* kaniGate(ctx, out, W, g) {
 // Kani gates on their own, at the entrance to a hamlet.
 function* hamletGates(ctx, out, W, h, dLo, dHi) {
   if (!h.gate || !inD(h.gate.d, dLo, dHi) || !inX(ctx, h.gate.wx, 8)) return;
-  yield* kaniGate(ctx, out, W, h.gate);
+  yield* kaniGate(ctx, groveOut(out, gSeed(1, h.gate.seed)), W, h.gate);
 }
 
 // --- a row of prayer wheels along a roofed wall ---
@@ -2582,9 +2618,9 @@ function* wheelWalls(ctx, out, W, dLo, dHi) {
   for (let i = Math.floor((ctx.x0 - 60) / PWCELL); i <= Math.floor((ctx.x0 + ctx.length + 60) / PWCELL); i++) {
     const p = wheelWall(W, i);
     if (!p || !inX(ctx, p.wx, p.len / 2 + 20)) continue;
-    if (inD(p.d, dLo, dHi)) yield* drawWheelWall(ctx, out, W, p);
+    if (inD(p.d, dLo, dHi)) yield* drawWheelWall(ctx, groveOut(out, gSeed(0, p.seed)), W, p);
     for (const m of p.people) if (inD(m.d, dLo, dHi) && inX(ctx, m.wx, 2)) yield* person(ctx, out, m.wx, m.y, m.d, m);
-    if (p.gate && inD(p.gate.d, dLo, dHi) && inX(ctx, p.gate.wx, 8)) yield* kaniGate(ctx, out, W, p.gate);
+    if (p.gate && inD(p.gate.d, dLo, dHi) && inX(ctx, p.gate.wx, 8)) yield* kaniGate(ctx, groveOut(out, gSeed(1, p.gate.seed)), W, p.gate);
   }
 }
 function* drawWheelWall(ctx, out, W, p) {
@@ -2608,7 +2644,8 @@ function* drawWheelWall(ctx, out, W, p) {
     const [px, pz] = at(t, 0.6);
     strut(out, px, y, pz, px, y + 3.3, pz, pr, [0.3, 0.14, 0.1], 2, 1, KIND.BUILDING);
   }
-  // the wheels: upright drums in copper, gold and red, side by side on their spindles
+  // the wheels: upright drums in copper, gold and red, side by side on their spindles; each drum
+  // one of the eight chorus groups in turn along the row, so the beat runs along it in blocks
   const wr = Math.max(0.33, 0.0022 * p.d), step = wr * 2.7;
   const nw = Math.floor((p.len - 0.8) / step);
   for (let k = 0; k < nw; k++) {
@@ -2617,10 +2654,11 @@ function* drawWheelWall(ctx, out, W, p) {
     const u = hh(k, p.seed & 0xffff, 21);
     const c = u < 0.45 ? [0.72, 0.46, 0.22] : u < 0.85 ? [0.8, 0.64, 0.22] : [0.66, 0.16, 0.1];
     const cs = shade(c, 0, 0.3, 1, 0.7, 0.5);
-    out(wxx, y + 1.65, wz, wr, wr * 1.5, wr, cs[0], cs[1], cs[2], 1, 0, 0, 0, 1, KIND.BUILDING);
+    const ch = chorus(k & 7);
+    out(wxx, y + 1.65, wz, wr, wr * 1.5, wr, cs[0], cs[1], cs[2], 1, 0, 0, 0, 1, KIND.BUILDING, ch);
     // a painted band round the middle and the dark cap
-    out(wxx, y + 1.65, wz + wr * 0.15, wr * 1.03, wr * 0.28, wr * 1.03, 0.62, 0.14, 0.1, 1, 0, 0, 0, 1, KIND.BUILDING);
-    out(wxx, y + 1.65 + wr * 1.25, wz, wr * 0.9, wr * 0.25, wr * 0.9, 0.2, 0.12, 0.08, 1, 0, 0, 0, 1, KIND.BUILDING);
+    out(wxx, y + 1.65, wz + wr * 0.15, wr * 1.03, wr * 0.28, wr * 1.03, 0.62, 0.14, 0.1, 1, 0, 0, 0, 1, KIND.BUILDING, ch);
+    out(wxx, y + 1.65 + wr * 1.25, wz, wr * 0.9, wr * 0.25, wr * 0.9, 0.2, 0.12, 0.08, 1, 0, 0, 0, 1, KIND.BUILDING, ch);
     if (out.due()) yield;
   }
 }
@@ -2649,7 +2687,7 @@ function* lodges(ctx, out, W, dLo, dHi) {
   for (let i = Math.floor((ctx.x0 - 60) / LDCELL); i <= Math.floor((ctx.x0 + ctx.length + 60) / LDCELL); i++) {
     const L = lodge(W, i);
     if (!L || !inX(ctx, L.wx, 30) || !inD(L.d, dLo, dHi)) continue;
-    yield* drawLodge(ctx, out, W, L);
+    yield* drawLodge(ctx, groveOut(out, gSeed(0, L.seed)), W, L);
   }
 }
 function* drawLodge(ctx, out, W, L) {
@@ -2738,7 +2776,7 @@ function* camps(ctx, out, W, dLo, dHi) {
   for (let i = Math.floor((ctx.x0 - 100) / NCCELL); i <= Math.floor((ctx.x0 + ctx.length + 100) / NCCELL); i++) {
     const c = camp(W, i);
     if (!c || !inX(ctx, c.wx, 80)) continue;
-    for (const t of c.tents) if (inD(t.d, dLo, dHi) && inX(ctx, t.wx, 10)) yield* blackTent(ctx, out, W, t);
+    for (let k = 0; k < c.tents.length; k++) { const t = c.tents[k]; if (inD(t.d, dLo, dHi) && inX(ctx, t.wx, 10)) yield* blackTent(ctx, groveOut(out, k & 1 ? 2 : 0), W, t); }
     if (inD(c.fire.d, dLo, dHi) && inX(ctx, c.fire.wx, 2)) {
       const fx = c.fire.wx - ctx.x0, fy = c.fire.y;
       for (let k = 0; k < 6; k++) { const a = k / 6 * 6.28; out(fx + Math.cos(a) * 0.7, fy + 0.15, -(c.fire.d + Math.sin(a) * 0.7), 0.22, 0.16, 0.2, 0.3, 0.29, 0.27, 1, 0, 0, 0, 1, KIND.OTHER); }
@@ -2852,7 +2890,8 @@ function hamletExtras(W, h) {
     const nt = 5 + Math.floor(r() * 8), white = r() < 0.3;
     for (let k = 0; k < nt; k++) {
       const tx = ox + ((k % 4) - 1.5) * 7 + (r() - 0.5) * 2, td = Math.max(45, od + (Math.floor(k / 4) - 1) * 7 + (r() - 0.5) * 2);
-      e.orchard.push({ wx: tx, d: td, y: W.H(tx, td), h: 5.5 + 2.5 * r(), white: white || r() < 0.2, seed: hashInts(h.seed, 31, k) });
+      // (the orchard is a grid of four a row: its beat groups alternate like a chessboard)
+      e.orchard.push({ wx: tx, d: td, y: W.H(tx, td), h: 5.5 + 2.5 * r(), white: white || r() < 0.2, seed: hashInts(h.seed, 31, k), g: 1 + 2 * (((k % 4) + (k >> 2)) & 1) });
     }
   }
   if (r() < 0.55) {
@@ -2876,7 +2915,7 @@ function* hamletAdds(ctx, out, W, dLo, dHi) {
     const h = hamlet(W, i);
     if (!h || !inX(ctx, h.wx, 140)) continue;
     const e = hamletExtras(W, h);
-    for (const t of e.orchard) if (inD(t.d, dLo, dHi) && inX(ctx, t.wx, 5)) yield* blossomTree(ctx, out, W, t);
+    for (const t of e.orchard) if (inD(t.d, dLo, dHi) && inX(ctx, t.wx, 5)) yield* blossomTree(ctx, groveOut(out, t.g), W, t);
     if (e.field && inD((e.field.d0 + e.field.d1) / 2, dLo, dHi) && e.field.x1 > ctx.x0 - 2 && e.field.x0 < ctx.x0 + ctx.length + 2) yield* potatoField(ctx, out, W, e.field);
     if (e.gate) yield* hamletGates(ctx, out, W, e, dLo, dHi);
   }
@@ -2908,10 +2947,10 @@ function* schools(ctx, out, W, dLo, dHi) {
     const sc = school(W, i);
     if (!sc || !inX(ctx, sc.wx, 40)) continue;
     if (inD(sc.d, dLo, dHi) && inX(ctx, sc.wx, sc.w)) {
-      const rng = makeRng(sc.seed);
+      const rng = makeRng(sc.seed), go = groveOut(out, gSeed(0, sc.seed));
       const y = Math.max(sc.base, sc.top - 1.4) - 0.3, s = sizeS(out, sc.d, 0.8);
-      if (y > sc.base + 0.6) yield* plinth(out, sc.wx - ctx.x0, sc.d, sc.w, sc.dep, sc.yaw, sc.base - 0.6, y + 0.2, s, KIND.BUILDING, rng);
-      yield* flatHouse(ctx, out, sc.wx - ctx.x0, sc.d, { w: sc.w, dep: sc.dep, h: sc.h, yaw: sc.yaw, wall: [0.74, 0.6, 0.3], y, s, rng, lit: litShare(ctx), salt: sc.seed & 0xffff });
+      if (y > sc.base + 0.6) yield* plinth(go, sc.wx - ctx.x0, sc.d, sc.w, sc.dep, sc.yaw, sc.base - 0.6, y + 0.2, s, KIND.BUILDING, rng);
+      yield* flatHouse(ctx, go, sc.wx - ctx.x0, sc.d, { w: sc.w, dep: sc.dep, h: sc.h, yaw: sc.yaw, wall: [0.74, 0.6, 0.3], y, s, rng, lit: litShare(ctx), salt: sc.seed & 0xffff });
       // the yard wall
       const yd = sc.d - sc.dep / 2 - 12;
       yield* stoneWall(ctx, out, W, sc.wx - sc.w / 2 - 2, yd, sc.wx + sc.w / 2 + 2, yd, 0.7, sc.seed & 0xffff);
@@ -3332,8 +3371,10 @@ function* repeatingChorten(ctx, out, W, logic) {
 function* fir(ctx, out, t, lod, kind = KIND.TREE) {
   const x = t.wx - ctx.x0, d = t.d, y = t.y - 0.3, H = t.h, Wd = t.w, c = t.col;
   if (lod >= 2) {
+    // (a little narrower than its cell, so crowns that answer alternate beats stay apart at the
+    // peak of a swell, with the dark forest floor between them)
     const k = 0.9 + 0.25 * hh(t.seed | 0, 1, 5);
-    out(x, y + H * 0.36, -d, Wd * 0.46, H * 0.3, Wd * 0.46, c[0] * 0.85 * k, c[1] * 0.85 * k, c[2] * 0.85 * k, 1, 0, 0, 0, 1, kind);
+    out(x, y + H * 0.36, -d, Wd * 0.39, H * 0.3, Wd * 0.39, c[0] * 0.85 * k, c[1] * 0.85 * k, c[2] * 0.85 * k, 1, 0, 0, 0, 1, kind);
     out(x - Wd * 0.06, y + H * 0.7, -d, Wd * 0.25, H * 0.26, Wd * 0.25, c[0] * 1.1 * k, c[1] * 1.1 * k, c[2] * 1.1 * k, 1, 0, 0, 0, 1, kind);
     if (d < 800) out(x - Wd * 0.22, y + H * 0.42, -(d - Wd * 0.2), Wd * 0.22, H * 0.24, Wd * 0.2, c[0] * 1.7 * k + 0.02, c[1] * 1.55 * k + 0.02, c[2] * 1.3 * k, 1, 0, 0, 0, 1, kind);
     return;
@@ -3367,7 +3408,7 @@ function* birch(ctx, out, t, lod, kind = KIND.TREE) {
   if (lod >= 2) {
     strut(out, x, y, -d, x, y + H * 0.6, -d, tr, C.birchBark, 1, 1, kind);
     const k = 0.9 + 0.25 * hh(t.seed | 0, 1, 5);
-    out(x, y + H * 0.68, -d, cw * 0.34, H * 0.25, cw * 0.34, c[0] * 0.8 * k, c[1] * 0.8 * k, c[2] * 0.8 * k, 1, 0, 0, 0, 1, kind);
+    out(x, y + H * 0.68, -d, cw * 0.3, H * 0.25, cw * 0.3, c[0] * 0.8 * k, c[1] * 0.8 * k, c[2] * 0.8 * k, 1, 0, 0, 0, 1, kind);
     out(x - cw * 0.16, y + H * 0.76, -(d - cw * 0.15), cw * 0.2, H * 0.16, cw * 0.2, c[0] * 1.12 * k, c[1] * 1.1 * k, c[2] * k, 1, 0, 0, 0, 1, kind);
     return;
   }
@@ -3509,6 +3550,225 @@ function* trail(ctx, out, W, dLo, dHi) {
   }
 }
 
+// --- sherpa trails: a pale path zigzagging up the nose of a spur of the facing wall, from a tea
+// house or a cluster of expedition tents on the floor to prayer flags at the top, with a chorten at
+// a switchback; a line of porters on it (dokos and bright duffels, a sirdar ahead, trekkers, now and
+// then yaks or dzos in the train), and above it, often, a rope team on the snow. ---
+// The trail starts at the wall's foot (280-640 m out) and climbs 150-400 m, so its lower legs are
+// at 300-500 m and its top at 600 m to 1.2 km. Everything on it is built larger the further out it
+// stands (sherpaK: 2.2 times life at 300 m, 4.4 at 1.1 km), so a porter low down is a figure with a
+// load and one high up is still a bright dot on a pale line. Each leg follows a contour of the
+// ground rising at a steady grade (a few Newton steps in distance per step along x, as the terrace
+// lines do), so the path lies on the slope and the walkers stand on W.H like everything else.
+const SLCELL = 800;
+const DUFFELS = [[0.8, 0.42, 0.06], [0.8, 0.68, 0.08], [0.1, 0.3, 0.72], [0.74, 0.12, 0.08], [0.8, 0.42, 0.06]];
+const SUITS = [[0.78, 0.14, 0.08], [0.8, 0.62, 0.06], [0.1, 0.32, 0.74], [0.8, 0.4, 0.05], [0.12, 0.5, 0.3]];
+const pathOff = (d) => Math.max(1.5, 0.0068 * d);
+const sherpaK = (d) => clamp(1.6 + 0.0034 * d, 2.5, 5.4);
+function sherpaTrail(W, i) { return cache(W, 'sl', i, () => makeSherpaTrail(W, i)); }
+function makeSherpaTrail(W, i) {
+  const seed = hashInts(W.ws, 2501, i), r = makeRng(seed);
+  if (r() > 0.9) return null;
+  // clear of villages, monasteries, forts, glacial lakes and side valleys
+  const clear = (xc) => {
+    for (let k = Math.floor(xc / VCELL) - 1; k <= Math.floor(xc / VCELL) + 1; k++) { const v = villageSite(W.ws, k); if (v && Math.abs(v.cx - xc) < v.R * 1.7 + 110) return false; }
+    for (let k = Math.floor(xc / MCELL) - 1; k <= Math.floor(xc / MCELL) + 1; k++) { const g = gompa(W, k); if (g && Math.abs(g.wx - xc) < 300) return false; }
+    for (let k = Math.floor(xc / FTCELL) - 1; k <= Math.floor(xc / FTCELL) + 1; k++) { const f = fort(W, k); if (f && Math.abs(f.wx - xc) < 240) return false; }
+    for (let k = Math.floor(xc / LKCELL) - 1; k <= Math.floor(xc / LKCELL) + 1; k++) { const L = lake(W, k); if (L && Math.abs(L.wx - xc) < L.rx + 130) return false; }
+    W.H(xc, footAt(W.ws, xc) + 150);
+    return !(WL.sv > 0.15 || WL.terr > 0.1);
+  };
+  // the nose of a spur: the most forward of a few candidates across the cell that are clear
+  let best = -1, xc = 0;
+  for (let k = 0; k < 9; k++) {
+    const wx = (i + 0.15 + 0.7 * k / 8) * SLCELL, sp = spurOf(W.ws, wx, 60) + 0.15 * r();
+    if (sp > best && clear(wx)) { best = sp; xc = wx; }
+  }
+  if (best < 0) return null;
+  const foot = footAt(W.ws, xc);
+  // trace the legs
+  const nLegs = 7 + Math.floor(r() * 7), Lg = 70 + 60 * r(), grade = 0.24 + 0.1 * r(), st = 2.5;
+  let dir = r() < 0.5 ? 1 : -1, wx = xc - dir * Lg / 2, d = foot - 30 - 20 * r();
+  let yT = W.H(wx, d);
+  const pts = [], turns = [];
+  const solve = () => {
+    for (let it = 0; it < 3; it++) {
+      const y = W.H(wx, d), g = (W.H(wx, d + 3) - y) / 3;
+      // (on the flat floor the path heads for the wall at a slant, never in a leap)
+      d += clamp((yT - y) / Math.max(g, 0.08), -3 * st, 3 * st);
+    }
+  };
+  for (let leg = 0; leg < nLegs; leg++) {
+    const half = Lg * (0.7 + 0.35 * r()) / 2, cx = xc + 18 * Math.sin(leg * 1.7 + i);
+    for (let k = 0; k < 200; k++) {
+      wx += dir * st; yT += grade * st;
+      solve();
+      pts.push([wx, W.H(wx, d) + 0.15, d]);
+      if (dir * (wx - cx) > half) break;
+    }
+    if (d > foot + 820) break;
+    turns.push(pts.length - 1);
+    dir = -dir;
+  }
+  if (pts.length < 60) return null;
+  // arc length along the path (in plan and height), for spacing the walkers
+  const sArc = [0];
+  for (let k = 1; k < pts.length; k++) sArc.push(sArc[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1], pts[k][2] - pts[k - 1][2]));
+  const total = sArc[sArc.length - 1];
+  const at = (s) => {
+    let lo = 0, hi = sArc.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (sArc[m] < s) lo = m; else hi = m; }
+    const a = pts[lo], b = pts[hi], t = clamp((s - sArc[lo]) / Math.max(1e-6, sArc[hi] - sArc[lo]), 0, 1);
+    return { wx: lerp(a[0], b[0], t), d: lerp(a[2], b[2], t), dx: b[0] - a[0], dd: b[2] - a[2] };
+  };
+  // the ground the path crosses, in 10 m squares: the wood on the wall leaves it clear (farWoods),
+  // so the line is not walking behind a screen of trees
+  const grid = new Set();
+  for (let k = 0; k < pts.length; k += 3) { const gx = Math.floor(pts[k][0] / 10), gd = Math.floor(pts[k][2] / 10); for (let a = -1; a <= 1; a++) for (let b = -2; b <= 1; b++) grid.add((gx + a) * 65536 + gd + b); }
+  const T = { i, xc, foot, seed, pts, total, grid, x0: xc - Lg - 40, x1: xc + Lg + 40, walkers: [], rope: [], tents: [], lodge: null, chorten: null, top: null };
+  // the line: a sirdar ahead, porters under dokos and duffels, a few trekkers, yaks or dzos now and then
+  const yaks = r() < 0.35 ? 2 + Math.floor(r() * 4) : 0, n = 8 + Math.floor(r() * (18 - yaks));
+  const list = [{ role: 'herder', col: [0.72, 0.16, 0.1], hat: [0.2, 0.2, 0.24] }];
+  for (let k = 1; k < n; k++) {
+    const u = r();
+    if (u < 0.68) list.push({ role: 'porter', col: r() < 0.5 ? JACKETS[Math.floor(r() * 5)] : [0.3, 0.27, 0.24], load: r() < 0.5 ? [0.14, 0.32, 0.62] : [0.55, 0.42, 0.24], duffel: DUFFELS[Math.floor(r() * DUFFELS.length)] });
+    else list.push({ role: 'trekker', col: SUITS[Math.floor(r() * SUITS.length)], pack: DUFFELS[Math.floor(r() * DUFFELS.length)], hat: r() < 0.5 ? [0.75, 0.7, 0.6] : null });
+  }
+  for (let k = 0; k < yaks; k++) list.splice(2 + Math.floor(r() * (list.length - 2)), 0, { type: 'yak', col: YAKS[Math.floor(r() * YAKS.length)], load: DUFFELS[Math.floor(r() * DUFFELS.length)], tassel: true, white: r() < 0.3 });
+  // walking up the path (the trail is traced from the foot, so up is the way of rising arc length)
+  let s = clamp(total * (0.15 + 0.75 * r()), 40, total - 5);
+  for (const m of list) {
+    const p = at(s), k = sherpaK(p.d), len = Math.hypot(p.dx, p.dd) || 1;
+    // (standing on the path as it is drawn: lifted toward the window with it, see sherpaTrails)
+    const off = pathOff(p.d);
+    m.wx = p.wx; m.d = p.d - off; m.y = W.H(p.wx, p.d) - 0.05 + 0.4 * off; m.yaw = Math.atan2(p.dd / len, p.dx / len); m.k = m.type === 'yak' ? k * 0.95 : k; m.ph = r();
+    T.walkers.push(m);
+    s -= (m.type === 'yak' ? 2.6 : 1.55 + 0.5 * r()) * k;
+    if (s < 3) break;
+  }
+  // the top: prayer flags on a pole, strings fanned down to stones round it
+  const tp = pts[pts.length - 1], tk = sherpaK(tp[2]);
+  T.top = { pole: { wx: tp[0] + 4, d: tp[2] + 3, h: 4 * tk, seed: hashInts(seed, 5), banner: true }, strings: [] };
+  const py = W.H(tp[0] + 4, tp[2] + 3) + 4 * tk - 0.3;
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2 + r(), L = (6 + 4 * r()) * tk, ex = tp[0] + 4 + Math.cos(a) * L, ed = tp[2] + 3 + Math.sin(a) * L * 0.7;
+    T.top.strings.push({ a: [tp[0] + 4, py, tp[2] + 3], b: [ex, W.H(ex, ed) + 0.3, ed], sag: 0.04, seed: hashInts(seed, 6, k), fw: 0.25 * tk });
+  }
+  // a chorten on the outside of a switchback part way up
+  if (turns.length > 3 && r() < 0.8) {
+    const tq = pts[turns[1 + Math.floor(r() * (turns.length - 2))]], ck = sherpaK(tq[2]);
+    const side = tq[0] > xc ? 1 : -1;
+    T.chorten = { wx: tq[0] + side * 3 * ck, d: tq[2], H: 3.6 * ck, seed: hashInts(seed, 7) };
+  }
+  // a rope team on the snow above the top of the trail: four to six climbers on one rope
+  if (r() < 0.62) {
+    const nr = 4 + Math.floor(r() * 3), rx = tp[0] + (r() - 0.5) * 120, lu = valleyAt(W.ws, rx).lu, fy = valleyAt(W.ws, rx).fy;
+    // on the snow: the first place up the fall line from the top of the trail that lies under it
+    // (the test the ground colour makes, less its allowances for gullies and ledges), else 90-250 m up
+    let rd = tp[2] + 90 + 160 * r();
+    for (let dd = tp[2] + 70; dd < tp[2] + 650; dd += 40) if (W.H(rx, dd) - fy - snowLine(W, rx, dd) - 90 * lu > 30) { rd = dd + 20; break; }
+    const dxr = (r() < 0.5 ? -1 : 1) * (0.5 + 0.4 * r());
+    const rk = sherpaK(rd), gap = 2.6 * rk, ul = Math.hypot(dxr, 1);
+    for (let k = 0; k < nr; k++) {
+      const cwx = rx + k * gap * dxr / ul, cd = rd - k * gap / ul;
+      T.rope.push({ role: 'trekker', wx: cwx, d: cd - 0.3 * pathOff(cd), y: W.H(cwx, cd) + 0.1 * pathOff(cd), yaw: Math.atan2(1 / ul, -dxr / ul), k: rk, ph: r(), col: SUITS[Math.floor(r() * SUITS.length)], pack: DUFFELS[Math.floor(r() * DUFFELS.length)], hat: [0.8, 0.78, 0.74] });
+    }
+  }
+  // at the foot: an expedition's tents in bright colours, or a tea house
+  const bp = pts[0], fk = sherpaK(bp[2]);
+  if (r() < 0.62) {
+    const nt = 5 + Math.floor(r() * 8);
+    for (let k = 0; k < nt; k++) {
+      const tx = bp[0] + (r() - 0.5) * 22 * fk, td = Math.max(bp[2] - 10 * fk, valleyAt(W.ws, bp[0]).bf + 8) + r() * 9 * fk;
+      for (let a = -1; a <= 1; a++) for (let b = -4; b <= 1; b++) grid.add((Math.floor(tx / 10) + a) * 65536 + Math.floor(td / 10) + b);
+      T.tents.push({ wx: tx, d: td, w: (1.1 + 0.4 * r()) * fk, h: 0.65 * fk, col: DUFFELS[Math.floor(r() * 4)], yaw: (r() - 0.5) * 1.2, seed: hashInts(seed, 9, k), g: gOf(0, k & 1 ? 0.9 : 0.1) });
+    }
+  } else {
+    const lk = Math.min(1.6, fk / 1.6), ld = Math.max(bp[2] - 14, valleyAt(W.ws, bp[0]).bf + 12);
+    const Lo = { i, wx: bp[0] + 14 * lk, d: ld, seed: hashInts(seed, 10), w: (11 + 4 * r()) * lk, dep: (8 + 2 * r()) * lk, h: (5.6 + 1.2 * r()) * lk, yaw: (r() - 0.5) * 0.3, roof: r() < 0.75 ? [0.14, 0.34, 0.6] : [0.12, 0.46, 0.46], people: [] };
+    Lo.base = minGround(W, Lo); Lo.top = GR.max;
+    for (let a = -3; a <= 3; a++) for (let b = -5; b <= 2; b++) grid.add((Math.floor(Lo.wx / 10) + a) * 65536 + Math.floor(ld / 10) + b);
+    T.lodge = Lo;
+  }
+  return T;
+}
+// A dome tent: a low shell of small splats in its colour, lit from the sun, a dark door on the side
+// toward the line and a pale guy line or two (too fine to draw: the dark skirt stands for them).
+function* domeTent(ctx, out, W, t) {
+  const x = t.wx - ctx.x0, y = W.H(t.wx, t.d) - 0.05, R = t.w, H = t.h, rng = makeRng(t.seed);
+  const n = Math.round(clamp(treeSplats2(out, t.d, R * 2) * 0.5, 7, 40)), ss = Math.max(R * 0.32, 0.0007 * t.d);
+  for (let k = 0; k < n; k++) {
+    const a = rng() * 6.28, ph = Math.asin(Math.pow(rng(), 0.7));
+    let nx = Math.cos(a) * Math.cos(ph), nz = Math.sin(a) * Math.cos(ph);
+    if (nz < -0.2) nz = -nz;
+    const ny = Math.sin(ph), c = shade(t.col, nx, ny, nz, 0.6, 0.55);
+    out(x + nx * R * 0.85, y + ny * H * 0.85 + 0.05, -(t.d - nz * R * 0.85), ss, ss * 0.7, ss, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.BUILDING);
+  }
+  out(x - R * 0.15, y + H * 0.3, -(t.d - R * 0.82), R * 0.22, H * 0.28, R * 0.06, 0.08, 0.07, 0.07, 1, 0, 0, 0, 1, KIND.BUILDING);
+  if (out.due()) yield;
+}
+// A walker far off: legs, a jacket and a load, each at least a pixel. The rope team and the high
+// parts of a line are strings of bright dots, so the detail of person() is not drawn there.
+function walkerDot(ctx, out, m) {
+  out = flashOut(out);
+  const k = m.k * 1.15, x = m.wx - ctx.x0, fl = 0.0008 * m.d;
+  const E = (h, rx, ry, c) => out(x, m.y + h * k, -m.d, Math.max(rx * k, fl), Math.max(ry * k, fl), Math.max(rx * k, fl), c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER);
+  if (m.type === 'yak') { E(0.95, 0.55, 0.32, m.col); E(1.4, 0.3, 0.16, m.load || m.col); return; }
+  E(0.45, 0.1, 0.24, [0.14, 0.12, 0.11]);
+  E(1.15, 0.15, 0.22, m.col || [0.3, 0.27, 0.24]);
+  E(1.58, 0.07, 0.07, SKIN);
+  if (m.role === 'porter') E(1.55, 0.16, 0.2, m.duffel || m.load);
+  else if (m.pack) E(1.25, 0.09, 0.15, m.pack);
+}
+function* sherpaTrails(ctx, out, W, dLo, dHi) {
+  const lit = litShare(ctx);
+  for (let i = Math.floor((ctx.x0 - 400) / SLCELL); i <= Math.floor((ctx.x0 + ctx.length + 400) / SLCELL); i++) {
+    const T = sherpaTrail(W, i);
+    if (!T || !inX(ctx, T.xc, 450)) continue;
+    // the path: overlapping pale strokes along it, stood a little proud of the slope toward the
+    // window so the coarse ground discs of the middle band do not swallow it; thinned with distance
+    // on the trail's own points (never by band), so the two bands at a border draw the same strokes
+    const P = T.pts;
+    for (let k = 1; k < P.length; k++) {
+      const a = P[k - 1], d = a[2];
+      if (!inD(d, dLo, dHi) || !inX(ctx, a[0], 3)) continue;
+      const w = Math.max(2, 0.0052 * d), m = Math.max(1, Math.round(w * 1.1 / 2.5));
+      if (k % m) continue;
+      const b = P[Math.min(P.length - 1, k + m - 1)];
+      const dx = b[0] - a[0], dy = b[1] - a[1], dz = a[2] - b[2], len = Math.hypot(dx, dy, dz) || 1e-6;
+      const q = quatXTo(dx / len, dy / len, dz / len), off = pathOff(d);
+      const u = hh(k, T.seed & 0xffff, 41), c = mix3([0.8, 0.78, 0.72], [0.72, 0.67, 0.58], u * 0.7);
+      out(a[0] + dx * 0.5 - ctx.x0, a[1] + dy * 0.5 + off * 0.4, -(a[2] - dz * 0.5) + off, Math.max(len * 0.6, w * 0.5), w * 0.42, w * 0.3, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.GROUND);
+      if (out.due()) yield;
+    }
+    for (const m of T.walkers) {
+      if (!inD(m.d, dLo, dHi) || !inX(ctx, m.wx, 3)) continue;
+      if (m.d > 460) { walkerDot(ctx, out, m); continue; }
+      if (m.type === 'yak') yield* yak(ctx, out, m.wx, m.y, m.d, { ...m, graze: false });
+      else yield* person(ctx, out, m.wx, m.y, m.d, m);
+    }
+    for (let k = 0; k < T.rope.length; k++) {
+      const m = T.rope[k];
+      if (!inD(m.d, dLo, dHi) || !inX(ctx, m.wx, 6)) continue;
+      if (m.d > 460) walkerDot(ctx, out, m); else yield* person(ctx, out, m.wx, m.y, m.d, m);
+      // the rope to the next climber, at the waist, sagging a little onto the snow
+      const nx = T.rope[k + 1];
+      if (nx) {
+        const ya = m.y + 1.0 * m.k, yb = nx.y + 1.0 * nx.k, ym = Math.min(ya, yb) - 0.3 * m.k, rr = Math.max(0.05, 0.0011 * m.d);
+        const mx = (m.wx + nx.wx) / 2 - ctx.x0, md = (m.d + nx.d) / 2;
+        strut(out, m.wx - ctx.x0, ya, -m.d, mx, ym, -md, rr, [0.8, 0.3, 0.06], 2, 1, KIND.WIRE);
+        strut(out, mx, ym, -md, nx.wx - ctx.x0, yb, -nx.d, rr, [0.8, 0.3, 0.06], 2, 1, KIND.WIRE);
+      }
+    }
+    for (const t of T.tents) if (inD(t.d, dLo, dHi) && inX(ctx, t.wx, t.w + 2)) yield* domeTent(ctx, groveOut(out, t.g), W, t);
+    if (T.lodge && inD(T.lodge.d, dLo, dHi) && inX(ctx, T.lodge.wx, T.lodge.w)) yield* drawLodge(ctx, groveOut(out, gSeed(0, T.lodge.seed)), W, T.lodge);
+    if (T.chorten && inD(T.chorten.d, dLo, dHi) && inX(ctx, T.chorten.wx, 10)) yield* drawChorten(ctx, groveOut(out, gSeed(1, T.chorten.seed)), W, T.chorten);
+    const tp = T.top;
+    if (inD(tp.pole.d, dLo, dHi) && inX(ctx, tp.pole.wx, 5)) yield* flagPole(ctx, out, W, tp.pole);
+    for (const s of tp.strings) yield* flagString(ctx, out, s, dLo, dHi);
+  }
+}
+
 // --- grass tussocks and alpine flowers: the grain of the open ground near the line, in drifts.
 // A tussock is a dark foot and a pale tuft; a flower clump a green foot and a bright head (the
 // colour of the stretch, with a second mixed in). Thinned by world hash at low budgets.
@@ -3527,9 +3787,11 @@ function* tussocks(ctx, out, W, dLo, dHi) {
       const y = W.H(wx, d), x = wx - ctx.x0;
       const sz = (0.3 + 0.3 * hh(gx, gd, 2405)) * Math.max(1, d / 42), u2 = hh(gx, gd, W.ws + 2406), k = 0.85 + 0.3 * hh(gx, gd, 2407);
       if (lu > 0.12 && d < 80 && u2 < 0.36 * Math.min(1, 2 * lu)) {
-        const c = FLOWERS[Math.floor(hh(Math.floor(wx / 130), u2 < 0.1 ? 1 : 0, W.ws + 2037) * FLOWERS.length)];
+        const ci = Math.floor(hh(Math.floor(wx / 130), u2 < 0.1 ? 1 : 0, W.ws + 2037) * FLOWERS.length), c = FLOWERS[ci];
         out(x, y + sz * 0.25, -d, sz * 0.9, sz * 0.3, sz * 0.8, 0.2 * k, 0.32 * k, 0.13 * k, 1, 0, 0, 0, 1, KIND.GROUND);
-        out(x, y + sz * 0.6, -d + sz * 0.1, sz * 0.75, sz * 0.3, sz * 0.65, c[0] * k, c[1] * k, c[2] * k, 1, 0, 0, 0, 1, KIND.GROUND);
+        // the head answers the beat in a chorus: a group by its colour, and half of each drift
+        // half the cycle away from the other half (never lit together), so a drift sparkles
+        out(x, y + sz * 0.6, -d + sz * 0.1, sz * 0.75, sz * 0.3, sz * 0.65, c[0] * k, c[1] * k, c[2] * k, 1, 0, 0, 0, 1, KIND.GROUND, chorus(2 * ci + (hh(gx, gd, 2408) < 0.5 ? 0 : 4)));
       } else {
         const tip = mix3([0.6, 0.52, 0.31], [0.44, 0.5, 0.23], lu), foot = mix3([0.33, 0.28, 0.18], [0.2, 0.28, 0.13], lu);
         out(x, y + sz * 0.3, -d, sz * 0.85, sz * 0.38, sz * 0.7, foot[0] * k, foot[1] * k, foot[2] * k, 1, 0, 0, 0, 1, KIND.GROUND);
@@ -3585,10 +3847,10 @@ function* nearWoods(ctx, out, W, dLo, dHi) {
     if (!st) continue;
     for (const t of st.trees) {
       if (!inD(t.d, dLo, dHi) || !inX(ctx, t.wx, t.w)) continue;
-      const lod = t.d > 150 ? 1 : 0;
-      if (t.birch) yield* birch(ctx, out, t, lod); else yield* fir(ctx, out, t, lod);
+      const lod = t.d > 150 ? 1 : 0, o = groveOut(out, gSeed(t.birch ? 1 : 0, t.seed));
+      if (t.birch) yield* birch(ctx, o, t, lod); else yield* fir(ctx, o, t, lod);
     }
-    for (const b of st.bushes) if (inD(b.d, dLo, dHi) && inX(ctx, b.wx, b.w)) yield* rhodo(ctx, out, W, b);
+    for (const b of st.bushes) if (inD(b.d, dLo, dHi) && inX(ctx, b.wx, b.w)) yield* rhodo(ctx, groveOut(out, gSeed(1, b.seed)), W, b);
   }
 }
 
@@ -3621,7 +3883,7 @@ function* drifts(ctx, out, W, dLo, dHi) {
   for (let i = Math.floor((ctx.x0 - 20) / SBCELL); i <= Math.floor((ctx.x0 + ctx.length + 20) / SBCELL); i++) {
     const dr = drift(W, i);
     if (!dr) continue;
-    for (const b of dr.bushes) if (inD(b.d, dLo, dHi) && inX(ctx, b.wx, b.w)) yield* rhodo(ctx, out, W, b);
+    for (const b of dr.bushes) if (inD(b.d, dLo, dHi) && inX(ctx, b.wx, b.w)) yield* rhodo(ctx, groveOut(out, gSeed(b.col === C.juniper ? 0 : 1, b.seed)), W, b);
   }
 }
 
@@ -3644,6 +3906,9 @@ function* farWoods(ctx, out, W, dLo, dHi) {
   // the foot of the wall along the chunk, so cells far above the tree line are skipped unseen
   const FT = 40, f0 = Math.floor(ctx.x0 / FT), foot = [];
   for (let k = 0; k <= Math.ceil(ctx.length / FT) + 1; k++) foot.push(footAt(W.ws, (f0 + k) * FT));
+  // the sherpa trails crossing the chunk: no tree stands on one
+  const trails = [];
+  for (let i = Math.floor((ctx.x0 - 300) / SLCELL); i <= Math.floor((ctx.x0 + ctx.length + 300) / SLCELL); i++) { const T = sherpaTrail(W, i); if (T && T.x1 > ctx.x0 - 10 && T.x0 < ctx.x0 + ctx.length + 10) trails.push(T); }
   for (let ri = 0; ri < FWROWS.length; ri++) {
     const d0 = FWROWS[ri][0], cs = FWROWS[ri][1];
     if (d0 + cs <= dLo || d0 >= dHi) continue;
@@ -3656,29 +3921,33 @@ function* farWoods(ctx, out, W, dLo, dHi) {
       const v = valleyAt(W.ws, wx);
       if (v.lu < 0.04 || d < v.bf + 3) continue;
       if (d > foot[clamp(Math.floor(wx / FT) - f0, 0, foot.length - 1)] + 560) continue;
+      if (trails.length) { const key = Math.floor(wx / 10) * 65536 + Math.floor(d / 10); if (trails.some((T) => T.grid.has(key))) continue; }
       const e = Math.max(2, 0.008 * d);
       const hxp = W.H(wx + e, d), hdp = W.H(wx, d + e);
       const S = surface(W, wx, d);
       const y = S.y, u = hh(k, ri, W.ws + 2054), u2 = hh(k, ri, W.ws + 2055);
       const seed = (k * 7349 + ri * 131) | 0;
       // whorled trees out to 300 m, spindles beyond 420 m, and between the two a mixture thinning
-      // with distance, so no line shows where the near band hands over to the middle one. All of
-      // them a mass (KIND.HEDGE): a whole wood swelling on the beat would be the mountain moving.
+      // with distance, so no line shows where the near band hands over to the middle one. Each one
+      // crown in its own cell, never a mass (KIND.HEDGE: the wood is not a beatKind), answering the
+      // beat in turns by kind: conifers on groups 0/2, broadleaves and rhododendron on 1/3, the
+      // two of a pair laid on the cells like a chessboard, so neighbours alternate.
       const lod = d < 300 || hh(k, ri, W.ws + 2056) < (420 - d) / 120 ? 1 : 2;
       const tiers = d < 300 ? 0 : 3;
-      const kind = KIND.HEDGE;
+      const kind = KIND.HEDGE, cb = ((k + ri) & 1) ? 0.9 : 0.1;
+      const oC = groveOut(out, gOf(0, cb)), oB = groveOut(out, gOf(1, cb));
       if (S.t === T.FLOOR) {
         const f = (d - S.bf) / 21, row = Math.floor(f);
         if (S.fm > 0.33 && fieldAt(W, S, wx, row + 500, 0.5, 2043, HALF)) {
           // a poplar or a willow on a field wall now and then
-          if (u < 0.05 && !inLake(W, wx, d)) yield* leafTree(ctx, out, W, { wx, d, h: 11 + 7 * u2, willow: u2 < 0.4, seed }, kind);
+          if (u < 0.05 && !inLake(W, wx, d)) yield* leafTree(ctx, oB, W, { wx, d, h: 11 + 7 * u2, willow: u2 < 0.4, seed }, kind);
           continue;
         }
         const fw = floorWood(W, S, wx, d);
         if (u > fw * 0.9 || inLake(W, wx, d)) continue;
         const h = (10 + 9 * u2) * broad;
-        if (u2 < 0.62) yield* birch(ctx, out, { wx, d, y, h, w: Math.max(h * 0.45, cs * 0.7), seed, tiers }, lod, kind);
-        else yield* fir(ctx, out, { wx, d, y, h: h * 1.5, w: Math.max(h * 0.5, cs * 0.75), col: u2 < 0.8 ? C.pine : C.fir, seed, tiers }, lod, kind);
+        if (u2 < 0.62) yield* birch(ctx, oB, { wx, d, y, h, w: Math.max(h * 0.45, cs * 0.7), seed, tiers }, lod, kind);
+        else yield* fir(ctx, oC, { wx, d, y, h: h * 1.5, w: Math.max(h * 0.5, cs * 0.75), col: u2 < 0.8 ? C.pine : C.fir, seed, tiers }, lod, kind);
         continue;
       }
       if (S.t !== T.FACE) continue;
@@ -3686,24 +3955,24 @@ function* farWoods(ctx, out, W, dLo, dHi) {
       NNV[0] = nx / nl; NNV[1] = 1 / nl; NNV[2] = nz / nl;
       if (S.vterr > 0.25) continue;
       if (fanFieldAt(W, S, wx, y - S.fy, NNV[1], HALF)) {
-        if (u < 0.04) yield* leafTree(ctx, out, W, { wx, d, h: 11 + 7 * u2, willow: u2 < 0.4, seed }, kind);
+        if (u < 0.04) yield* leafTree(ctx, oB, W, { wx, d, h: 11 + 7 * u2, willow: u2 < 0.4, seed }, kind);
         continue;
       }
       const F = faceCover(W, S, wx, NNV);
       if (F.forest > 0 && u < F.forest) {
         const h = (13 + 12 * u2) * broad * (1 - 0.3 * smooth(F.top - 60, F.top + 20, y - S.fy));   // smaller toward the tree line
-        if (F.birch) yield* birch(ctx, out, { wx, d, y, h: h * 0.75, w: Math.max(h * 0.4, cs * 0.75), col: u2 < 0.25 ? C.turfGold : C.birch, seed, tiers }, lod, kind);
-        else yield* fir(ctx, out, { wx, d, y, h, w: Math.max(h * 0.36, cs * 0.62), col: mul3(u2 < 0.3 ? C.pine : C.fir, 0.9 + 0.3 * hh(k, ri, 77)), seed, tiers }, lod, kind);
+        if (F.birch) yield* birch(ctx, oB, { wx, d, y, h: h * 0.75, w: Math.max(h * 0.4, cs * 0.75), col: u2 < 0.25 ? C.turfGold : C.birch, seed, tiers }, lod, kind);
+        else yield* fir(ctx, oC, { wx, d, y, h, w: Math.max(h * 0.36, cs * 0.62), col: mul3(u2 < 0.3 ? C.pine : C.fir, 0.9 + 0.3 * hh(k, ri, 77)), seed, tiers }, lod, kind);
       } else if (F.scrub > 0.3 && u < 0.7 * F.scrub) {
         // a rhododendron (in flower where the ground is painted so) or a juniper: one dark lump,
         // and the flowers as one or two bright ones on its top and near side
         const w = Math.max(3, cs * 0.5) * broad, hgt = w * 0.5;
-        const dk = F.bloom >= 0 ? C.rhodo : C.juniper;
-        out(wx - ctx.x0, y + hgt * 0.5, -d, w * 0.5, hgt * 0.5, w * 0.4, dk[0], dk[1], dk[2], 1, 0, 0, 0, 1, KIND.HEDGE);
+        const dk = F.bloom >= 0 ? C.rhodo : C.juniper, o = F.bloom >= 0 ? oB : oC;
+        o(wx - ctx.x0, y + hgt * 0.5, -d, w * 0.5, hgt * 0.5, w * 0.4, dk[0], dk[1], dk[2], 1, 0, 0, 0, 1, KIND.HEDGE);
         if (F.bloom >= 0) {
           const bc = BLOOM[u2 < 0.8 ? F.bloom : Math.floor(u2 * 97) % BLOOM.length], kk = 0.82 + 0.25 * u2;
-          out(wx - ctx.x0 - w * 0.12, y + hgt * 0.95, -(d - w * 0.15), w * 0.34, hgt * 0.3, w * 0.3, bc[0] * kk, bc[1] * kk, bc[2] * kk, 1, 0, 0, 0, 1, KIND.HEDGE);
-          if (d < 600) out(wx - ctx.x0 + w * 0.2, y + hgt * 0.7, -(d - w * 0.3), w * 0.22, hgt * 0.22, w * 0.2, bc[0] * kk * 0.85, bc[1] * kk * 0.85, bc[2] * kk * 0.85, 1, 0, 0, 0, 1, KIND.HEDGE);
+          o(wx - ctx.x0 - w * 0.12, y + hgt * 0.95, -(d - w * 0.15), w * 0.34, hgt * 0.3, w * 0.3, bc[0] * kk, bc[1] * kk, bc[2] * kk, 1, 0, 0, 0, 1, KIND.HEDGE);
+          if (d < 600) o(wx - ctx.x0 + w * 0.2, y + hgt * 0.7, -(d - w * 0.3), w * 0.22, hgt * 0.22, w * 0.2, bc[0] * kk * 0.85, bc[1] * kk * 0.85, bc[2] * kk * 0.85, 1, 0, 0, 0, 1, KIND.HEDGE);
         }
       }
     }
@@ -3751,7 +4020,7 @@ function* trackside(ctx0, emit) {
     const d = 10 + 17 * r(), w = 1.3 + 1.5 * r(), h = 0.6 + 0.6 * r();
     const rh = r() < 0.15 + 0.75 * lu, fl = r();
     if (!inX(ctx, wx, w)) continue;
-    yield* rhodo(ctx, out, W, { wx, d, w, h, bloom: rh && fl < 0.8 ? bloomAt(W, wx) : -1, col: rh ? null : C.juniper, seed: hashInts(W.ws, 1506, i) });
+    yield* rhodo(ctx, groveOut(out, gOf(rh ? 1 : 0, hh(i, 5, W.ws + 1507))), W, { wx, d, w, h, bloom: rh && fl < 0.8 ? bloomAt(W, wx) : -1, col: rh ? null : C.juniper, seed: hashInts(W.ws, 1506, i) });
   }
   yield* tussocks(ctx, out, W, 9, ctx.zFar);
   yield* snowfall(ctx, out, W, 6.5, ctx.zFar, 0.04);
@@ -3771,6 +4040,7 @@ function* near(ctx0, emit) {
   yield* bridges(ctx, out, W, lo, hi);
   yield* villages(ctx, out, W, lo, hi, { topo: dz.topology || 0 });
   yield* gompas(ctx, out, W, lo, hi, { topo: dz.topology || 0 });
+  yield* sherpaTrails(ctx, out, W, lo, hi);
   yield* hamlets(ctx, out, W, lo, hi);
   yield* flagSites(ctx, out, W, lo, hi);
   yield* lineShrines(ctx, out, W, lo, hi);
@@ -3817,6 +4087,7 @@ function* mid(ctx0, emit) {
   out.limit = ctx.count * 0.6;
   yield* villages(ctx, out, W, lo, hi, { topo: dz.topology || 0 });
   yield* gompas(ctx, out, W, lo, hi, { topo: dz.topology || 0 });
+  yield* sherpaTrails(ctx, out, W, lo, hi);
   for (let i = Math.floor((ctx.x0 - 700) / RCELL); i <= Math.floor((ctx.x0 + ctx.length + 300) / RCELL); i++) {
     const rs = ridgeString(W, i);
     if (!rs) continue;
@@ -3959,10 +4230,11 @@ export const himalayaBiome = {
   // The trackside lies almost wholly below the window here, while the wall (mid) and the range (far)
   // fill it: the budget goes where the picture is.
   shares: { trackside: 0.06, near: 0.32, mid: 0.42, far: 0.2 },
-  // Only the things a viewer picks out answer the beat (houses, gompas, chortens, bridge towers,
-  // poplars and willows, lit windows; the yaks, sheep, horses, people and birds tag their own splats with MOVE.FLASH),
-  // never the mountains.
-  beatKinds: [KIND.BUILDING, KIND.TREE, KIND.LIGHT],
+  // Only the lights answer the beat all together. The things a viewer picks out (trees, shrubs,
+  // houses, gompas, chortens, tents) tag their own splats with grove groups and answer in turns
+  // (groveOut), flowers and prayer wheels with chorus groups; the yaks, sheep, horses, people and
+  // birds tag theirs with MOVE.FLASH. Never the mountains.
+  beatKinds: [KIND.LIGHT],
   sky: { stars: 1.3, deep: 0.8, milkyWay: 0.8, clear: 0.4 },   // thin, clear air: a rich sky on the rare night here
   generators: { trackside, near, mid, far },
 };
@@ -4004,7 +4276,8 @@ function layout(seedStr, x0, x1) {
     hangingGlaciers: list(HGCELL, hangingIce, (f) => ({ wx: Math.round(f.wx), d: Math.round(f.pts[f.pts.length >> 1][0]), y: Math.round(f.pts[f.pts.length >> 1][1]), w: Math.round(f.w) })),
     lakes: list(LKCELL, lake, (l) => ({ wx: Math.round(l.wx), d: Math.round(l.d), y: Math.round(l.y), rx: Math.round(l.rx) })),
     forts: list(FTCELL, fort, (f) => ({ wx: Math.round(f.wx), d: Math.round(f.d), y: Math.round(f.parts[0].base) })),
+    sherpa: list(SLCELL, sherpaTrail, (t) => ({ wx: Math.round(t.xc), foot: Math.round(t.foot), dTop: Math.round(t.pts[t.pts.length - 1][2]), climb: Math.round(t.pts[t.pts.length - 1][1] - t.pts[0][1]), n: t.walkers.length, w0: t.walkers.length ? [Math.round(t.walkers[0].wx), Math.round(t.walkers[0].d)] : null, rope: t.rope.length, tents: t.tents.length, lodge: !!t.lodge, chorten: !!t.chorten })),
     snow: (() => { const res = []; let on = false; for (let x = x0; x <= x1; x += 100) { const a = snowAmt(W, x) > 0.05; if (a !== on) { res.push(Math.round(x)); on = a; } } return res; })(),
   };
 }
-export const _debug = { stand, drift, lineShrine, trailParty, trailD, world, at, layout, valleyAt, heightAt, footAt, WL, surface, village, gompa, hamlet, flagSite, herd, sheepGroup, bridge, caravan, monkLine, wheelWall, lodge, camp, school, birdFlock, icefall, lake, fort, snowAmt, hamletExtras, hangingIce };
+export const _debug = { sherpaTrail, stand, drift, lineShrine, trailParty, trailD, world, at, layout, valleyAt, heightAt, footAt, WL, surface, village, gompa, hamlet, flagSite, herd, sheepGroup, bridge, caravan, monkLine, wheelWall, lodge, camp, school, birdFlock, icefall, lake, fort, snowAmt, hamletExtras, hangingIce };

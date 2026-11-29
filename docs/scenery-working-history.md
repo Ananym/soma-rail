@@ -225,3 +225,53 @@ by starting at a later `jump`, and that is how the skein's exit from a wide wind
 A real GPU, continuous motion, live radio driving the beat, and an upright (phone portrait) window.
 Everything above was judged from software-rendered stills and stepped frames. The owner's eyes on a
 real GPU found, each round, things no still had shown.
+
+## 29 November 2026: the wide beat pass, three new biomes, two rebuilds
+
+One session on the owner's Windows machine, which changed two things about how the work was done.
+
+**A real GPU was available.** `npx vite --port 5199` and the Claude in Chrome extension opened
+`window-harness.html` on the owner's own browser: 144 frames a second at 600k splats, a second or two
+to load a view. Everything listed above under "What no agent has seen" except live radio and a phone
+could now be looked at: motion, hop and glow, chorus, chase, the shader's own colours. Useful URLs:
+`?biome=x&seed=7&jump=N&hour=H&frame=0`, with `kmh=0&rate=0.0001` for a near-still (the motion clock
+only runs while the train does, so `rate=0` freezes the traffic and the flight too),
+`beatPin=1&beatSeq=N` for a held beat, `midPin=` for the mid band, `fire=<show>[:style]` and `eventT=`
+for events. `window.harness.params.fire = '...'` from the console starts another show without a
+reload. Playwright is not installed on this machine, so `window-shot.cjs` and friends do not run here.
+
+**Subagents shared one checkout without worktrees.** Fourteen at once, one biome file each. Each
+worked on `biomes/_wip_<name>.js` (same directory, so relative imports resolve), previewed it with
+`proto=file:///C:/...`, and copied it over the real file only when finished. A half-edited real file
+would have broken every other agent's preview, since `index.js` imports them all. New biomes were
+registered by the main session after hand-back; `check-biomes` then found things the agents' own
+harnesses had not (a 200 m band margin where the check allows 150; 1,383 splats between yields).
+
+What the GPU showed that the CPU preview had not, each within minutes of a hand-back:
+
+- *Lorry boxes glowing like screens at night.* A pale colour under the vehicles' lamp-lit factor.
+- *A mid-band hue turn that took the night city lime green.* Warm windows turned +50 to +100 degrees
+  go through yellow to green; turned the other way they go through rose to magenta. The sign of the
+  angle was the whole fix.
+- *Lamp-post banners as soft coloured blobs* at 30 to 60 m. Removed.
+- *A sandstorm nobody could see.* Haze the colour of the sand it crosses, drawn in to 200 m, changes
+  nothing. It needed air darker than the ground, a veil that hides the sky, and paler sand streaming
+  in front.
+- *Fireflies as dim dashes.* A point light near the line is smeared by the train's speed. They got
+  the SHARP bit (SOLID, spared most of the blur) and four times the number.
+- *Near water flat black over half the frame* (bayou by day), and *moss that read as dry grass
+  standing on the ground* under the live oaks: pale strands with pale lawn behind them and no visible
+  limb above. Moss needs dark behind it and a limb to hang from.
+- *Karst towers as out-of-focus foam.* Thirty thousand square metres of rock face at 130 m on ten
+  thousand splats. Elongating the splats down the fall line (sharp across, long down) bought the
+  fluting; it is still the softest thing in the app.
+
+Rules that came out of it:
+
+- Lights cannot hop (grove excludes them), so a building on a grove jumps off its own lit windows.
+  Buildings with lit windows took chorus groups instead (winter, monsoon), or kept still with their
+  lights on the kick (night city).
+- "Everything should beat" in bare country was answered by adding things that belong there in number
+  (salt cones, cairns, dune scrub, junipers, fireweed), not by making the land move.
+- Groups 0 and 3 of a grove light on the same beats in a run of four; a pair two apart (0/2 or 1/3)
+  always has exactly one member lit, which is why kinds are dealt pairs.

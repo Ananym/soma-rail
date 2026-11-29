@@ -76,7 +76,8 @@ defineEmits(['next-biome', 'toggle-dreamlike', 'update:distraction-slows', 'upda
 const NAMES = {
   downs: 'Farmland', pinewood: 'Pine forest', saltflat: 'Salt flat', nightcity: 'City at night',
   karst: 'Karst', dunes: 'Desert', himalaya: 'Himalaya', motorway: 'Night motorway', winter: 'Winter',
-  fuji: 'Japan', tropics: 'Tropics', alps: 'Alps', monsoon: 'Monsoon', tuscany: 'Tuscany', autumn: 'Autumn lake', placeholder: 'Test ground',
+  fuji: 'Japan', tropics: 'Tropics', alps: 'Alps', monsoon: 'Monsoon', tuscany: 'Tuscany', autumn: 'Autumn lake',
+  atlantic: 'Atlantic coast', estuary: 'Estuary', bayou: 'Bayou', placeholder: 'Test ground',
 };
 const nameOf = (b) => NAMES[b] || b || '';
 

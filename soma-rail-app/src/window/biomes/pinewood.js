@@ -13,14 +13,17 @@
 //   - full trees (spruce, Scots pine, birch) only along the edges that face the camera, plus
 //     a cheap spire here and there inside, so the canopy line is serrated.
 // On the beat only the individual trees out to 500 m swell, tree by tree (each kind split over a
-// pair of beat groups, neighbours alternating: see "Trees on the beat"); the mass keeps still.
+// pair of beat groups, neighbours alternating: see "Trees on the beat"); the mass keeps still. The
+// junipers on the open heath and the bog take the pair the spruces do not, the fireweed along the
+// forest edges answers in chorus groups (heathPlan, fireweed), every cabin, church and shed on a group
+// of its own (buildingOut), and the land, the pylons and the masts keep still (beatKinds).
 //
 // Wildlife (see "Wildlife" below): red deer in small groups (a group about every 500 m of line),
 // moose (about every 3 km; one in five in the shallows of a lake, most on open ground), a wolf
 // pack of three to six (about every 4 km), a brown bear, sometimes reared up or with cubs (every 7
 // to 10 km), a fox by the line (every 4 to 5 km) and a sea eagle on a dead pine (every 5 to 9 km).
 // They stand only where the train can see them, are drawn larger than life, and every splat of
-// them answers the beat. Birds of prey on the wing ("Birds of prey" below): about one every 5 to
+// them brightens on the beat (MOVE.FLASH: never a swell). Birds of prey on the wing ("Birds of prey" below): about one every 5 to
 // 7 km, always alone, never two within 2.5 km, against the sky over a lake, a bog, a clearing or the trees.
 //
 // Surreal dials (all 0 at level 0, so level 0 shows none of this):
@@ -33,7 +36,7 @@ import {
   KIND, MOVE, makeOut, worldSeed, worldRng, worldHash, cellsAround, stick, blob, house, church,
   overheadLine, fence, lamp, floatingIsland, wires, jitter, mul3, mix3, shade, smooth, clamp, lerp,
   quatYaw, quatRoll, quatUpTo, quatXTo, quatMul, quatAxis, strut, norm3, Q_ID, SUN,
-  flightCell, flyBody, flyWing, FLY_CELL, FLIGHT, grove, facetRock,
+  flightCell, flyBody, flyWing, FLY_CELL, FLIGHT, grove, chorus, facetRock,
 } from './kit.js';
 
 const PAL = {
@@ -972,6 +975,10 @@ function* cabin(ctx, out, W, wx, d, rng, opts = {}) {
   const yaw = opts.yaw != null ? opts.yaw : (rng() - 0.5) * 0.3;
   const x = wx - ctx.x0;
   const y = (opts.y != null ? opts.y : surfY(W, wx, d)) - 0.3;
+  const lampOut = out;
+  // (on the beat in turns, the whole cabin on one group: see buildingOut; the dreamlike level's
+  // repeating copy, which carries a kind of its own, stays as it was)
+  if (opts.kind == null) out = buildingOut(out, wx, d);
   yield* house(ctx, out, x, d, { w, depth: dep, h, roofH: dep * 0.42, wall, roof, yaw, rng, y, windowColor: [0.1, 0.11, 0.12], kind: opts.kind });
   // white corner boards and window frames read from afar on a red house
   const trim = [0.74, 0.73, 0.68];
@@ -980,7 +987,7 @@ function* cabin(ctx, out, W, wx, d, rng, opts = {}) {
   // a lit window at night
   const hour = ctx.hour;
   if (hour != null && (hour < 6.5 || hour > 19) && (opts.lit || rng() < 0.6)) {
-    yield* lamp(ctx, out, x + ex * w * 0.2, y + 0.4 + h * 0.5, d - dep / 2 - 0.1, [1, 0.78, 0.45], { size: 0.35, halo: 0.6, chase: false });
+    yield* lamp(ctx, lampOut, x + ex * w * 0.2, y + 0.4 + h * 0.5, d - dep / 2 - 0.1, [1, 0.78, 0.45], { size: 0.35, halo: 0.6, chase: false });
   }
 }
 function* jetty(ctx, out, wx, d0, d1, y, rng) {
@@ -2061,6 +2068,7 @@ function* trackside(ctx, emit) {
   }
   // the forest edge where the forest comes close
   forestPlan(ctx, out, W, plan, 12, ctx.zFar, 4.2, { inner: 0.2, under: 0.25, edge: true });
+  heathPlan(ctx, out, W, plan, 12, ctx.zFar);
   yield* drawPlan(ctx, out, plan, Math.max(0, out.limit - out.n));
 
   // ground: ballast, cess, a dark ditch, then the cover (heather, bilberry, grass) and the surface
@@ -2117,11 +2125,13 @@ function* near(ctx, emit) {
     }
   }
   yield* stumps(ctx, out, W, ctx.zNear, 160);
+  yield* fireweed(ctx, out, W, ctx.zNear, 260, ctx.count * 0.04);
   if ((dz.logic || 0) > 0) yield* repeatingCabin(ctx, out, W, dz.logic);
   if ((dz.scale || 0) > 0) yield* giantSpruces(ctx, out, W, 80, ctx.zFar, 700, dz.scale);
   yield* mist(ctx, out, W, 40, ctx.zFar, 45, 30);
   const plan = [];
   forestPlan(ctx, out, W, plan, ctx.zNear, ctx.zFar, 5.5, { inner: 0.1 });
+  heathPlan(ctx, out, W, plan, ctx.zNear, 240);
   yield* drawPlan(ctx, out, plan, Math.max(0, out.limit - out.n));
   yield* fillSurface(ctx, out, W, { power: 1.5, cover: 3.2, mass: true, massFrom: 5 });
 }
@@ -2142,6 +2152,70 @@ function* stumps(ctx, out, W, dLo, dHi) {
     if (out.due()) yield;
   }
 }
+
+// The open heath and the bog between the woods had little on them to answer the beat: a scattered
+// young tree, and the floor of the frame still. Two things that grow there now stand on them:
+// Junipers, dark grey-green columns 1.4 to 3.4 m high (half as large again by 220 m), from 12 m out, in loose patches (planned with the trees and
+// drawn as a small spruce in the juniper's colours, on the pair of beat groups the spruces do not
+// use, the two halves alternating by grid cell), and fireweed (rosebay willowherb) in drifts along
+// the forest edges and in the clear-cuts, magenta spires over a green stem, drawn half as large
+// again further out, their bloom on four chorus groups by place (neighbouring drifts answer on
+// different beats; kit chorus()). Both keep out of the water, the road and the line's own strip.
+const JUNIPER = [0.075, 0.12, 0.095], JUNIPER_TIP = [0.16, 0.21, 0.16];
+function heathPlan(ctx, out, W, plan, dLo, dHi) {
+  const sp = 8;
+  const g0 = Math.floor((ctx.x0 - 4) / sp), g1 = Math.floor((ctx.x0 + ctx.length + 4) / sp);
+  for (let gk = Math.floor(dLo / sp); gk <= Math.floor(dHi / sp); gk++) {
+    for (let gx = g0; gx <= g1; gx++) {
+      const r = worldRng(ctx, 741, gx, gk);
+      const wx = (gx + r()) * sp, d = (gk + r()) * sp;
+      if (d < dLo || d >= dHi) continue;
+      const s = surface(W, wx, d);
+      if (s.t !== T.OPEN && s.t !== T.BOG) continue;
+      // (in patches: a heath with junipers, then a stretch with none)
+      const p = (0.035 + 0.13 * smooth(0.35, 0.65, noise2(wx / 260, d / 260, W.ws + 742))) * (s.t === T.BOG ? 0.5 : 1);
+      if (r() > p) continue;
+      const H = (1.4 + 2 * r()) * (1 + 0.5 * smooth(60, 220, d)), Wd = H * (0.26 + 0.1 * r());   // (larger further out, so it still reads)
+      plan.push({ fn: spruce, g: groveFor(spruce, sideOf(gx, gk), true), x: wx - ctx.x0, d, w: (H * Wd) / (d * d), nMax: Math.round(clamp(coniferSplats(out, d, H, Wd) * 2.5, 6, 160)), opts: { rng: r, height: H, width: Wd, y: s.y - 0.1, color: JUNIPER, tip: JUNIPER_TIP } });
+    }
+  }
+}
+const FIREWEED = [[0.76, 0.24, 0.58], [0.7, 0.2, 0.52], [0.8, 0.36, 0.64]], FW_STEM = [0.2, 0.28, 0.12];
+function* fireweed(ctx, out, W, dLo, dHi, maxN) {
+  const sp = 9, n0 = out.n;
+  const g0 = Math.floor((ctx.x0 - 5) / sp), g1 = Math.floor((ctx.x0 + ctx.length + 5) / sp);
+  for (let gk = Math.floor(dLo / sp); gk <= Math.floor(dHi / sp); gk++) {
+    for (let gx = g0; gx <= g1; gx++) {
+      if (out.n - n0 > maxN) return;
+      const r = worldRng(ctx, 745, gx, gk);
+      const wx = (gx + r()) * sp, d = (gk + r()) * sp;
+      if (d < dLo || d >= dHi) continue;
+      const s = surface(W, wx, d);
+      const p = s.t === T.CLEARCUT ? 0.35 : s.t === T.OPEN ? 0.02 + 0.3 * smooth(0.25, 0.48, s.f) : 0;
+      if (r() > p) continue;
+      const mv = chorus(2 * (hashInts(gx, gk, 746) & 3));
+      const K = 1 + 0.5 * smooth(40, 220, d);           // (larger further out, so a drift still reads)
+      const m = 6 + Math.floor(r() * 12), R = 1.4 + 2.4 * r();
+      for (let k = 0; k < m; k++) {
+        // (every number drawn before anything is skipped, so each chunk lays the drift out alike)
+        const a = r() * Math.PI * 2, rr = R * Math.sqrt(r()), hh = 1.1 + 0.7 * r(), c = FIREWEED[Math.floor(r() * 3)];
+        const px = wx + Math.cos(a) * rr, pd = d + Math.sin(a) * rr * 0.7;
+        if (pd < dLo || !inXw(ctx, px)) continue;
+        const s2 = surface(W, px, pd);
+        if (s2.t === T.WATER || s2.t === T.ROAD || s2.t === T.FOREST) continue;
+        const y = s2.y, h = hh * K, x = px - ctx.x0, rw = Math.max(0.05, 0.0011 * pd) * K;
+        out(x, y + h * 0.3, -pd, rw * 0.6, h * 0.3, rw * 0.6, FW_STEM[0], FW_STEM[1], FW_STEM[2], 1, 0, 0, 0, 1, KIND.OTHER);
+        // the spire: open flowers below, buds toward the tip, narrowing
+        for (let j = 0; j < 3; j++) {
+          const t = 0.62 + 0.13 * j, w = rw * (1.5 - 0.35 * j), kk = 1 - 0.12 * j;
+          out(x, y + h * t, -pd, w, h * 0.09, w, c[0] * kk, c[1] * kk, c[2] * kk, 1, 0, 0, 0, 1, KIND.OTHER, mv);
+        }
+      }
+      if (out.due()) yield;
+    }
+  }
+}
+const inXw = (ctx, wx) => wx >= ctx.x0 && wx < ctx.x0 + ctx.length;
 
 function* mid(ctx, emit) {
   const out = makeOut(ctx, emit, { detailK: 1.6 });
@@ -2180,15 +2254,15 @@ function* settlements(ctx, out, W) {
     if (s.mill) {
       const stillOut = withMoveStill(out);
       // long sheds, a chimney and stacks of timber
-      yield* house(ctx, out, s.cx - ctx.x0, s.dc, { w: 60, depth: 18, h: 9, roofH: 3, wall: [0.36, 0.35, 0.33], roof: [0.3, 0.3, 0.31], windows: false, chimney: false, rng, y: W.H(s.cx, s.dc) - 0.5 });
-      yield* house(ctx, out, s.cx - ctx.x0 + 50, s.dc + 25, { w: 35, depth: 14, h: 7, roofH: 2.5, wall: [0.45, 0.14, 0.09], roof: [0.22, 0.22, 0.22], windows: false, chimney: false, rng, y: W.H(s.cx + 50, s.dc + 25) - 0.5 });
-      yield* stick(ctx, out, s.cx - ctx.x0 - 20, W.H(s.cx - 20, s.dc + 10), s.dc + 10, 28, 1.2, { color: [0.4, 0.38, 0.36], kind: KIND.BUILDING });
+      yield* house(ctx, buildingOut(out, s.cx, s.dc), s.cx - ctx.x0, s.dc, { w: 60, depth: 18, h: 9, roofH: 3, wall: [0.36, 0.35, 0.33], roof: [0.3, 0.3, 0.31], windows: false, chimney: false, rng, y: W.H(s.cx, s.dc) - 0.5 });
+      yield* house(ctx, buildingOut(out, s.cx + 50, s.dc + 25), s.cx - ctx.x0 + 50, s.dc + 25, { w: 35, depth: 14, h: 7, roofH: 2.5, wall: [0.45, 0.14, 0.09], roof: [0.22, 0.22, 0.22], windows: false, chimney: false, rng, y: W.H(s.cx + 50, s.dc + 25) - 0.5 });
+      yield* stick(ctx, buildingOut(out, s.cx - 20, s.dc + 10), s.cx - ctx.x0 - 20, W.H(s.cx - 20, s.dc + 10), s.dc + 10, 28, 1.2, { color: [0.4, 0.38, 0.36], kind: KIND.BUILDING });
       for (let k = 0; k < 6; k++) {
         const bx = s.cx - 60 + 120 * rng(), bd = s.dc - 30 - 20 * rng();
         yield* blob(ctx, stillOut, bx - ctx.x0, W.H(bx, bd) + 1.5, bd, 9, 1.6, 4, { n: 20, color: [0.52, 0.42, 0.28], rng, kind: KIND.OTHER, inner: 0.2 });   // (timber stacks: rigid, MOVE.STILL)
       }
     } else {
-      yield* church(ctx, out, s.cx - ctx.x0, s.dc + 10, { rng, color: [0.74, 0.73, 0.69], roof: [0.2, 0.2, 0.22], spire: 14, h: 15, y: W.H(s.cx, s.dc + 10) });
+      yield* church(ctx, buildingOut(out, s.cx, s.dc + 10), s.cx - ctx.x0, s.dc + 10, { rng, color: [0.74, 0.73, 0.69], roof: [0.2, 0.2, 0.22], spire: 14, h: 15, y: W.H(s.cx, s.dc + 10) });
       for (let k = 0; k < 14; k++) {
         const hx = s.cx + (rng() - 0.5) * s.R * 2.4, hd = s.dc + (rng() - 0.6) * s.R * 1.2;
         if (Math.abs(hx - s.cx) < 25 && Math.abs(hd - s.dc - 10) < 15) continue;
@@ -2216,6 +2290,26 @@ function withMove(out, move) {
   return m;
 }
 const withMoveStill = (out) => withMove(out, MOVE.STILL);
+// A building on the beat in turns: every splat of it that has no motion class of its own goes on
+// grove group g (what already moves, a chimney's smoke, keeps its class; a lit window stays a plain
+// light). The group comes from the building's place, any of the four, so of a village's houses a
+// third to a half answer each beat and the next one along mostly does not.
+const bldgOuts = new WeakMap();
+function buildingOut(out, wx, d) {
+  const g = hashInts(Math.round(wx), Math.round(d), 947) & 3;
+  let byG = bldgOuts.get(out);
+  if (!byG) { byG = []; bldgOuts.set(out, byG); }
+  if (byG[g]) return byG[g];
+  const mv = grove(g);
+  const m = (x, y, z, sx, sy, sz, r, gg, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, move = 0) =>
+    out(x, y, z, sx, sy, sz, r, gg, b, o, qx, qy, qz, qw, kind, move || kind === KIND.LIGHT ? move : mv);
+  m.q = (x, y, z, sx, sy, sz, c, o, q, k) => m(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, k);
+  m.due = out.due; m.left = out.left; m.density = out.density; m.detailK = out.detailK; m.ctx = out.ctx;
+  Object.defineProperty(m, 'n', { get: () => out.n });
+  Object.defineProperty(m, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
+  byG[g] = m;
+  return m;
+}
 
 // Far: the mountains. Dark forest up to a tree line, then grey rock, then snow on the summits.
 // The terrain's own relief is smooth at this scale, so the far band adds sculpted relief of its own
@@ -2324,7 +2418,8 @@ function* giantSpruces(ctx, out, W, dLo, dHi, cell, amount) {
     const s = surface(W, wx, d);
     if (s.t === T.WATER) continue;
     const H = (d * 0.25 + 60) * (1 + 1.5 * r()) * amount;
-    yield* spruce(ctx, out, wx - ctx.x0, d, { rng: r, height: H, width: H * 0.22, y: s.y - 1, n: Math.round(500 * Math.sqrt(out.density)), kind: KIND.SURREAL });
+    // (in turns, as the ordinary spruces: without beatKinds' raised rule an untagged one keeps still)
+    yield* spruce(ctx, withMove(out, grove(groveFor(spruce, i))), wx - ctx.x0, d, { rng: r, height: H, width: H * 0.22, y: s.y - 1, n: Math.round(500 * Math.sqrt(out.density)), kind: KIND.SURREAL });
   }
 }
 // Topology: islands of forest floating over the land.
@@ -2341,7 +2436,7 @@ function* forestIslands(ctx, out, W, cell, dLo, dHi, hLo, hHi, rLo, rHi, amount,
     for (let t = 0; t < nt; t++) {
       const a = (t / nt) * Math.PI * 2 + r(), rr = Math.sqrt(r()) * rad * 0.75;
       const H = rad * (0.35 + 0.25 * r());
-      yield* spruce(ctx, out, wx - ctx.x0 + Math.cos(a) * rr, d + Math.sin(a) * rr * 0.7, { rng: r, height: H, y: y - 0.1, n: Math.round(60 * Math.sqrt(out.density)), kind: KIND.SURREAL });
+      yield* spruce(ctx, withMove(out, grove(groveFor(spruce, t))), wx - ctx.x0 + Math.cos(a) * rr, d + Math.sin(a) * rr * 0.7, { rng: r, height: H, y: y - 0.1, n: Math.round(60 * Math.sqrt(out.density)), kind: KIND.SURREAL });
     }
   }
 }
@@ -2383,8 +2478,8 @@ function* repeatingCabin(ctx, out, W, logic) {
     if (s.t === T.WATER) continue;
     const wrong = (((i % 5) + 5) % 5) / 4;
     const rng = worldRng(ctx, 732);                    // the same design every time
-    yield* cabin(ctx, out, W, wx, d, rng, { wall: CABIN_WALLS[0], roof: mix3([0.16, 0.15, 0.14], [0.15, 0.25, 0.45], wrong * logic * 2), yaw: wrong * 0.5 * logic, scale: 1 + 0.15 * wrong, kind: KIND.SURREAL, y: s.y });
-    yield* birch(ctx, out, wx - ctx.x0 - 9, d + 3, { rng: worldRng(ctx, 733), height: 11 * (1 + wrong * logic), y: s.y, kind: KIND.SURREAL });
+    yield* cabin(ctx, buildingOut(out, wx, d), W, wx, d, rng, { wall: CABIN_WALLS[0], roof: mix3([0.16, 0.15, 0.14], [0.15, 0.25, 0.45], wrong * logic * 2), yaw: wrong * 0.5 * logic, scale: 1 + 0.15 * wrong, kind: KIND.SURREAL, y: s.y });
+    yield* birch(ctx, withMove(out, grove(groveFor(birch, i))), wx - ctx.x0 - 9, d + 3, { rng: worldRng(ctx, 733), height: 11 * (1 + wrong * logic), y: s.y, kind: KIND.SURREAL });
   }
 }
 
@@ -2395,6 +2490,11 @@ export const pinewoodBiome = {
   // hill ridges in the mid band, and high mountains far off.
   terrain: TERRAIN,
   hazeDist: 7000,
+  // Only what is tagged answers the beat, and lights. Without this list everything above eye level
+  // swelled on every kick together: the far mountains and the hills (land), the pylons and the
+  // masts, under the trees' turns. The trees, the junipers and the buildings carry grove groups, the
+  // fireweed chorus groups, the animals MOVE.FLASH, and the forest mass and the far trees MOVE.STILL.
+  beatKinds: [KIND.BUILDING, KIND.LIGHT],
   generators: { trackside, near, mid, far },
 };
 

@@ -21,6 +21,10 @@
     </button>
 
     <div class="playback-indicator">
+      <button v-if="!touch" type="button" class="pause small" :aria-label="paused ? 'Play' : 'Pause'" :aria-pressed="paused" title="Pause (space)" @click="$emit('toggle-pause')">
+        <svg v-if="paused" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>
+        <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z" fill="currentColor"/></svg>
+      </button>
       <div class="playback-bar">
         <div
           class="playback-fill"
@@ -310,6 +314,8 @@ function handleVolumeChange(event) {
   border: 1px solid rgba(255, 255, 255, 0.4);
 }
 .pause svg { width: 26px; height: 26px; }
+.pause.small { width: 36px; height: 36px; flex: none; padding: 0; cursor: pointer; }
+.pause.small svg { width: 18px; height: 18px; }
 .pause:focus-visible { outline: 2px solid #66d9ef; outline-offset: 2px; }
 .pause[aria-pressed="true"] { background: rgba(102, 217, 239, 0.28); border-color: #66d9ef; }
 </style>

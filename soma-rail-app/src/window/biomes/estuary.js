@@ -1,0 +1,1453 @@
+// "Estuary": an industrial estuary at blue hour, seen from a low embankment across the marsh.
+//
+// Wide, low and wet. The line runs on a bank a couple of metres above saltmarsh cut by winding
+// creeks and pools; beyond the marsh, glistening mud flats with runnels and standing water run out
+// to the estuary channel, which carries ships under way and blinking channel buoys. Industry stands
+// well back, along the far bank and on the horizon, in set pieces with long empty gaps of marsh and
+// water between them, so that one or two are in view at once: a refinery (pipe racks, columns and
+// spheres under hundreds of small work lamps, flare stacks with a real flame and its glow on the
+// smoke above), cooling towers with big plumes leaning downwind and lit from below, a container
+// port (ship-to-shore cranes with booms up or down, red aircraft lights, boom lights, coloured
+// stacks under floodlights, a ship alongside), gasometers (lattice guide frames), a power station
+// with tall chimneys and stacked red lights, a jetty with a tanker. Pylons march across the marsh
+// with their wires; a lonely pub or a short terrace stands by a level crossing; a wrecked hulk lies
+// on the mud; waders and geese pick over the flats in the last light. A road of sodium lamps runs
+// along the far bank in stretches. Far off: a low dark shore, a strip of hills and a sodium murk
+// over the towns on the horizon.
+//
+// It must not read as a second night city: no street grid, no towers of lit windows, no neon. Most
+// of any frame is sky, water and mud; the industry is a low frieze with a few tall things.
+//
+// LIGHT. Blue hour (hours / holdHours below): the sky deep blue with a band of afterglow, the land
+// tinted to a third of its colour or less, so unlit things are near-black silhouettes. Everything
+// that must be seen is a light (a channel >= 0.97, KIND.LIGHT, which ignores the tint) or a surface
+// painted lit by hand with faint light splats (the foot of a cooling tower, a floodlit container
+// stack, a plume over a flare). Rim light from the afterglow (low on the right, +x, where the sun
+// went down) is a paler natural tone on the +x limb of round things.
+//
+// REFLECTIONS are the signature. Everything that stands over the water and the wet (structures,
+// ships, buoys, lamps, flames, the hulk, the birds) is drawn a second time mirrored in the water
+// plane by mirrorOut: the same x and distance, y' = LV - (y - LV), so the image is right from every
+// point of a pass. A lamp's image is a crisp point and a smeared vertical streak below it (ripples),
+// tagged with the lamp's own motion class, so a chasing lamp's reflection chases with it. The water
+// and the wet mud are veils (low opacity) over that mirror world, so the image shows through them;
+// the dry mud, creek banks and the marsh are opaque, so they break it, as banks do. What shows
+// through the veils where nothing is reflected is the engine's underlay: a blue-grey that the tint
+// takes down to the deep blue of the reflected sky (and the haze colour at the horizon: the
+// afterglow), which also passes for wet mud in the dark.
+//
+// THE BEAT. Lights answer the kick (lightsOnKick): the flares are the star, built big, their glow on
+// the smoke above them a light too. Rows of lamps strung along x (perimeter roads, the quay, the
+// jetty head, the far-bank road, the pipe racks, crane booms seen one crane after the next) are
+// MOVE.CHASE, a wave running along the line. Plumes, steam and flare smoke MOVE.VAPOUR. Warning
+// lights and buoys are plain lights (they twinkle with the treble). Reeds and marsh grass MOVE.SWAY,
+// patches of sea lavender in flower chorus groups (eight, by world cell: a few answer each beat),
+// scrub and the few trees grove groups (a pair two apart per kind, neighbours alternating by world
+// hash), birds MOVE.FLASH, ships and rigid machines MOVE.STILL. The land and the structures' steel
+// never swell (beatKinds is empty).
+//
+// Layout: one pure function of the world seed (world(ctx)): the marsh edge, the channel's near and
+// far edges are smooth functions of world x; set pieces, ships, buoys, pylon lines, the crossing
+// and the hulk sit in world cells drawn from world hashes, so a thing cut by a chunk or band border
+// is drawn identically on both sides. A set piece is drawn by the band its anchor distance falls in,
+// with a wide band margin, so it is never cut at a band border. Only the ground fill uses ctx.rng.
+//
+// Surreal dials (all 0 at level 0):
+//   scale     cooling towers and chimneys of impossible height, their plumes joining the clouds
+//   topology  a coaster sailing through the air above the marsh with its lights on; a quay crane
+//             walking out across the mud flats on its splayed legs
+//   logic     flares burning in other colours (green, violet, ice blue); buoys in a row that blink
+//             in colours no chart allows
+import { hashInts, hashString, makeRng, noise1, noise2 } from '../rng.js';
+import { makeTerrain } from '../terrain.js';
+import {
+  KIND, MOVE, makeOut, worldSeed, worldRng, worldHash, cellsAround, groundY, detail, shade, jitter,
+  mul3, mix3, smooth, clamp, lerp, strut, quatXTo, quatYaw, overheadLine, fence, house, grove,
+  swayBlob, swayStrut, chorus,
+} from './kit.js';
+
+const PAL = {
+  ground: [0.2, 0.2, 0.22],
+  // what the engine draws below the horizon behind the splats: seen through the water's veil it is
+  // the reflected sky (the tint takes it to a deep blue), elsewhere it passes for wet mud
+  underlay: [0.34, 0.4, 0.54],
+  foliage: [0.18, 0.2, 0.13],
+  scrub: [0.16, 0.18, 0.12],
+};
+
+// Terrain: dead flat. The ground the kit sees (trackside furniture) is the marsh top, CUT below
+// rail level beyond the embankment; everything else takes its height from surface() below.
+const CUT = 2.0;
+const TERRAIN = { cutting: CUT, roll: 0, rise: 0, hills: 0, mountains: 0 };
+const LV = -2.45;          // water level (the marsh top stands 0.45 m above it)
+const MARSH_Y = -CUT;
+const STILL = MOVE.STILL;
+
+// ---------------------------------------------------------------------------------------------
+// Colours. Natural surfaces stay <= 0.8; lights pin a channel at 1.0.
+// ---------------------------------------------------------------------------------------------
+const C = {
+  ballast: [0.34, 0.32, 0.3],
+  bank: [0.24, 0.27, 0.19],          // the embankment's rough grass
+  marsh: [0.27, 0.3, 0.21],          // sea purslane and cord grass, grey-green
+  marshStraw: [0.4, 0.36, 0.24],
+  mud: [0.31, 0.28, 0.25],
+  mudBank: [0.36, 0.32, 0.29],       // the sheer mud wall of a creek, catching the sky
+  wet: [0.24, 0.21, 0.19],
+  gloss: [0.62, 0.64, 0.74],         // a wet sheen catching the afterglow
+  water: [0.34, 0.4, 0.52],          // the veil of the water: a little sky
+  farLand: [0.14, 0.14, 0.14],
+  steel: [0.13, 0.13, 0.14],
+  steelRim: [0.42, 0.42, 0.5],
+  concrete: [0.3, 0.3, 0.31],
+  concreteRim: [0.6, 0.58, 0.62],
+  tankPale: [0.46, 0.46, 0.47],
+  brick: [0.22, 0.15, 0.12],
+  hull: [0.1, 0.1, 0.11],
+  hullRed: [0.32, 0.08, 0.06],
+  superW: [0.55, 0.55, 0.56],
+  plume: [0.74, 0.75, 0.8],
+  smoke: [0.2, 0.19, 0.19],
+  wood: [0.16, 0.12, 0.09],
+  reed: [0.46, 0.4, 0.27],
+  reedHead: [0.36, 0.29, 0.2],
+  grassTuft: [0.5, 0.46, 0.32],      // cord grass gone to straw: pale against the purslane
+};
+const SODIUM = [1.0, 0.6, 0.24];
+const SODIUM2 = [1.0, 0.7, 0.36];
+const WHITE = [0.9, 0.95, 1.0];
+const WARMW = [1.0, 0.86, 0.66];
+const RED = [1.0, 0.08, 0.05];
+const GREEN = [0.2, 1.0, 0.45];
+const FLAME = [1.0, 0.55, 0.16];
+const FLAMEC = [1.0, 0.9, 0.62];
+const WINDOW = [1.0, 0.74, 0.42];
+const LIT_PAINT = [1.0, 0.66, 0.38];      // a surface under sodium light, painted by hand
+const BOX = [[0.62, 0.12, 0.08], [0.1, 0.24, 0.5], [0.56, 0.5, 0.42], [0.14, 0.38, 0.2], [0.6, 0.36, 0.08], [0.5, 0.5, 0.52], [0.36, 0.1, 0.24], [0.08, 0.36, 0.42]];
+// (the same, lit: their brightest channel at 1, laid over the dark face at low opacity)
+const BOXLIT = BOX.map((c) => { const m = Math.max(c[0], c[1], c[2]); return [c[0] / m, c[1] / m, c[2] / m]; });
+// sea lavender and sea aster: violet and mauve heads over the marsh (natural colours)
+const LAVENDER = [[0.42, 0.37, 0.48], [0.48, 0.41, 0.52], [0.39, 0.35, 0.44], [0.52, 0.46, 0.55]];
+const SURREAL_FLAME = [[0.3, 1.0, 0.45], [0.75, 0.35, 1.0], [0.55, 0.85, 1.0], [1.0, 0.3, 0.75]];
+
+// ---------------------------------------------------------------------------------------------
+// Time of day: the lights are part of the scenery (holdHours keeps the clock at blue hour); with a
+// slot forced to day they go out and the scene is drawn plain.
+// ---------------------------------------------------------------------------------------------
+function lightState(ctx) {
+  const h = ctx.hour != null ? (((ctx.hour % 24) + 24) % 24) : 20.6;
+  const night = h >= 12 ? smooth(18.8, 19.9, h) : 1 - smooth(5.6, 6.6, h);
+  // how much afterglow is left: full at the start of blue hour, gone by full night
+  const glow = h >= 12 ? 1 - smooth(20.6, 22, h) : smooth(4.2, 5.8, h);
+  return { on: night > 0.35, night, glow };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The world: edges of marsh and channel along world x, and the cells of everything placed.
+// ---------------------------------------------------------------------------------------------
+const worlds = new Map();
+function world(ctx) {
+  const ws = worldSeed(ctx);
+  let W = worlds.get(ws);
+  if (W) return W;
+  W = {
+    ws,
+    // the marsh's seaward edge (the mud flats begin), 35..250 m out: often the mud comes close
+    marsh: (wx) => 32 + 220 * Math.pow(noise1(wx / 1150, ws + 11), 2),
+    // the channel's near edge, beyond the flats
+    chN: (wx) => 32 + 220 * Math.pow(noise1(wx / 1150, ws + 11), 2) + 170 + 480 * noise1(wx / 2700, ws + 12),
+    // the channel's width: 0.45..1.2 km, and in wide stretches (the mouth) the far shore far off
+    chW: (wx) => 450 + 750 * noise1(wx / 3300, ws + 13) + 6500 * smooth(0.66, 0.86, noise1(wx / 9000, ws + 14)),
+    wind: (ws & 1) ? 1 : -1,       // the way the plumes lean (along x)
+    pieces: new Map(),
+  };
+  W.chF = (wx) => W.chN(wx) + W.chW(wx);
+  worlds.set(ws, W);
+  if (worlds.size > 6) worlds.delete(worlds.keys().next().value);
+  return W;
+}
+
+// What the ground is at (wx, d): sets S.t (the type) and S.y (its height). Cheap: a few noise calls.
+const T = { MARSH: 0, CREEK: 1, POOL: 2, MUD: 3, WET: 4, RUNNEL: 5, CHAN: 6, BANKMUD: 7, FAR: 8, LAGOON: 9 };
+const S = { t: 0, y: 0, k: 0 };
+function surface(W, wx, d) {
+  const ws = W.ws;
+  const me = W.marsh(wx) + 34 * (noise2(wx / 46, d / 38, ws + 21) - 0.5);
+  if (d < me) {
+    // creeks: winding iso-lines of a noise, wider further out so they stay visible; a sheer mud
+    // bank either side
+    // (two systems: big creeks winding out to the flats, and small ones branching between them)
+    const cw = 0.026 + d * 0.00009;
+    const cv = Math.abs(noise2(wx / 150, d / 210, ws + 22) - 0.5) / cw;
+    const cv2 = Math.abs(noise2(wx / 70, d / 85, ws + 29) - 0.5) / (cw * 0.6);
+    const c = Math.min(cv, cv2);
+    if (c < 1) { S.t = T.CREEK; S.y = LV; S.k = c; return S; }
+    if (c < 1.45) { S.t = T.BANKMUD; S.y = LV + 0.25; S.k = 0; return S; }
+    const pv = noise2(wx / 38, d / 34, ws + 23);
+    if (pv > 0.68 && d > 14) { S.t = pv > 0.72 ? T.POOL : T.BANKMUD; S.y = pv > 0.72 ? LV + 0.1 : LV + 0.3; S.k = 0; return S; }
+    S.t = T.MARSH; S.y = MARSH_Y; S.k = noise2(wx / 22, d / 19, ws + 24); return S;
+  }
+  const cn = W.chN(wx);
+  if (d < cn) {
+    // the flats: runnels draining toward the channel (iso-lines stretched across the line), pools
+    // of standing water, wet and drier mud; a glistening slope down to the channel
+    if (d > cn - 45) { S.t = T.WET; S.y = LV + 0.04; S.k = (cn - d) / 45; return S; }
+    const rv = Math.abs(noise2(wx / 70, d / 320, ws + 25) - 0.5);
+    if (rv < 0.026 + d * 0.00003) { S.t = T.RUNNEL; S.y = LV + 0.01; S.k = 0; return S; }
+    // (most of the flats are wet and shine, a mirror broken by low ridges of drier mud)
+    const m = noise2(wx / 130, d / 95, ws + 26) * 0.7 + noise2(wx / 31, d / 27, ws + 27) * 0.3;
+    if (m < 0.34) { S.t = T.RUNNEL; S.y = LV + 0.01; S.k = 0; return S; }
+    S.t = m < 0.62 ? T.WET : T.MUD; S.y = LV + (m < 0.62 ? 0.05 : 0.16); S.k = m; return S;
+  }
+  const cf = cn + W.chW(wx);
+  if (d < cf) { S.t = T.CHAN; S.y = LV; S.k = 0; return S; }
+  // the far bank: low dark land with lagoons
+  if (d < cf + 30) { S.t = T.WET; S.y = LV + 0.1; S.k = 0.5; return S; }
+  const lv = noise2(wx / 400, d / 300, ws + 28);
+  if (lv > 0.78) { S.t = T.LAGOON; S.y = LV + 0.1; S.k = 0; return S; }
+  S.t = T.FAR; S.y = LV + 0.9; S.k = lv; return S;
+}
+const isWater = (t) => t === T.CREEK || t === T.POOL || t === T.RUNNEL || t === T.CHAN || t === T.LAGOON;
+
+// ---------------------------------------------------------------------------------------------
+// Emitting: lights, and the mirror in the water
+// ---------------------------------------------------------------------------------------------
+function L(out, x, y, d, sx, sy, sz, c, o, mv = 0) {
+  return out(x, y, -d, sx, sy, sz, c[0], c[1], c[2], o, 0, 0, 0, 1, KIND.LIGHT, mv);
+}
+// A glowing point with a soft halo; r should grow with distance so far lamps stay visible.
+function glowPoint(out, x, y, d, c, r, halo = 0.16, mv = 0, hk = 4.5) {
+  L(out, x, y, d, r, r, r, c, 1, mv);
+  if (halo > 0) L(out, x, y, d + 0.1, r * hk, r * hk, r * 1.5, c, halo, mv);
+}
+// The radius of a lamp's core at distance d: about 2 px, whatever the budget.
+const lampR = (d) => Math.max(0.1, 0.0009 * d);
+
+// mirrorOut(out): every splat goes out as it is and again mirrored in the water plane (when it
+// stands above the water): a natural splat darker, greyer and drawn out a little downward, STILL;
+// a light as a crisp image plus a smeared vertical streak below it, both with the light's own
+// motion class (a chasing lamp's image chases with it), both kept under the waterline.
+const mirrors = new WeakMap();
+function mirrorOut(out) {
+  let m = mirrors.get(out);
+  if (m) return m;
+  m = (x, y, z, sx, sy, sz, r, g, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, mv = 0) => {
+    const kept = out(x, y, z, sx, sy, sz, r, g, b, o, qx, qy, qz, qw, kind, mv);
+    const h = y - LV;
+    if (!kept || h < 0.05) return kept;
+    const yy = LV - h;
+    if (kind === KIND.LIGHT) {
+      out(x, yy, z, sx * 1.05, sy * 1.2, sz, r, g, b, o * 0.55, -qx, qy, -qz, qw, KIND.LIGHT, mv);
+      if (o > 0.5) {
+        const st = Math.min(h * 0.5, sy * 7);
+        out(x, LV - h * 1.2, z, sx * 0.85, st, sz, r, g, b, 0.22, 0, 0, 0, 1, KIND.LIGHT, mv);
+      }
+    } else {
+      const l = 0.3 * r + 0.55 * g + 0.15 * b, k = 0.72;
+      out(x, yy - sy * 0.1, z, sx * 1.03, sy * 1.18, sz * 1.03, (r + (l - r) * 0.25) * k, (g + (l - g) * 0.25) * k, (b + (l - b) * 0.25) * k * 1.05, o, -qx, qy, -qz, qw, kind === KIND.SURREAL ? KIND.SURREAL : KIND.OTHER,
+        mv === MOVE.VAPOUR ? MOVE.VAPOUR : STILL);
+    }
+    return kept;
+  };
+  m.due = out.due; m.left = () => out.left(); m.ctx = out.ctx; m.density = out.density; m.detailK = out.detailK;
+  Object.defineProperty(m, 'n', { get: () => out.n });
+  Object.defineProperty(m, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
+  m.q = (x, y, z, sx, sy, sz, c, o, q, kind) => m(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, kind);
+  mirrors.set(out, m);
+  return m;
+}
+// An out that tags every splat with one motion class (rigid things STILL, a tree's grove group).
+const tagged = new WeakMap();
+function withMove(out, move) {
+  let byMove = tagged.get(out);
+  if (!byMove) { byMove = new Map(); tagged.set(out, byMove); }
+  let m = byMove.get(move);
+  if (m) return m;
+  m = (x, y, z, sx, sy, sz, r, g, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, mv = 0) => out(x, y, z, sx, sy, sz, r, g, b, o, qx, qy, qz, qw, kind, mv || move);
+  m.due = out.due; m.left = () => out.left(); m.ctx = out.ctx; m.density = out.density; m.detailK = out.detailK;
+  Object.defineProperty(m, 'n', { get: () => out.n });
+  Object.defineProperty(m, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
+  m.q = (x, y, z, sx, sy, sz, c, o, q, kind) => m(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, kind);
+  byMove.set(move, m);
+  return m;
+}
+const near = (ctx, x, half) => x + half > -10 && x - half < ctx.length + 10;
+// The radius of structural steel at distance d (a line at any range).
+const steelR = (out, d) => Math.max(0.06, 0.00055 * d / Math.sqrt(Math.min(1, out.density)));
+// A surface splat size for shells at distance d.
+const shellS = (out, d, k = 1) => Math.max(0.25, 0.0016 * d * k / Math.sqrt(Math.min(1, out.density)));
+
+// ---------------------------------------------------------------------------------------------
+// The ground: a fill over a band from surface(), drawn as opaque discs (marsh, dry mud, banks) and
+// veils (water, wet mud) over the mirror world, with glints of sheen on the wet.
+// ---------------------------------------------------------------------------------------------
+function* ground(ctx, out, W, Ls, opts) {
+  const rng = ctx.rng;
+  // (the glints and sheen below add about a tenth again: leave room for them)
+  const n = Math.floor((opts.n != null ? opts.n : out.left()) / 1.1);
+  if (n <= 0) return;
+  const cap = ctx.count * 1.04;
+  out.limit = Infinity;
+  const dn = opts.dNear, df = opts.dFar, p = opts.power || 1.5, cover = opts.cover || 2.8;
+  const a1 = 1 - p, A = Math.pow(dn, a1), B = Math.pow(df, a1), Z = (B - A) / a1;
+  const Lx = ctx.length;
+  const sheen = Ls.glow;
+  for (let i = 0; i < n; i++) {
+    const u = (i + rng()) / n;
+    const d = Math.pow(A + u * (B - A), 1 / a1);
+    const x = rng() * Lx, wx = ctx.x0 + x;
+    const dens = (n * Math.pow(d, -p) / Z) / Lx;
+    const r = clamp(Math.sqrt(cover / (Math.PI * dens)), 0.0015 * d, 0.06 * d);
+    surface(W, wx, d);
+    const t = S.t;
+    let c, o = 1, y = S.y, fl = 0.1;
+    const j = 0.9 + 0.2 * rng();
+    if (t === T.MARSH) {
+      c = mix3(C.marsh, C.marshStraw, smooth(0.45, 0.8, S.k));
+      c = mul3(c, j * (0.8 + 0.3 * S.k));
+    } else if (t === T.BANKMUD) { c = mul3(C.mudBank, j); }
+    else if (t === T.MUD) { c = mul3(C.mud, j * (0.85 + 0.3 * (S.k - 0.5))); }
+    else if (t === T.WET) { c = mul3(C.wet, j); o = 0.62; }
+    else if (t === T.FAR) { c = mul3(C.farLand, j * (0.8 + 0.4 * S.k)); }
+    else {
+      // water: a thin veil (the mirror and the reflected sky show through), a little denser close in
+      c = C.water; o = d < 60 ? 0.3 : d < 400 ? 0.2 : 0.13; fl = 0.02;
+    }
+    const ax = 0.85 + 0.5 * rng();
+    out(x, y, -d, r * ax, r * fl, r * (1.8 - ax) * 0.8, c[0], c[1], c[2], o, 0, 0, 0, 1, KIND.GROUND);
+    // sheen: a thin pale stroke along the line on the wet, the afterglow in the mud; on far water
+    // a faint warm light, the glow band mirrored
+    const room = out.n + (n - i) < cap;     // (the extras never push the chunk past its count)
+    if (room && (t === T.WET || t === T.BANKMUD || t === T.RUNNEL || t === T.MUD) && rng() < (t === T.MUD ? 0.08 : 0.3)) {
+      const g = mul3(C.gloss, 0.8 + 0.3 * rng());
+      out(x, y + 0.02, -d, r * 1.6, r * 0.02, r * 0.18, g[0], g[1], g[2], 0.7, 0, 0, 0, 1, KIND.GROUND);
+    }
+    if (room && sheen > 0.05 && isWater(t) && d > 250 && rng() < 0.12) {
+      L(out, x, y + 0.03, d, r * 2.2, r * 0.01, r * 0.3, [1.0, 0.62, 0.5], 0.05 * sheen);
+    }
+    if (out.due()) yield;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Set pieces: one per world cell (or none), the type cycling so neighbours differ.
+// ---------------------------------------------------------------------------------------------
+const PCELL = 1700;
+const TYPES = ['refinery', 'cooling', 'port', 'gas', 'power', 'jetty'];
+function piece(W, i) {
+  let P = W.pieces.get(i);
+  if (P !== undefined) return P;
+  const r = makeRng(hashInts(W.ws, 500, i));
+  P = null;
+  if (r() > 0.18) {
+    const k = ((i % 6) + 6) % 6;
+    const type = TYPES[(k + (W.ws % 6) + (r() < 0.3 ? 3 : 0)) % 6];
+    const wx = (i + 0.3 + 0.4 * r()) * PCELL;
+    const cf = W.chF(wx);
+    let d;
+    if (type === 'port') d = cf + 20;                         // the quay face on the water
+    else if (type === 'jetty') d = cf + 40;
+    else d = cf + 110 + 420 * r();
+    d = Math.min(d, 9000);
+    P = { i, type, wx, d, cf, seed: hashInts(W.ws, 501, i), u: r(), v: r(), w: r() };
+  }
+  W.pieces.set(i, P);
+  if (W.pieces.size > 400) W.pieces.delete(W.pieces.keys().next().value);
+  return P;
+}
+const PSPLIT = 2650;
+function* pieces(ctx, out, W, Ls, dLo, dHi) {
+  const m = mirrorOut(out);
+  for (const { i } of cellsAround(ctx, PCELL, 900)) {
+    const P = piece(W, i);
+    // (a works belongs to the far band from 2650 m: drawn whole by one band, inside its margin)
+    if (!P || (P.d < PSPLIT) !== (dLo < PSPLIT)) continue;
+    if (!near(ctx, P.wx - ctx.x0, 800)) continue;
+    if (P.type === 'refinery') yield* refinery(ctx, m, W, Ls, P);
+    else if (P.type === 'cooling') yield* coolingTowers(ctx, m, W, Ls, P);
+    else if (P.type === 'port') yield* port(ctx, m, W, Ls, P);
+    else if (P.type === 'gas') yield* gasworks(ctx, m, W, Ls, P);
+    else if (P.type === 'power') yield* powerStation(ctx, m, W, Ls, P);
+    else yield* jetty(ctx, m, W, Ls, P);
+  }
+}
+
+// A flat pad of made ground under a works: dark, opaque, over the far bank's own ground.
+function* pad(ctx, out, cx, d0, w, dep, y) {
+  const rng = ctx.rng;     // (only for the colour: never the caller's world rng, which every chunk must draw alike)
+  const s = Math.max(2, 0.006 * (d0 + dep / 2));
+  const nx = Math.max(2, Math.round(w / (s * 1.6))), nd = Math.max(1, Math.round(dep / (s * 1.2)));
+  for (let a = 0; a < nx; a++) {
+    const x = cx - w / 2 + (a + 0.5) * w / nx;
+    if (x < -s || x > ctx.length + s) continue;
+    for (let b = 0; b < nd; b++) {
+      const c = jitter(C.farLand, rng, 0.15);
+      out(x, y, -(d0 + (b + 0.5) * dep / nd), w / nx * 0.75, 0.2, dep / nd * 0.7, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
+    }
+    if (out.due()) yield;
+  }
+}
+// A row of sodium lamps along x on posts (a perimeter road, a quay): MOVE.CHASE, so a wave of light
+// runs along it. Posts are thin dark struts; each lamp has a faint pool on the ground.
+function* lampRow(ctx, out, xa, xb, d, y0, H, step, c, Ls, salt) {
+  if (!Ls.on) return;
+  const r = lampR(d), sr = steelR(out, d) * 0.6;
+  for (let wx = Math.ceil(xa / step) * step; wx <= xb; wx += step) {
+    const x = wx - ctx.x0;
+    if (x < -2 || x > ctx.length + 2) continue;
+    if (worldHash(out.ctx, salt, wx) < 0.08) continue;     // a dead lamp now and then
+    strut(out, x, y0, -d, x, y0 + H, -d, sr, C.steel, 2);
+    glowPoint(out, x, y0 + H, d, c, r, 0.14, MOVE.CHASE);
+    L(out, x, y0 + 0.15, d - 2, H * 0.9, 0.05, H * 0.5, c, 0.06, MOVE.CHASE);
+    if (out.due()) yield;
+  }
+}
+// Small work lamps scattered over a box of space (a refinery unit's platforms): steady, half white
+// half sodium; they answer the kick by themselves.
+// (seed is the caller's: every chunk draws the same lamps, and keeps its own)
+function* workLamps(ctx, out, seed, cx, d, w, dep, y0, H, n, Ls) {
+  if (!Ls.on) return;
+  const rng = makeRng(seed), r0 = lampR(d) * 0.8;
+  for (let k = 0; k < n; k++) {
+    const x = cx + (rng() - 0.5) * w, dd = d + (rng() - 0.5) * dep, y = y0 + 2 + Math.pow(rng(), 1.6) * H;
+    const u = rng(), c = u < 0.5 ? SODIUM : u < 0.8 ? WHITE : WARMW, rk = 0.7 + 0.6 * rng();
+    if (x < -1 || x > ctx.length + 1) continue;
+    glowPoint(out, x, y, dd, c, r0 * rk, 0.1);
+    if (out.due()) yield;
+  }
+}
+// A vertical cylinder shell (a column, a tank, a chimney): rings of splats round most of its
+// circumference (so it holds at the sides of a pass), shaded with the afterglow on its +x limb.
+//   rad(f) gives the radius at height fraction f. paint(f, th) -> null or [colour, opacity] lays a
+//   light over the shell (sodium on the foot).
+function* shell(ctx, out, x, y0, d, H, rad, col, rim, s, paint, kind = KIND.BUILDING) {
+  const rings = Math.max(3, Math.round(H / (s * 1.5)));
+  const A0 = -0.3 * Math.PI, A1 = 1.3 * Math.PI;
+  for (let i = 0; i < rings; i++) {
+    const f = (i + 0.5) / rings, R = rad(f), y = y0 + f * H;
+    const nA = Math.max(4, Math.round((A1 - A0) * R / (s * 1.5)));
+    for (let a = 0; a < nA; a++) {
+      const th = A0 + (a + 0.5) / nA * (A1 - A0);
+      const ct = Math.cos(th), st = Math.sin(th);
+      const px = x + ct * R, pd = d - st * R;
+      const kRim = smooth(0.55, 0.95, ct) * (0.6 + 0.4 * f);
+      const k = 0.75 + 0.25 * st;
+      const c = mix3(mul3(col, k), rim, kRim * 0.7);
+      out(px, y, -pd, Math.min(s, R * 0.9), H / rings * 0.7, s * 0.4, c[0], c[1], c[2], 1, 0, 0, 0, 1, kind);
+      if (paint) { const pp = paint(f, th); if (pp) L(out, px, y, pd - s * 0.5, s * 0.9, H / rings * 0.7, s * 0.3, pp[0], pp[1]); }
+    }
+    if (out.due()) yield;
+  }
+}
+
+// ---- Cooling towers -------------------------------------------------------------------------
+// Four to eight hyperboloid towers in two staggered rows, dark concrete with the afterglow on one
+// limb and sodium on their feet; plumes from most of them (VAPOUR), rising and leaning downwind,
+// lit warm from below; red lights on the rims.
+function* coolingTowers(ctx, out, W, Ls, P) {
+  const r = makeRng(hashInts(P.seed, 1));
+  const n = 4 + Math.floor(r() * 5);
+  const tall = 1 + 3.2 * (ctx.dials.scale || 0) * (P.u < 0.6 ? 1 : 0);
+  const s = shellS(out, P.d, 1.1);
+  const y0 = LV + 0.9;
+  yield* pad(ctx, out, P.wx - ctx.x0, P.d - 90, 150 * Math.ceil(n / 2) + 200, 330, y0 - 0.1);
+  yield* lampRow(ctx, out, P.wx - 75 * n - 60, P.wx + 75 * n + 60, P.d - 95, y0, 10, 38, SODIUM, Ls, 31);
+  for (let k = 0; k < n; k++) {
+    const row = k % 2, wx = P.wx + (Math.floor(k / 2) - (Math.ceil(n / 2) - 1) / 2) * 150 + row * 75, d = P.d + row * 130;
+    const x = wx - ctx.x0, H = (110 + 30 * r()) * tall, Rb = 46 + 6 * r(), Rw = Rb * 0.6, Rt = Rw * 1.1;
+    const plume = r() < 0.75;
+    const sd = r();
+    if (!near(ctx, x, Rb + 300)) continue;
+    const rad = (f) => (f < 0.78 ? lerp(Rb, Rw, Math.pow(f / 0.78, 0.75)) : lerp(Rw, Rt, (f - 0.78) / 0.22));
+    if (near(ctx, x, Rb + 5)) {
+      // the shell, and the legs' dark gap at the foot
+      yield* shell(ctx, out, x, y0, d, H, rad, C.concrete, C.concreteRim, s,
+        Ls.on ? (f) => (f < 0.22 ? [LIT_PAINT, 0.3 * (1 - f / 0.22)] : null) : null);
+      for (const o of [-0.45, 0, 0.45]) if (Ls.on) glowPoint(out, x + o * Rb, y0 + 4, d - Rb - 6, SODIUM, lampR(d), 0.12);
+      if (Ls.on) for (const o of [-0.7, 0.7]) glowPoint(out, x + o * Rt, y0 + H + 1.5, d - Rt * 0.5, RED, lampR(d) * 1.5, 0.16);
+    }
+    if (plume) yield* plumeOf(ctx, out, W, Ls, x, y0 + H, d, Rt, H, sd, tall);
+  }
+}
+// A plume from a tower's mouth: puffs rising and spreading as they lean downwind (VAPOUR), the
+// lower part lit warm from below by the works' lights (a faint light over the pale vapour).
+function* plumeOf(ctx, out, W, Ls, x, y, d, R, H, sd, tall = 1) {
+  const r = makeRng(hashInts(Math.floor(x + ctx.x0), Math.floor(d), 77));
+  const n = Math.max(18, Math.round(70 * Math.sqrt(tall) * Math.sqrt(Math.min(1, out.density))));
+  const drift = W.wind * (0.8 + 0.6 * sd) * (tall > 1 ? 0.5 : 1);
+  const rise = H * (1.4 + 0.8 * sd) * (tall > 1 ? 1.6 : 1);
+  for (let i = 0; i < n; i++) {
+    const f = Math.pow((i + r()) / n, 0.8);
+    const py = y + R * 0.2 + f * rise * (1 - 0.35 * f);
+    const px = x + drift * f * f * rise * 1.3 + (r() - 0.5) * R * (0.6 + 1.6 * f);
+    const rad = R * (0.75 + 1.8 * f) * (0.7 + 0.5 * r()) * Math.sqrt(tall);
+    const pd = d + (r() - 0.5) * R * (0.8 + f);
+    const g = 0.85 + 0.2 * r();
+    out(px, py, -pd, rad, rad * 0.75, rad * 0.6, C.plume[0] * g, C.plume[1] * g, C.plume[2] * g, (0.6 - 0.42 * f) * (0.7 + 0.3 * r()), 0, 0, 0, 1, KIND.OTHER, MOVE.VAPOUR);
+    // (lit from below: the works' sodium on the underside of the lower plume)
+    if (Ls.on && f < 0.6) L(out, px, py - rad * 0.25, pd - rad * 0.3, rad * 0.9, rad * 0.55, rad * 0.5, LIT_PAINT, 0.13 * (1 - f / 0.6), MOVE.VAPOUR);
+    if (out.due()) yield;
+  }
+}
+
+// ---- Flare stack ----------------------------------------------------------------------------
+// A tall thin derrick (three legs closing in) with a real flame at its tip: a hot core, an orange
+// body leaning downwind, a wide glow, and the glow on the smoke above it. All the flame's parts are
+// lights (they pulse on the kick) and billow (VAPOUR).
+function* flareStack(ctx, out, W, Ls, x, y0, d, H, rng, dz) {
+  const sr = steelR(out, d);
+  const legR = 4;
+  for (let k = 0; k < 3; k++) {
+    const a = k * 2.1 + 0.4;
+    strut(out, x + Math.cos(a) * legR, y0, -(d + Math.sin(a) * legR), x, y0 + H, -d, sr, C.steel, 6);
+  }
+  strut(out, x, y0, -d, x, y0 + H + 2, -d, sr * 0.8, C.steel, 6);
+  if (!Ls.on && Ls.night < 0.1) return;
+  const logic = (ctx.dials.logic || 0) > 0.1 && rng() < 0.75;
+  const hot = logic ? SURREAL_FLAME[Math.floor(rng() * SURREAL_FLAME.length)] : FLAME;
+  const core = logic ? [1, 1, 1].map((v, i) => Math.min(1, 0.6 + 0.4 * hot[i])) : FLAMEC;
+  const k = Math.max(1.4, 0.0017 * d);       // never smaller than a few pixels
+  const top = y0 + H + 2, lean = W.wind;
+  L(out, x, top + 2 * k, d, 1.6 * k, 3 * k, 1.6 * k, core, 1, MOVE.VAPOUR);
+  for (let i = 0; i < 6; i++) {
+    const f = (i + 0.5) / 6;
+    L(out, x + lean * f * f * 7 * k, top + 3 * k + f * 14 * k, d, (3.2 - 1.8 * f) * k, 3.4 * k, 2.4 * k, hot, 0.85 - 0.4 * f, MOVE.VAPOUR);
+  }
+  L(out, x + lean * 3 * k, top + 8 * k, d + 1, 16 * k, 20 * k, 8 * k, hot, 0.16, MOVE.VAPOUR);
+  L(out, x + lean * 6 * k, top + 14 * k, d + 2, 46 * k, 40 * k, 20 * k, hot, 0.05, MOVE.VAPOUR);
+  // smoke above, dark, with the flame's glow on its underside
+  for (let i = 0; i < 9; i++) {
+    const f = (i + rng()) / 9, py = top + 24 * k + f * 90 * k, px = x + lean * (10 + f * f * 120) * k, rad = (8 + 26 * f) * k;
+    out(px, py, -(d + 3), rad, rad * 0.7, rad * 0.5, C.smoke[0], C.smoke[1], C.smoke[2], 0.35 * (1 - 0.6 * f), 0, 0, 0, 1, KIND.OTHER, MOVE.VAPOUR);
+    if (f < 0.55) L(out, px, py - rad * 0.3, d + 1, rad * 0.9, rad * 0.55, rad * 0.4, hot, 0.12 * (1 - f / 0.55), MOVE.VAPOUR);
+  }
+  if (out.due()) yield;
+}
+
+// ---- Refinery -------------------------------------------------------------------------------
+// A tangle of process units: distillation columns, spheres, low storage tanks, pipe racks along x
+// with lamps strung along them (CHASE), hundreds of small work lamps, and one or two flare stacks.
+function* refinery(ctx, out, W, Ls, P) {
+  const r = makeRng(hashInts(P.seed, 2));
+  const y0 = LV + 0.9, cx = P.wx - ctx.x0, d0 = P.d, Wd = 700 + 400 * P.u;
+  const sr = steelR(out, d0), s = shellS(out, d0);
+  yield* pad(ctx, out, cx, d0 - 120, Wd + 100, 420, y0 - 0.1);
+  yield* lampRow(ctx, out, P.wx - Wd / 2 - 40, P.wx + Wd / 2 + 40, d0 - 130, y0, 9, 34, SODIUM, Ls, 32);
+  // pipe racks: two long runs along x at 7 and 11 m, legs every 18 m, lamps along them
+  for (let rk = 0; rk < 2; rk++) {
+    const dr = d0 - 60 + rk * 150, xa = cx - Wd * 0.45, xb = cx + Wd * (0.25 + 0.2 * r());
+    for (const hy of [7, 11]) {
+      for (let xs = Math.max(xa, -40); xs < Math.min(xb, ctx.length + 40); xs += 40) strut(out, xs, y0 + hy, -dr, Math.min(xs + 40, xb), y0 + hy, -dr, sr * 1.4, C.steel, 3);
+    }
+    for (let xs = xa; xs <= xb; xs += 18) if (xs > -2 && xs < ctx.length + 2) strut(out, xs, y0, -dr, xs, y0 + 11.5, -dr, sr, C.steel, 2);
+    if (Ls.on) for (let xs = xa; xs <= xb; xs += 22) {
+      const h = worldHash(ctx, 36, xs + ctx.x0, rk);
+      if (xs > -2 && xs < ctx.length + 2 && h < 0.8) glowPoint(out, xs + 4, y0 + 12.5, dr - 1, h < 0.5 ? SODIUM : WHITE, lampR(dr) * 0.9, 0.12, MOVE.CHASE);
+    }
+    if (out.due()) yield;
+  }
+  // process units: clusters of columns with platforms, a lamp on each platform
+  const units = 5 + Math.floor(r() * 5);
+  for (let u = 0; u < units; u++) {
+    const e = makeRng(hashInts(P.seed, 20, u));
+    const ux = cx + (e() - 0.5) * Wd * 0.85, ud = d0 + (e() - 0.5) * 220;
+    const nc = 2 + Math.floor(e() * 4), fh = 14 + 10 * e(), nl = Math.round(40 + 50 * e());
+    for (let c = 0; c < nc; c++) {
+      const r = makeRng(hashInts(P.seed, 21, u, c));
+      const x = ux + (c - nc / 2) * (7 + 6 * r()), d = ud + (r() - 0.5) * 20, H = 28 + 48 * r(), R = 1.8 + 2.6 * r();
+      if (!near(ctx, x, 6)) continue;
+      if (out.due()) yield;
+      strut(out, x, y0, -d, x, y0 + H, -d, Math.max(R, sr), mix3(C.steel, C.steelRim, 0.15), Math.max(2, Math.round(H / Math.max(R * 2, s))));
+      strut(out, x + R * 0.7, y0 + H * 0.1, -(d - 0.5), x + R * 0.7, y0 + H, -(d - 0.5), Math.max(R * 0.25, sr * 0.6), C.steelRim, 3);   // the lit limb
+      if (Ls.on) {
+        for (let pl = 6 + 6 * r(); pl < H; pl += 15 + 10 * r()) glowPoint(out, x + (r() - 0.5) * R * 2, y0 + pl, d - R - 0.5, r() < 0.55 ? SODIUM : WHITE, lampR(d) * 0.8, 0.1);
+        if (H > 45) glowPoint(out, x, y0 + H + 1, d, RED, lampR(d), 0.1);
+      }
+    }
+    // the unit's steel: a frame of struts round the columns
+    const fw = nc * 9;
+    if (near(ctx, ux, fw)) {
+      for (const lv of [fh * 0.5, fh]) strut(out, ux - fw / 2, y0 + lv, -(ud - 6), ux + fw / 2, y0 + lv, -(ud - 6), sr, C.steel, 4);
+      for (let k = 0; k <= 3; k++) { const xx = ux - fw / 2 + k * fw / 3; strut(out, xx, y0, -(ud - 6), xx, y0 + fh, -(ud - 6), sr, C.steel, 2); }
+    }
+    yield* workLamps(ctx, out, hashInts(P.seed, 22, u), ux, ud, fw + 20, 40, y0, 26, nl, Ls);
+    if (out.due()) yield;
+  }
+  // spheres on legs, pale, rim lit
+  const ns = 2 + Math.floor(r() * 4), sx0 = cx + (r() - 0.5) * Wd * 0.5, sd0 = d0 + 90;
+  for (let k = 0; k < ns; k++) {
+    const R = 8 + 3 * r(), x = sx0 + k * (R * 2.6), d = sd0 + (k % 2) * 25;
+    if (!near(ctx, x, R)) continue;
+    yield* sphere(ctx, out, x, y0 + 4 + R, d, R, s * 0.8);
+    for (const o of [-0.6, 0.6]) strut(out, x + o * R, y0, -(d - R * 0.5), x + o * R * 0.8, y0 + 4 + R * 0.5, -(d - R * 0.5), sr, C.steel, 2);
+    if (Ls.on) glowPoint(out, x, y0 + 2.5, d - R - 2, SODIUM, lampR(d), 0.14);
+  }
+  // low storage tanks at the back
+  const nt = 3 + Math.floor(r() * 4);
+  for (let k = 0; k < nt; k++) {
+    const r = makeRng(hashInts(P.seed, 23, k));
+    const R = 18 + 14 * r(), x = cx + (k - nt / 2) * 80 + (r() - 0.5) * 20, d = d0 + 200 + 40 * r(), H = 14 + 6 * r(), lit = r() < 0.6;
+    if (!near(ctx, x, R)) continue;
+    yield* shell(ctx, out, x, y0, d, H, () => R, C.tankPale, C.concreteRim, s * 1.2, null);
+    if (Ls.on && lit) glowPoint(out, x - R * 0.6, y0 + H + 1, d - R * 0.8, WHITE, lampR(d) * 0.8, 0.1);
+  }
+  // flare stacks: one or two, tall, at the side of the works
+  const nf = 1 + (r() < 0.5 ? 1 : 0);
+  for (let k = 0; k < nf; k++) {
+    const r = makeRng(hashInts(P.seed, 24, k));
+    const x = cx + (k ? -1 : 1) * Wd * (0.42 + 0.08 * r()), d = d0 + 40 + 100 * r(), H = 100 + 35 * r();
+    if (!near(ctx, x, 500)) continue;
+    yield* flareStack(ctx, out, W, Ls, x, y0, d, H, r);
+  }
+}
+function* sphere(ctx, out, x, y, d, R, s) {
+  const n = Math.max(12, Math.round(4 * Math.PI * R * R / (s * s * 2.4) * 0.65));
+  const rr = makeRng(hashInts(Math.floor(x * 7), Math.floor(d), 5));
+  for (let i = 0; i < n; i++) {
+    let ux = rr() * 2 - 1, uy = rr() * 2 - 1, uz = rr() * 2 - 1;
+    const l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
+    if (uz < -0.2) uz = -uz;
+    const k = 0.6 + 0.3 * uz + 0.2 * uy, rim = smooth(0.5, 0.9, ux);
+    const c = mix3(mul3(C.tankPale, k), C.concreteRim, rim * 0.6);
+    out(x + ux * R, y + uy * R, -(d - uz * R), s, s, s * 0.4, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.BUILDING);
+    if (out.due()) yield;
+  }
+}
+
+// ---- Container port -------------------------------------------------------------------------
+// A quay along x at the water's edge: ship-to-shore cranes (portal legs, a boom over the water
+// down or raised, an A-frame, red lights on top, a row of lamps along the boom), high-mast
+// floodlights in a row (CHASE), stacks of coloured containers under them, and a ship alongside.
+function* port(ctx, out, W, Ls, P) {
+  const r = makeRng(hashInts(P.seed, 3));
+  const y0 = LV + 2.2, cx = P.wx - ctx.x0, dq = P.d, Lq = 700 + 400 * P.u;
+  const sr = steelR(out, dq), s = shellS(out, dq);
+  yield* pad(ctx, out, cx, dq, Lq + 60, 380, y0 - 0.15);
+  // the quay's edge: a pale concrete line with lamps
+  for (let x = cx - Lq / 2; x < cx + Lq / 2; x += s * 2) if (x > -2 && x < ctx.length + 2) out(x, y0 - 1, -dq, s * 1.3, 1.1, 0.6, 0.26, 0.26, 0.27, 1, 0, 0, 0, 1, KIND.BUILDING);
+  // high masts with floodlights, in a row
+  if (Ls.on) {
+    const step = 90;
+    for (let wx = Math.ceil((P.wx - Lq / 2) / step) * step; wx <= P.wx + Lq / 2; wx += step) {
+      const x = wx - ctx.x0, d = dq + 110;
+      if (x < -2 || x > ctx.length + 2) continue;
+      strut(out, x, y0, -d, x, y0 + 35, -d, sr, C.steel, 4);
+      for (const o of [-2.5, 0, 2.5]) glowPoint(out, x + o, y0 + 35, d - 1, WHITE, lampR(d) * 0.9, 0.12, MOVE.CHASE);
+      L(out, x, y0 + 0.3, d - 20, 45, 0.1, 40, WARMW, 0.05, MOVE.CHASE);
+    }
+  }
+  // container stacks: blocks of rows behind the quay, faces floodlit
+  const blocks = Math.round(Lq / 70);
+  for (let b = 0; b < blocks; b++) {
+    const r = makeRng(hashInts(P.seed, 30, b));
+    const bx = cx - Lq / 2 + (b + 0.5) * Lq / blocks, bd = dq + 70 + 80 * r(), tiers = 2 + Math.floor(r() * 4);
+    const rows = 3 + Math.floor(r() * 3);
+    if (!near(ctx, bx, 40)) continue;
+    for (let rw = 0; rw < rows; rw++) {
+      const dd = bd + rw * 14;
+      for (let cnt = 0; cnt < 5; cnt++) {
+        const x = bx - 30 + cnt * 12.5;
+        const ht = Math.max(1, tiers - (r() < 0.3 ? 1 : 0));
+        for (let t = 0; t < ht; t++) {
+          const ci = Math.floor(r() * BOX.length), c = BOX[ci];
+          const y = y0 + 1.3 + t * 2.6;
+          out(x, y, -dd, 6, 1.25, 1.2, c[0] * 0.8, c[1] * 0.8, c[2] * 0.8, 1, 0, 0, 0, 1, KIND.BUILDING, STILL);
+          if (Ls.on && rw === 0) L(out, x, y, dd - 1.3, 5.6, 1.1, 0.3, BOXLIT[ci], 0.16 + 0.1 * r());
+        }
+      }
+    }
+    if (out.due()) yield;
+  }
+  // cranes along the quay
+  const nCr = 3 + Math.floor(r() * 4);
+  for (let k = 0; k < nCr; k++) {
+    const e = makeRng(hashInts(P.seed, 31, k));
+    const x = cx + (k - (nCr - 1) / 2) * (Lq / nCr) + (e() - 0.5) * 20;
+    const up = e() < 0.35, walk = (ctx.dials.topology || 0) > 0.2 && k === 0 && P.v < 0.6;
+    if (!near(ctx, x, 80)) continue;
+    if (walk) yield* crane(ctx, out, x, y0, Math.max(330, W.chN(P.wx) - 160), false, true, Ls);
+    else yield* crane(ctx, out, x, y0, dq + 8, up, false, Ls);
+  }
+  // the ship alongside, part of the quay's length
+  if (P.w < 0.8) yield* ship(ctx, out, cx + (P.v - 0.5) * Lq * 0.3, dq - 22, 'box', Ls, hashInts(P.seed, 32), 220 + 80 * P.w);
+}
+// A ship-to-shore crane at (x, d): legs either side of the quay rails (along d), a boom over the
+// water toward the camera at 45 m, raised to near upright when `up`, an A-frame with stays.
+// `walk`: the dreamlike crane out on the mud, legs splayed mid-stride.
+function* crane(ctx, out, x, y0, d, up, walk, Ls) {
+  const sr = steelR(out, d) * 1.3, c = mix3(C.steel, [0.3, 0.12, 0.1], 0.3);
+  const gw = 13, gd = 15;                // half the leg spread along x and d
+  const legs = [[-gw, -gd], [gw, -gd], [-gw, gd], [gw, gd]];
+  const bY = y0 + 46, top = y0 + 72;
+  for (const [lx, ld] of legs) {
+    const st = walk ? (lx < 0 ? 1 : -1) * (ld < 0 ? 9 : -9) : 0;
+    strut(out, x + lx + st, walk ? LV : y0, -(d + ld + st * 0.5), x + lx * 0.8, bY, -(d + ld * 0.8), sr, c, 6);
+  }
+  for (const ld of [-gd, gd]) { strut(out, x - gw, y0 + 14, -(d + ld), x + gw, y0 + 14, -(d + ld), sr, c, 3); strut(out, x - gw, bY, -(d + ld), x + gw, bY, -(d + ld), sr, c, 3); }
+  for (const lx of [-gw * 0.8, gw * 0.8]) strut(out, x + lx, bY, -(d - gd), x + lx, bY, -(d + gd), sr, c, 3);
+  // the A-frame
+  for (const lx of [-gw * 0.6, gw * 0.6]) { strut(out, x + lx, bY, -(d - gd * 0.8), x + lx * 0.5, top, -(d + 4), sr, c, 4); strut(out, x + lx, bY, -(d + gd * 0.8), x + lx * 0.5, top, -(d + 4), sr, c, 4); }
+  // the boom: 55 m out over the water and a 25 m back reach; raised, it stands from the hinge
+  const reach = 58, back = 26;
+  let tip, tail;
+  if (up) { tip = [x, bY + reach * 0.94, d - gd - reach * 0.33]; tail = [x, bY, d + gd + back]; }
+  else { tip = [x, bY + 1, d - gd - reach]; tail = [x, bY, d + gd + back]; }
+  const hinge = [x, bY, d - gd];
+  for (const lx of [-2.2, 2.2]) {
+    strut(out, hinge[0] + lx, hinge[1], -hinge[2], tip[0] + lx, tip[1], -tip[2], sr, c, 7);
+    strut(out, tail[0] + lx, tail[1], -tail[2], hinge[0] + lx, hinge[1], -hinge[2], sr, c, 4);
+  }
+  // stays from the A-frame top to the boom's tip
+  strut(out, x, top, -(d + 4), tip[0], tip[1], -tip[2], sr * 0.5, c, 6, 1, KIND.WIRE);
+  // the machinery house on the back reach
+  out(x, bY + 3, -(d + gd + 8), 7, 3, 6, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.BUILDING, STILL);
+  if (Ls.on || walk) {
+    const rr = lampR(d);
+    glowPoint(out, x, top + 1, d + 4, RED, rr * 1.2, 0.15);
+    glowPoint(out, tip[0], tip[1] + 1, tip[2], RED, rr * 1.1, 0.15);
+    // lamps along the boom (they chase, crane after crane), and floods under it onto the ship
+    for (let k = 1; k <= 6; k++) {
+      const f = k / 7;
+      const px = hinge[0] + (tip[0] - hinge[0]) * f, py = hinge[1] + (tip[1] - hinge[1]) * f - 1, pd = hinge[2] + (tip[2] - hinge[2]) * f;
+      glowPoint(out, px + 2.4, py, pd, k % 2 ? WHITE : SODIUM2, rr * 0.8, 0.1, MOVE.CHASE);
+    }
+    if (!up) L(out, x, y0 + 8, d - gd - 25, 16, 10, 20, WARMW, 0.06);
+  }
+  if (out.due()) yield;
+}
+
+// Faces of a box, as thin splats lying in each face (a box drawn as deep splats smears sideways at
+// the edges of the frame): the face toward the line at distance dd, from xa to xb and ya to yb.
+function* face(o, xa, xb, ya, yb, dd, s, c, k = 1) {
+  const nu = Math.max(1, Math.round((xb - xa) / (s * 1.5))), nv = Math.max(1, Math.round((yb - ya) / (s * 1.5)));
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+    const g = k * (0.9 + 0.1 * (j / nv));
+    o(xa + (i + 0.5) * (xb - xa) / nu, ya + (j + 0.5) * (yb - ya) / nv, -dd, (xb - xa) / nu * 0.7, (yb - ya) / nv * 0.7, s * 0.25, c[0] * g, c[1] * g, c[2] * g, 1, 0, 0, 0, 1, KIND.BUILDING);
+    if (o.due()) yield;
+  }
+}
+// An end of a box at x, from da to db (distance) and ya to yb; and a flat top at y.
+function* endFace(o, x, ya, yb, da, db, s, c) {
+  const nu = Math.max(1, Math.round((db - da) / (s * 1.5))), nv = Math.max(1, Math.round((yb - ya) / (s * 1.5)));
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+    o(x, ya + (j + 0.5) * (yb - ya) / nv, -(da + (i + 0.5) * (db - da) / nu), s * 0.25, (yb - ya) / nv * 0.7, (db - da) / nu * 0.7, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.BUILDING);
+    if (o.due()) yield;
+  }
+}
+function* topFace(o, xa, xb, y, da, db, s, c) {
+  const nu = Math.max(1, Math.round((xb - xa) / (s * 1.5))), nv = Math.max(1, Math.round((db - da) / (s * 1.5)));
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+    o(xa + (i + 0.5) * (xb - xa) / nu, y, -(da + (j + 0.5) * (db - da) / nv), (xb - xa) / nu * 0.7, s * 0.25, (db - da) / nv * 0.7, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.BUILDING);
+    if (o.due()) yield;
+  }
+}
+
+// A ship broadside to the line, bow toward +x or -x. type: 'box' (containers, accommodation aft),
+// 'tanker' (low, a pipe deck and a catwalk, accommodation aft), 'coaster' (small, under way).
+// Navigation lights: masthead white, red to port and green to starboard (which one shows depends
+// on the way she heads), a stern light, deck floods; lit windows in the superstructure. Drawn as
+// faces (her side, the ends, the deck), all STILL; the mirror draws her again in the water.
+function* ship(ctx, out, x, d, type, Ls, seed, len) {
+  const r = makeRng(seed), o = withMove(out, STILL);
+  const dir = r() < 0.5 ? 1 : -1;
+  const free = type === 'tanker' ? 7 : type === 'box' ? 11 : 4.5, beam = type === 'coaster' ? 12 : 34;
+  const s = shellS(out, d, 0.9), y0 = LV;
+  if (!near(ctx, x, len / 2 + 10)) return;
+  const df = d - beam / 2;
+  // the hull's side: dark, a red boot-topping at the waterline, the bow rising and drawn in
+  const n = Math.max(6, Math.round(len / (s * 1.4)));
+  for (let i = 0; i < n; i++) {
+    const f = (i + 0.5) / n, px = x + (f - 0.5) * len;
+    const bow = dir > 0 ? f : 1 - f;
+    const hh = free + (bow > 0.88 ? (bow - 0.88) * 26 : 0);
+    const inset = bow > 0.86 ? (bow - 0.86) * 7 * beam * 0.5 : 0;
+    o(px, y0 + 0.5, -(df + inset), len / n * 0.7, 0.55, s * 0.3, C.hullRed[0], C.hullRed[1], C.hullRed[2], 1, 0, 0, 0, 1, KIND.BUILDING);
+    for (let y = 1.4; y < hh; y += s * 1.4) o(px, y0 + y, -(df + inset), len / n * 0.7, Math.min(s * 0.8, hh - y + 0.3), s * 0.3, C.hull[0], C.hull[1], C.hull[2], 1, 0, 0, 0, 1, KIND.BUILDING);
+    if (out.due()) yield;
+  }
+  yield* endFace(o, x - dir * len * 0.5, y0, y0 + free, df, d + beam / 2, s, mul3(C.hull, 0.9));
+  yield* topFace(o, x - len * 0.45, x + len * 0.45, y0 + free, df, d + beam / 2, s * 1.4, mix3(C.hull, C.superW, 0.15));
+  // superstructure aft: a block, its face toward us pale, its ends
+  const ax = x - dir * len * 0.38, aw = type === 'coaster' ? 9 : 16, ah = type === 'coaster' ? 7 : type === 'box' ? 22 : 17;
+  const ad = type === 'coaster' ? beam * 0.35 : beam * 0.4;
+  yield* face(o, ax - aw / 2, ax + aw / 2, y0 + free, y0 + free + ah, d - ad, s, C.superW);
+  for (const e of [-1, 1]) yield* endFace(o, ax + e * aw / 2, y0 + free, y0 + free + ah, d - ad, d + ad, s, mul3(C.superW, e * dir > 0 ? 0.6 : 0.85));
+  yield* topFace(o, ax - aw / 2, ax + aw / 2, y0 + free + ah, d - ad, d + ad, s, mul3(C.superW, 0.7));
+  const top = y0 + free + ah;
+  strut(o, ax, top, -d, ax, top + 9, -d, steelR(out, d), C.steel, 2);
+  if (type !== 'tanker') strut(o, x + dir * len * 0.33, y0 + free, -d, x + dir * len * 0.33, y0 + free + 13, -d, steelR(out, d), C.steel, 2);
+  if (Ls.on) {
+    const rr = lampR(d) * 0.8;
+    // windows in rows on the superstructure's face
+    for (let y = 3; y < ah - 1; y += 2.8) for (let k = 0; k < 6; k++) if (r() < 0.55) L(out, ax - aw / 2 + (k + 0.5) * aw / 6, y0 + free + y, d - ad - 0.4, Math.max(0.5, aw / 16), Math.max(0.35, rr * 0.6), 0.2, WINDOW, 0.9);
+    glowPoint(out, ax, top + 9.5, d, WHITE, rr * 1.1, 0.12);                          // masthead (aft)
+    glowPoint(out, x + dir * len * 0.33, y0 + free + 13.5, d, WHITE, rr, 0.12);        // masthead (fore)
+    glowPoint(out, ax + dir * aw * 0.5, top - 2, d - ad - 1, dir > 0 ? GREEN : RED, rr, 0.14);
+    glowPoint(out, x - dir * len * 0.5, y0 + free + 2, d, WARMW, rr * 0.8, 0.1);        // stern
+    // deck floods along her length
+    for (let k = 0; k < 5; k++) { const px = x + (k - 2) * len * 0.17; glowPoint(out, px, y0 + free + 4, df + 2, SODIUM2, rr * 0.7, 0.1); }
+  }
+  // the cargo: stacks of containers (each stack a face and a top), lit by the floods; or a
+  // tanker's pipe deck and catwalk
+  if (type === 'box' || type === 'coaster') {
+    const nb = Math.floor(len * (type === 'box' ? 0.6 : 0.45) / 13);
+    for (let i = 0; i < nb; i++) {
+      const px = x + dir * (len * 0.1 + i * 13) - dir * len * 0.26;
+      const ht = type === 'box' ? 2 + Math.floor(r() * 4) : 1 + Math.floor(r() * 2);
+      for (let t = 0; t < ht; t++) {
+        const ci = Math.floor(r() * BOX.length), c = mul3(BOX[ci], 0.8), y = y0 + free + t * 2.6;
+        yield* face(o, px - 6, px + 6, y, y + 2.5, df + 1.5, Math.max(s, 1.2), c);
+        if (Ls.on && r() < 0.7) L(out, px, y + 1.25, df + 1.2, 5.6, 1.1, 0.3, BOXLIT[ci], 0.3);
+      }
+      yield* topFace(o, px - 6, px + 6, y0 + free + ht * 2.6, df + 1.5, d + beam / 2 - 2, Math.max(s, 2), mul3(BOX[(i * 3) % BOX.length], 0.5));
+      if (out.due()) yield;
+    }
+  } else if (type === 'tanker') {
+    strut(o, x - len * 0.35, y0 + free + 2, -d, x + len * 0.4, y0 + free + 2, -d, steelR(out, d) * 1.5, C.steelRim, 10);
+    if (Ls.on) for (let k = 0; k < 8; k++) glowPoint(out, x + (k - 3.5) * len * 0.1, y0 + free + 3, d - 4, SODIUM, lampR(d) * 0.6, 0.08);
+  }
+}
+
+// ---- Gasworks -------------------------------------------------------------------------------
+// Two or three gasholders: a ring of slender columns tied by ring girders at each storey, a single
+// zigzag of bracing in every other bay (crossed bracing in every bay read as a solid dark block at
+// a kilometre), and the bell inside at some height of its travel: a pale drum with a shallow dome,
+// lit on its +x limb by the afterglow and on its foot by sodium.
+function* gasworks(ctx, out, W, Ls, P) {
+  const r = makeRng(hashInts(P.seed, 4));
+  const y0 = LV + 0.9, n = 2 + (r() < 0.5 ? 1 : 0);
+  const sr = steelR(out, P.d), s = shellS(out, P.d);
+  yield* pad(ctx, out, P.wx - ctx.x0, P.d - 80, 150 * n + 160, 260, y0 - 0.1);
+  yield* lampRow(ctx, out, P.wx - 85 * n - 50, P.wx + 85 * n + 50, P.d - 90, y0, 8, 36, SODIUM, Ls, 33);
+  for (let k = 0; k < n; k++) {
+    const r = makeRng(hashInts(P.seed, 40, k));
+    const R = 32 + 12 * r(), H = (46 + 22 * r()) * (1 + 1.5 * (ctx.dials.scale || 0) * (k === 1 ? 1 : 0));
+    const x = P.wx - ctx.x0 + (k - (n - 1) / 2) * 150, d = P.d + (k % 2) * 40;
+    const bh = H * (0.2 + 0.72 * r()), lit = r() < 0.7;
+    if (!near(ctx, x, R + 4)) continue;
+    const cols = 16, levels = 3 + Math.floor(H / 32), col = mix3(C.steel, C.steelRim, 0.2);
+    for (let c = 0; c < cols; c++) {
+      const a = (c / cols) * Math.PI * 2, front = Math.sin(a) > -0.2;
+      const px = x + Math.cos(a) * R, pd = d - Math.sin(a) * R;
+      strut(out, px, y0, -pd, px, y0 + H + 2, -pd, sr * 1.4, col, Math.max(3, Math.round(H / 8)));
+      if (out.due()) yield;
+      if (front && c % 2 === 0) {
+        const a2 = a + Math.PI * 2 / cols, qx = x + Math.cos(a2) * R, qd = d - Math.sin(a2) * R;
+        for (let l = 0; l < levels; l++) {
+          const ya = y0 + l * H / levels, yb = y0 + (l + 1) * H / levels;
+          if (l % 2) strut(out, px, ya, -pd, qx, yb, -qd, sr * 0.5, C.steel, 3);
+          else strut(out, qx, ya, -qd, px, yb, -pd, sr * 0.5, C.steel, 3);
+        }
+      }
+    }
+    for (let l = 1; l <= levels; l++) {
+      const y = y0 + l * H / levels;
+      for (let c = 0; c < cols; c++) {
+        const a = (c / cols) * Math.PI * 2, a2 = a + Math.PI * 2 / cols;
+        strut(out, x + Math.cos(a) * R, y, -(d - Math.sin(a) * R), x + Math.cos(a2) * R, y, -(d - Math.sin(a2) * R), sr * (l === levels ? 1.4 : 1), col, 3);
+        if (out.due()) yield;
+      }
+    }
+    // the bell, and its dome: rings closing in a little above the drum
+    yield* shell(ctx, out, x, y0, d, bh, () => R - 2.5, [0.34, 0.38, 0.34], C.concreteRim, s,
+      Ls.on && lit ? (f) => (f < 0.3 ? [LIT_PAINT, 0.22 * (1 - f / 0.3)] : null) : null);
+    yield* shell(ctx, out, x, y0 + bh, d, Math.max(2.5, R * 0.1), (f) => (R - 2.5) * Math.sqrt(1 - 0.75 * f * f), [0.3, 0.33, 0.3], C.concreteRim, s, null);
+    if (Ls.on) {
+      glowPoint(out, x - R * 0.7, y0 + H + 2.5, d - R * 0.7, RED, lampR(d) * 1.2, 0.14);
+      glowPoint(out, x + R * 0.7, y0 + H + 2.5, d - R * 0.7, RED, lampR(d) * 1.2, 0.14);
+      if (lit) for (const o of [-0.5, 0.4]) glowPoint(out, x + o * R, y0 + 4, d - R - 4, SODIUM, lampR(d), 0.14);
+    }
+    if (out.due()) yield;
+  }
+}
+
+// ---- Power station --------------------------------------------------------------------------
+// A long dark turbine hall and a taller boiler house, two or three tall chimneys with red lights
+// stacked up them, a thin plume, rows of sodium-lit windows high in the hall.
+function* powerStation(ctx, out, W, Ls, P) {
+  const r = makeRng(hashInts(P.seed, 5));
+  const y0 = LV + 0.9, cx = P.wx - ctx.x0, d = P.d, s = shellS(out, d);
+  const tall = 1 + 2.5 * (ctx.dials.scale || 0);
+  yield* pad(ctx, out, cx, d - 120, 560, 300, y0 - 0.1);
+  yield* lampRow(ctx, out, P.wx - 280, P.wx + 280, d - 120, y0, 9, 40, SODIUM, Ls, 34);
+  // halls: boxes faced with splats (front and the two ends), dark brick
+  const box = function* (bx, bd, w, dep, h, col) {
+    if (!near(ctx, bx, w / 2 + 5)) return;
+    const nu = Math.max(2, Math.round(w / (s * 1.5))), nv = Math.max(2, Math.round(h / (s * 1.5)));
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+      const c = mul3(col, 0.85 + 0.15 * (j / nv));
+      out(bx - w / 2 + (i + 0.5) * w / nu, y0 + (j + 0.5) * h / nv, -(bd - dep / 2), w / nu * 0.7, h / nv * 0.7, s * 0.3, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.BUILDING);
+      if (out.due()) yield;
+    }
+    const nd = Math.max(2, Math.round(dep / (s * 1.5)));
+    for (const sg of [-1, 1]) for (let i = 0; i < nd; i++) for (let j = 0; j < nv; j++) {
+      const c = sg > 0 ? mix3(mul3(col, 0.9), C.concreteRim, 0.35) : mul3(col, 0.7);
+      out(bx + sg * w / 2, y0 + (j + 0.5) * h / nv, -(bd - dep / 2 + (i + 0.5) * dep / nd), s * 0.3, h / nv * 0.7, dep / nd * 0.7, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.BUILDING);
+      if (out.due()) yield;
+    }
+    if (out.due()) yield;
+  };
+  const hallW = 220 + 80 * r();
+  yield* box(cx, d, hallW, 50, 32, C.brick);
+  yield* box(cx + hallW * 0.15, d + 60, 120, 60, 58, mul3(C.brick, 0.9));
+  if (Ls.on) {
+    // windows: a long clerestory band, sodium, broken into bays
+    for (let k = 0, wx = cx - hallW / 2 + 6; wx < cx + hallW / 2 - 6; wx += 7.5, k++) if (wx > -2 && wx < ctx.length + 2 && hashInts(P.seed, 50, k) % 10 < 7) L(out, wx, y0 + 24, d - 25.5, 2.6, 2.2, 0.3, SODIUM2, 0.55);
+  }
+  // chimneys
+  const nch = 2 + (r() < 0.4 ? 1 : 0);
+  const plumeU = r(), plumeOn = r() < 0.8;
+  for (let k = 0; k < nch; k++) {
+    const x = cx + hallW * 0.15 + (k - (nch - 1) / 2) * 45, dd = d + 120, H = (170 + 40 * hashInts(P.seed, 51, k) / 4294967296) * tall, Rb = 9, Rt = 6.5;
+    if (near(ctx, x, 12)) {
+      yield* shell(ctx, out, x, y0, dd, H, (f) => lerp(Rb, Rt, f), C.concrete, C.concreteRim, s, null);
+      if (Ls.on) for (let lv = 1; lv <= 4; lv++) for (const o of [-1, 1]) glowPoint(out, x + o * lerp(Rb, Rt, lv / 4), y0 + H * lv / 4 - 2, dd - 3, RED, lampR(dd), 0.14);
+    }
+    if (k === 0 && plumeOn) yield* plumeOf(ctx, out, W, Ls, x, y0 + H, dd, Rt * 2.2, H * 0.35, plumeU, tall);
+  }
+}
+
+// ---- Jetty and tanker -----------------------------------------------------------------------
+// A trestle running out from the far bank over the water, a jetty head along x with loading arms
+// and lamps (CHASE), a tanker moored on its near side, and a tank farm ashore behind.
+function* jetty(ctx, out, W, Ls, P) {
+  const r = makeRng(hashInts(P.seed, 6));
+  const y0 = LV, cx = P.wx - ctx.x0, cf = P.cf, dh = Math.max(W.chN(P.wx) + 200, cf - 260 - 120 * P.u, P.d >= PSPLIT ? 2330 : 0);
+  const sr = steelR(out, dh), s = shellS(out, dh);
+  const deck = y0 + 7;
+  // the trestle: two rails out from the bank, legs every 20 m
+  for (const o of [-3, 3]) strut(out, cx + o, deck, -cf, cx + o, deck, -dh, sr * 1.2, C.steel, Math.max(6, Math.round((cf - dh) / 12)));
+  for (let dd = dh; dd < cf; dd += 20) strut(out, cx, y0 - 0.2, -dd, cx, deck, -dd, sr, C.steel, 2);
+  if (Ls.on) for (let dd = dh + 15; dd < cf; dd += 30) glowPoint(out, cx + 3.5, deck + 4, dd, SODIUM, lampR(dd) * 0.7, 0.1);
+  // the head: a platform 200 m along x, legs, loading arms
+  const hw = 180 + 60 * r();
+  for (let x = cx - hw / 2; x < cx + hw / 2; x += s * 1.5) if (x > -2 && x < ctx.length + 2) out(x, deck, -dh, s, 0.8, 8, 0.12, 0.12, 0.13, 1, 0, 0, 0, 1, KIND.BUILDING, STILL);
+  for (let x = cx - hw / 2; x <= cx + hw / 2; x += 18) strut(out, x, y0 - 0.2, -dh, x, deck, -dh, sr, C.steel, 2);
+  for (let k = 0; k < 4; k++) {
+    const x = cx + (k - 1.5) * 22;
+    strut(out, x, deck, -dh, x, deck + 16, -dh, sr, C.steel, 3);
+    strut(out, x, deck + 16, -dh, x + 6, deck + 9, -(dh - 10), sr, C.steel, 3);
+  }
+  yield* lampRow(ctx, out, P.wx - hw / 2, P.wx + hw / 2, dh - 4, deck, 6, 20, SODIUM2, Ls, 35);
+  // the tanker alongside
+  const sx = cx + (r() - 0.5) * 40, sl = 230 + 50 * r(), nt = 4 + Math.floor(r() * 4), y1 = LV + 0.9, flare = r() < 0.6, fH = 70 + 20 * r();
+  yield* ship(ctx, out, sx, dh - 32, 'tanker', Ls, hashInts(P.seed, 60), sl);
+  // the tank farm ashore
+  yield* pad(ctx, out, cx, cf + 30, nt * 70 + 80, 260, y1 - 0.1);
+  for (let k = 0; k < nt; k++) {
+    const e = makeRng(hashInts(P.seed, 61, k));
+    const R = 16 + 12 * e(), x = cx + (k - (nt - 1) / 2) * 70, dd = cf + 120 + (k % 2) * 70, H = 13 + 7 * e(), lit = e() < 0.5;
+    if (!near(ctx, x, R)) continue;
+    yield* shell(ctx, out, x, y1, dd, H, () => R, C.tankPale, C.concreteRim, s * 1.1, null);
+    if (Ls.on && lit) glowPoint(out, x, y1 + H + 1, dd - R, WHITE, lampR(dd) * 0.8, 0.1);
+  }
+  if (flare) yield* flareStack(ctx, out, W, Ls, cx + hw * 0.6 + 60, y1, cf + 220, fH, makeRng(hashInts(P.seed, 62)));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Things in the water and on the far bank (any band)
+// ---------------------------------------------------------------------------------------------
+// Ships under way in the channel: a coaster, a feeder, a tug; nav lights.
+const SCELL = 950;
+function* shipsUnderWay(ctx, out, W, Ls, dLo, dHi) {
+  const m = mirrorOut(out);
+  for (const { i } of cellsAround(ctx, SCELL, 160)) {
+    const r = worldRng(ctx, 610, i);
+    if (r() > 0.36) continue;
+    const wx = (i + 0.5) * SCELL + (r() - 0.5) * 300, cn = W.chN(wx), cw = W.chW(wx);
+    const d = cn + cw * (0.25 + 0.5 * r());
+    if (d < dLo || d >= dHi) continue;
+    const t = r(), type = t < 0.45 ? 'coaster' : t < 0.8 ? 'box' : 'tanker';
+    const len = type === 'coaster' ? 70 + 30 * r() : type === 'box' ? 150 + 60 * r() : 180 + 50 * r();
+    yield* ship(ctx, m, wx - ctx.x0, d, type, Ls, hashInts(worldSeed(ctx), 611, i), len);
+  }
+}
+// Channel buoys along both edges of the channel: a small dark can or cone with a light that
+// blinks (a light: it twinkles by itself), red on one side, green on the other.
+function* buoys(ctx, out, W, Ls, dLo, dHi) {
+  if (!Ls.on) return;
+  const m = mirrorOut(out);
+  const logic = (ctx.dials.logic || 0) > 0.1;
+  for (const { i } of cellsAround(ctx, 420, 0)) {
+    const r = worldRng(ctx, 620, i);
+    for (const side of [0, 1]) {
+      if (r() > 0.7) continue;
+      const wx = (i + r()) * 420, d = side ? W.chF(wx) - 60 : W.chN(wx) + 50;
+      if (d < dLo || d >= dHi || d > 6000) continue;
+      const x = wx - ctx.x0;
+      if (x < 0 || x >= ctx.length) continue;
+      const k = Math.max(1, d / 900);
+      m(x, LV + 1.2 * k, -d, 0.9 * k, 1.3 * k, 0.9 * k, 0.1, 0.1, 0.1, 1, 0, 0, 0, 1, KIND.OTHER, STILL);
+      const c = logic ? SURREAL_FLAME[((i % 4) + 4) % 4] : side ? GREEN : RED;
+      glowPoint(m, x, LV + 3 * k, d, c, lampR(d) * 1.1, 0.2);
+    }
+    if (out.due()) yield;
+  }
+}
+// The far bank's road: sodium lamps every 45 m along x in long stretches, mirrored in the channel
+// (CHASE), and a scatter of lone lights (a farm, a sluice, a works gate) further back.
+function* farBankLights(ctx, out, W, Ls, dLo, dHi) {
+  if (!Ls.on) return;
+  const m = mirrorOut(out);
+  const step = 45;
+  for (let wx = Math.ceil(ctx.x0 / step) * step; wx < ctx.x0 + ctx.length; wx += step) {
+    if (noise1(wx / 2600, W.ws + 40) < 0.45) continue;
+    const d = W.chF(wx) + 70 + 30 * noise1(wx / 900, W.ws + 41);
+    if (d < dLo || d >= dHi) continue;
+    if (worldHash(ctx, 630, wx) < 0.1) continue;
+    glowPoint(m, wx - ctx.x0, LV + 9, d, SODIUM, lampR(d), 0.16, MOVE.CHASE);
+    if (out.due()) yield;
+  }
+  for (const { i } of cellsAround(ctx, 300, 0)) {
+    const r = worldRng(ctx, 631, i);
+    if (r() > 0.35) continue;
+    const wx = (i + r()) * 300, d = W.chF(wx) + 150 + 1500 * r();
+    if (d < dLo || d >= dHi) continue;
+    const x = wx - ctx.x0;
+    if (x < 0 || x >= ctx.length) continue;
+    glowPoint(m, x, LV + 4 + 6 * r(), d, r() < 0.7 ? SODIUM : WARMW, lampR(d), 0.14);
+  }
+}
+// Separate far-bank tree crowns and scrub in small clumps, each a grove group by kind (two apart)
+// from its world cell, so neighbours answer in turn; mirrored.
+function* farBankTrees(ctx, out, W, dLo, dHi) {
+  const m = mirrorOut(out);
+  for (const { i } of cellsAround(ctx, 60, 0)) {
+    const r = worldRng(ctx, 640, i);
+    if (noise1(i * 60 / 1400, W.ws + 42) < 0.3 || r() > 0.75) continue;
+    const wx = (i + r()) * 60, d = W.chF(wx) + 40 + 300 * r();
+    if (d < dLo || d >= dHi) continue;
+    const x = wx - ctx.x0;
+    if (x < 0 || x >= ctx.length) continue;
+    const kind = r() < 0.5 ? 0 : 1, g = kind + (worldHash(ctx, 641, i) < 0.5 ? 0 : 2);
+    const H = 8 + 8 * r(), R = H * 0.4, y = LV + 0.9;
+    const c = kind ? [0.14, 0.17, 0.1] : [0.18, 0.18, 0.12];
+    const sr = Math.max(R * 0.5, 0.0012 * d);
+    m(x, y + H * 0.35, -d, sr * 0.3, H * 0.3, sr * 0.3, 0.1, 0.09, 0.08, 1, 0, 0, 0, 1, KIND.TREE, grove(g));
+    m(x, y + H - R, -d, R, R * 0.85, R, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE, grove(g));
+    if (out.due()) yield;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pylons marching across the marsh: lines parallel to the track in long stretches, lattice towers
+// every 330 m with three cross-arms and six sagging conductors.
+// ---------------------------------------------------------------------------------------------
+const PYCELL = 5200, PYSPAN = 330;
+function pylonLine(ctx, i) {
+  const r = worldRng(ctx, 650, i);
+  if (r() > 0.6) return null;
+  return { a: i * PYCELL + 300 * r(), b: (i + 1) * PYCELL - 300 * r(), d: r() < 0.5 ? 130 + 130 * r() : 380 + 500 * r(), H: 44 + 8 * r() };
+}
+function* pylons(ctx, out, W, dLo, dHi) {
+  const m = mirrorOut(out);
+  for (const { i } of cellsAround(ctx, PYCELL, PYSPAN)) {
+    const PL = pylonLine(ctx, i);
+    if (!PL || PL.d < dLo || PL.d >= dHi) continue;
+    const d = PL.d, H = PL.H, sr = steelR(out, d) * 0.9, y0 = MARSH_Y - 0.2;
+    const first = Math.ceil(PL.a / PYSPAN), last = Math.floor(PL.b / PYSPAN);
+    const arms = [[H * 0.62, 7], [H * 0.78, 9], [H * 0.93, 7]];
+    for (let k = first; k <= last; k++) {
+      const x = k * PYSPAN - ctx.x0;
+      if (!near(ctx, x, 12)) continue;
+      // four legs closing in, bracing on the faces, cross-arms
+      const B = 5, Tp = 1.3;
+      for (const sx of [-1, 1]) for (const sd of [-1, 1]) strut(m, x + sx * B, y0, -(d + sd * B), x + sx * Tp, y0 + H, -(d + sd * Tp), sr, C.steel, 6);
+      for (let l = 0; l < 5; l++) {
+        const f0 = l / 5, f1 = (l + 1) / 5, w0 = lerp(B, Tp, f0), w1 = lerp(B, Tp, f1);
+        strut(m, x - w0, y0 + H * f0, -(d - w0), x + w1, y0 + H * f1, -(d - w1), sr * 0.6, C.steel, 3);
+        strut(m, x + w0, y0 + H * f0, -(d - w0), x - w1, y0 + H * f1, -(d - w1), sr * 0.6, C.steel, 3);
+      }
+      for (const [ay, aw] of arms) strut(m, x, y0 + ay, -(d - aw), x, y0 + ay, -(d + aw), sr, C.steel, 3);
+      if (out.due()) yield;
+    }
+    // conductors from each arm tip to the next pylon's, sagging
+    const wr = Math.max(0.03, 0.00035 * d);
+    for (const [ay, aw] of arms) for (const sd of [-1, 1]) {
+      const wd = d + sd * aw, wy = y0 + ay - 2;
+      for (let k = first; k < last; k++) {
+        const xa = k * PYSPAN - ctx.x0, xb = xa + PYSPAN;
+        if (xb < 0 || xa > ctx.length) continue;
+        const nseg = Math.max(8, Math.round(PYSPAN / Math.max(2, wr * 30)));
+        for (let s2 = 0; s2 < nseg; s2++) {
+          const u0 = s2 / nseg, u1 = (s2 + 1) / nseg, sag = 7;
+          strut(out, xa + u0 * PYSPAN, wy - sag * 4 * u0 * (1 - u0), -wd, xa + u1 * PYSPAN, wy - sag * 4 * u1 * (1 - u1), -wd, wr, [0.1, 0.1, 0.1], 1, 0.9, KIND.WIRE);
+        }
+        if (out.due()) yield;
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The near marsh: tufts that sway, scrub in grove groups, birds on the mud, the hulk, the crossing
+// ---------------------------------------------------------------------------------------------
+// Cord grass and sea purslane tufts over the marsh, and reeds by the creeks (SWAY).
+function* marshTufts(ctx, out, W, dLo, dHi, n) {
+  const rng = ctx.rng;
+  for (let i = 0; i < n; i++) {
+    const d = dLo + Math.pow(rng(), 1.6) * (dHi - dLo), x = rng() * ctx.length, wx = ctx.x0 + x;
+    surface(W, wx, d);
+    if (S.t !== T.MARSH && S.t !== T.BANKMUD) continue;
+    const h = (0.5 + 0.7 * rng()) * Math.max(1, d / 60), w = h * (0.5 + 0.5 * rng());
+    // sea lavender in flower, in patches: each patch one of eight chorus groups (by its world
+    // cell), so across the marsh a few patches answer each beat while the grass sways round them
+    const lav = noise2(wx / 34, d / 30, W.ws + 51);
+    if (lav > 0.73 && S.t === T.MARSH) {
+      const g = hashInts(W.ws, 52, Math.floor(wx / 26), Math.floor(d / 22)) & 7;
+      const c = jitter(LAVENDER[g & 3], rng, 0.12), hh = h * 0.55;
+      out(x, MARSH_Y + hh * 0.6, -d, w * 0.8, hh * 0.45, w * 0.5, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER, chorus(g));
+      if (out.due()) yield;
+      continue;
+    }
+    const c = jitter(S.k > 0.5 ? C.reed : C.grassTuft, rng, 0.18);
+    swayBlob(out, x, MARSH_Y + h * 0.5, -d, w, h * 0.5, c, MARSH_Y);
+    if (out.due()) yield;
+  }
+}
+// Scrub (hawthorn, blackthorn) in clumps on the higher marsh: blob crowns, each a grove group.
+function* scrub(ctx, out, W, dLo, dHi) {
+  for (const { i } of cellsAround(ctx, 16, 0)) {
+    if (noise1(i * 16 / 900, W.ws + 50) < 0.3) continue;
+    const r = worldRng(ctx, 660, i);
+    if (r() > 0.7) continue;
+    const wx = (i + r()) * 16, d = dLo + (dHi - dLo) * Math.pow(r(), 1.3);
+    const x = wx - ctx.x0;
+    if (x < 0 || x >= ctx.length) continue;
+    surface(W, wx, d);
+    if (S.t !== T.MARSH) continue;
+    const kind = r() < 0.5 ? 0 : 1, g = kind + (worldHash(ctx, 661, i) < 0.5 ? 0 : 2);
+    const H = 2.5 + 3 * r(), w = H * (0.9 + 0.6 * r());
+    const col = kind ? [0.15, 0.19, 0.11] : [0.2, 0.2, 0.13];
+    const tree = r() < 0.15;
+    const o = withMove(out, grove(g));
+    if (tree) {
+      // a lone wind-bent thorn tree, leaning away from the sea
+      strut(o, x, MARSH_Y, -d, x - 1.2, MARSH_Y + H * 1.2, -d, Math.max(0.12, 0.002 * d), [0.12, 0.1, 0.08], 3, 1, KIND.TREE);
+      yield* blobQuick(ctx, o, r, x - 2, MARSH_Y + H * 1.5, d, w * 0.8, H * 0.45, w * 0.6, col);
+    } else yield* blobQuick(ctx, o, r, x, MARSH_Y + H * 0.45, d, w * 0.5, H * 0.5, w * 0.4, col);
+  }
+}
+function* blobQuick(ctx, out, r, x, y, d, rx, ry, rz, col) {
+  const s = Math.max(0.12, detail(out, d, 1.5));
+  const n = clamp(Math.round(rx * ry * 5 / (s * s)), 4, 90);
+  out(x, y, -d, rx * 0.6, ry * 0.6, rz * 0.6, col[0] * 0.6, col[1] * 0.6, col[2] * 0.6, 1, 0, 0, 0, 1, KIND.TREE);
+  for (let k = 0; k < n; k++) {
+    let ux = r() * 2 - 1, uy = r() * 2 - 1, uz = r() * 2 - 1;
+    const l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
+    if (uz < -0.3) uz = -uz;
+    const k2 = 0.7 + 0.25 * uy + 0.15 * ux;
+    out(x + ux * rx * 0.9, y + uy * ry * 0.9, -(d - uz * rz * 0.9), s, s * 0.85, s, col[0] * k2, col[1] * k2, col[2] * k2, 0.95, 0, 0, 0, 1, KIND.TREE);
+  }
+  if (out.due()) yield;
+}
+// Waders on the wet mud (curlew, redshank, oystercatcher), drawn twice life size, in loose groups,
+// and geese grazing the marsh in flocks: all FLASH (they brighten on the beat, never swell).
+function* birds(ctx, out, W, Ls, dLo, dHi) {
+  const m = mirrorOut(withMove(out, MOVE.FLASH));
+  for (const { i } of cellsAround(ctx, 70, 0)) {
+    const r = worldRng(ctx, 670, i);
+    if (r() > 0.55) continue;
+    const cx = (i + r()) * 70, cd = dLo + (dHi - dLo) * Math.pow(r(), 1.2);
+    const geese = r() < 0.3, n = geese ? 6 + Math.floor(r() * 12) : 3 + Math.floor(r() * 9);
+    for (let k = 0; k < n; k++) {
+      const wx = cx + (r() - 0.5) * (geese ? 30 : 22), d = cd + (r() - 0.5) * 14, x = wx - ctx.x0;
+      if (x < 0 || x >= ctx.length) { r(); r(); continue; }
+      surface(W, wx, d);
+      // (waders wade: in the runnels and pools they stand dark against the sky in the water)
+      const ok = geese ? S.t === T.MARSH : (S.t === T.WET || S.t === T.BANKMUD || S.t === T.RUNNEL || S.t === T.POOL || S.t === T.CREEK);
+      if (!ok) { r(); r(); continue; }
+      const y = S.y, dir = r() < 0.5 ? 1 : -1, peck = r() < 0.4;
+      if (geese) {
+        // a brent/greylag: dark body, pale stern, black neck
+        const B = 1.15;
+        m(x, y + 0.75 * B, -d, 0.55 * B, 0.3 * B, 0.28 * B, 0.2, 0.19, 0.18, 1, 0, 0, 0, 1, KIND.OTHER);
+        m(x - dir * 0.45 * B, y + 0.72 * B, -d, 0.16 * B, 0.15 * B, 0.2 * B, 0.6, 0.58, 0.55, 1, 0, 0, 0, 1, KIND.OTHER);
+        const hx = x + dir * (peck ? 0.6 : 0.5) * B, hy = y + (peck ? 0.35 : 1.35) * B;
+        strut(m, x + dir * 0.45 * B, y + 0.85 * B, -d, hx, hy, -d, 0.08 * B, [0.06, 0.06, 0.06], 2, 1, KIND.OTHER);
+        m(hx + dir * 0.06, hy, -d, 0.12 * B, 0.08 * B, 0.08 * B, 0.06, 0.06, 0.06, 1, 0, 0, 0, 1, KIND.OTHER);
+      } else {
+        // a wader on stilts: grey-brown body, pale underside, a long bill
+        const B = 0.95, legH = 0.5 * B;
+        for (const o of [-0.05, 0.05]) strut(m, x + o, y, -d, x + o * 0.5, y + legH, -d, 0.025 * Math.max(1, d / 80), [0.3, 0.2, 0.12], 1, 1, KIND.OTHER);
+        m(x, y + legH + 0.18 * B, -d, 0.34 * B, 0.17 * B, 0.15 * B, 0.36, 0.31, 0.25, 1, 0, 0, 0, 1, KIND.OTHER);
+        const hx = x + dir * 0.32 * B, hy = y + legH + (peck ? 0.05 : 0.38) * B;
+        m(hx, hy, -d, 0.1 * B, 0.09 * B, 0.09 * B, 0.33, 0.28, 0.23, 1, 0, 0, 0, 1, KIND.OTHER);
+        strut(m, hx, hy, -d, hx + dir * 0.3 * B, hy - (peck ? 0.2 : 0.1) * B, -d, 0.025 * Math.max(1, d / 80), [0.15, 0.12, 0.1], 1, 1, KIND.OTHER);
+      }
+    }
+    if (out.due()) yield;
+  }
+}
+// A wrecked hulk on the mud: a keel, rows of ribs curving up out of the mud, a stub of stern post;
+// black timber, mirrored in the wet round it.
+function* hulks(ctx, out, W, dLo, dHi) {
+  const m = mirrorOut(withMove(out, STILL));
+  for (const { i } of cellsAround(ctx, 2600, 30)) {
+    const r = worldRng(ctx, 680, i);
+    if (r() > 0.5) continue;
+    const wx = (i + 0.2 + 0.6 * r()) * 2600, me = W.marsh(wx), d = clamp(me + 25 + 60 * r(), dLo + 5, dHi - 5);
+    if (d < me) continue;
+    const x = wx - ctx.x0, len = 22 + 10 * r(), beam = 6, y = LV + 0.05;
+    if (!near(ctx, x, len)) continue;
+    const rr = Math.max(0.12, 0.0018 * d), yaw = (r() - 0.5) * 0.6;
+    const ca = Math.cos(yaw), sa = Math.sin(yaw);
+    const P = (lx, ld) => [x + lx * ca - ld * sa, d + lx * sa + ld * ca];
+    const [ax, ad] = P(-len / 2, 0), [bx, bd] = P(len / 2, 0);
+    strut(m, ax, y + 0.2, -ad, bx, y + 0.3, -bd, rr * 1.4, C.wood, 6, 1, KIND.OTHER);
+    const nr = Math.round(len / 1.6);
+    for (let k = 0; k < nr; k++) {
+      const f = (k + 0.5) / nr, lx = (f - 0.5) * len, half = beam * 0.5 * Math.sin(Math.PI * (0.1 + 0.8 * f));
+      const broken = r();
+      for (const sd of [-1, 1]) {
+        if (broken < 0.2 && sd > 0) continue;
+        const hh = (1.6 + 1.6 * r()) * (broken < 0.35 ? 0.5 : 1);
+        const [px, pd] = P(lx, sd * half * 0.4), [qx, qd] = P(lx, sd * half), [tx, td] = P(lx, sd * half * 1.05);
+        strut(m, px, y + 0.2, -pd, qx, y + hh * 0.55, -qd, rr, C.wood, 2, 1, KIND.OTHER);
+        strut(m, qx, y + hh * 0.55, -qd, tx, y + hh, -td, rr * 0.85, C.wood, 2, 1, KIND.OTHER);
+      }
+    }
+    const [sx, sd2] = P(len / 2, 0);
+    strut(m, sx, y, -sd2, sx + 0.6, y + 4.5, -sd2, rr * 1.5, C.wood, 3, 1, KIND.OTHER);
+    if (out.due()) yield;
+  }
+}
+// The level crossing and what stands by it: a lane running out from the line across the marsh to
+// a lonely pub or a short terrace of houses, with lit windows, a lamp, and scrub round them.
+const XCELL = 4600;
+function crossingAt(ctx, i) {
+  const r = worldRng(ctx, 690, i);
+  if (r() > 0.55) return null;
+  return { wx: (i + 0.25 + 0.5 * r()) * XCELL, pub: r() < 0.5, d: 55 + 40 * r(), side: r() < 0.5 ? -1 : 1, n: 4 + Math.floor(r() * 4), seed: hashInts(worldSeed(ctx), 691, i) };
+}
+function* settlement(ctx, out, W, Ls) {
+  for (const { i } of cellsAround(ctx, XCELL, 120)) {
+    const X = crossingAt(ctx, i);
+    if (!X) continue;
+    const lx = X.wx - ctx.x0;
+    if (!near(ctx, lx, 120)) continue;
+    // the lane: a pale strip from the line out to the houses, on a low causeway
+    for (let d = 30; d < X.d + 20; d += 1.6) {
+      const x = lx + (d - 30) * 0.05;
+      if (x > -3 && x < ctx.length + 3) out(x, MARSH_Y + 0.25, -d, 2.6, 0.08, 1.0, 0.3, 0.29, 0.27, 1, 0, 0, 0, 1, KIND.GROUND);
+    }
+    const hx = lx + X.side * 22, bw = X.pub ? 14 : 5.2;
+    const count = X.pub ? 1 : X.n;
+    for (let k = 0; k < count; k++) {
+      const x = hx + X.side * k * bw, r = makeRng(hashInts(X.seed, 1, k));
+      if (!near(ctx, x, bw)) continue;
+      const wall = X.pub ? [0.5, 0.46, 0.4] : [0.36, 0.24, 0.18];
+      yield* house(ctx, withMove(out, STILL), x, X.d, { w: bw, depth: X.pub ? 9 : 8, h: X.pub ? 6.5 : 6, wall, roof: [0.16, 0.15, 0.16], rng: r, y: MARSH_Y + 0.1, chimney: true, windows: true, windowColor: [0.05, 0.05, 0.06] });
+      if (Ls.on) {
+        // lit windows, warm: not all of them
+        const rows = 2, cols = Math.max(1, Math.floor(bw / 2.6));
+        for (let a = 0; a < rows; a++) for (let b = 0; b < cols; b++) {
+          if (r() > (X.pub ? 0.8 : 0.5)) continue;
+          // (two panes, each a narrow upright splat: one round splat a window wide read as a lamp)
+          const wx0 = x - bw / 2 + (b + 0.5) * bw / cols, wy = MARSH_Y + 0.1 + 1.75 + a * 2.7, wd = X.d - (X.pub ? 4.5 : 4) - 0.1;
+          for (const o of [-0.22, 0.22]) L(out, wx0 + o, wy, wd, 0.13, 0.32, 0.04, WINDOW, 0.85);
+          L(out, wx0, wy, wd + 0.05, 0.6, 0.6, 0.05, WINDOW, 0.08);
+        }
+      }
+    }
+    if (Ls.on) {
+      if (X.pub) { glowPoint(out, hx - X.side * 8, MARSH_Y + 3.5, X.d - 5, WARMW, 0.12, 0.25); L(out, hx, MARSH_Y + 0.4, X.d - 9, 9, 0.05, 4, WINDOW, 0.08); }
+      // a lamp on a post at the lane's end
+      strut(out, lx + 2, MARSH_Y, -(X.d - 6), lx + 2, MARSH_Y + 6, -(X.d - 6), 0.08, C.steel, 2);
+      glowPoint(out, lx + 2, MARSH_Y + 6, X.d - 6, SODIUM, 0.14, 0.25, MOVE.CHASE);
+      L(out, lx + 2, MARSH_Y + 0.35, X.d - 6, 6, 0.04, 5, SODIUM, 0.08, MOVE.CHASE);
+    }
+    // scrub round them, in grove groups
+    for (let k = 0; k < 7; k++) {
+      const r = makeRng(hashInts(X.seed, 2, k));
+      const x = hx + X.side * (r() * (X.pub ? 30 : count * bw + 10)) - X.side * 6, d = X.d + 8 + r() * 14;
+      const g = (k & 1) + (worldHash(ctx, 692, i, k) < 0.5 ? 0 : 2);
+      if (x > 0 && x < ctx.length) yield* blobQuick(ctx, withMove(out, grove(g)), r, x, MARSH_Y + 1.6, d, 2.4 + r(), 1.8 + r(), 1.8, [0.15, 0.18, 0.11]);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The bands
+// ---------------------------------------------------------------------------------------------
+function* trackside(ctx, emit) {
+  const out = makeOut(ctx, emit);
+  const W = world(ctx), Ls = lightState(ctx), rng = ctx.rng;
+  yield* overheadLine(ctx, out, ctx.beatMetres);
+  // the cable trough: a pale concrete line beside the ballast
+  for (let x = 0.4; x < ctx.length; x += 0.8) out(x, -0.35, -3.3, 0.45, 0.12, 0.2, 0.36, 0.36, 0.35, 1, 0, 0, 0, 1, KIND.GROUND);
+  yield* fence(ctx, out, 9.2, { height: 1.2, postColor: [0.2, 0.18, 0.15], wireColor: [0.24, 0.24, 0.24] });
+  // the level crossing, where there is one: the road across the line, barrier posts with red lamps
+  for (const { i } of cellsAround(ctx, XCELL, 30)) {
+    const X = crossingAt(ctx, i);
+    if (!X) continue;
+    const lx = X.wx - ctx.x0;
+    if (!near(ctx, lx, 8)) continue;
+    for (let d = 3; d < 30; d += 0.9) for (let k = -1; k <= 1; k++) {
+      const x = lx + k * 1.6 + (d - 3) * 0.05;
+      if (x >= 0 && x < ctx.length) out(x, d < 8 ? -0.25 - (d - 3) * 0.3 : MARSH_Y + 0.25, -d, 1.0, 0.1, 0.6, 0.3, 0.29, 0.27, 1, 0, 0, 0, 1, KIND.GROUND);
+    }
+    for (const o of [-3.6, 3.6]) {
+      strut(out, lx + o, -0.4, -5.5, lx + o, 2.2, -5.5, 0.07, [0.7, 0.7, 0.7], 2, 1, KIND.MAST);
+      strut(out, lx + o, 1.1, -5.5, lx + o * 0.1, 1.1, -5.5, 0.05, [0.7, 0.2, 0.2], 3, 1, KIND.MAST);
+      if (Ls.on) glowPoint(out, lx + o, 1.9, 5.4, RED, 0.08, 0.3);
+    }
+  }
+  // reeds along the ditch beyond the fence (SWAY)
+  const nReed = Math.round(1300 * out.density);
+  for (let k = 0; k < nReed; k++) {
+    const x = rng() * ctx.length, d = 10.5 + rng() * 5 + (rng() < 0.3 ? rng() * 12 : 0);
+    if (noise1((ctx.x0 + x) / 60, W.ws + 60) < 0.62) continue;
+    const h = 0.7 + 0.8 * rng(), lean = (rng() - 0.5) * 0.4;
+    swayStrut(out, x, MARSH_Y - 0.2, -d, x + lean, MARSH_Y + h, -d, 0.025, jitter(C.reed, rng, 0.15), 2, MARSH_Y - 0.2);
+    if (rng() < 0.6) swayBlob(out, x + lean, MARSH_Y + h + 0.12, -d, 0.05, 0.16, C.reedHead, MARSH_Y - 0.2);
+    if (out.due()) yield;
+  }
+  yield* marshTufts(ctx, out, W, 15, 30, Math.round(1500 * out.density));
+  // the ground: ballast shoulder, the bank's grass, the ditch (water), then marsh and creeks
+  const n = out.left();
+  for (let i = 0; i < n; i++) {
+    const d = 2.6 + Math.pow((i + rng()) / n, 1.25) * 27.4, x = rng() * ctx.length, wx = ctx.x0 + x;
+    const r = clamp(0.12 + d * 0.03, 0.12, 1.4);
+    let c, y, o = 1, fl = 0.12;
+    if (d < 3.6) { c = jitter(C.ballast, rng, 0.15); y = groundY(ctx, x, d); }
+    else if (d < 8.6) { c = jitter(C.bank, rng, 0.2); y = groundY(ctx, x, d); }
+    else if (d > 10.6 && d < 13.4) { c = C.water; y = LV + 0.15; o = 0.32; fl = 0.02; }
+    else if (d >= 8.6 && d <= 10.6 || (d >= 13.4 && d < 14.4)) { c = jitter(C.mudBank, rng, 0.15); y = MARSH_Y - 0.15; }
+    else {
+      surface(W, wx, d);
+      y = S.y;
+      if (isWater(S.t)) { c = C.water; o = 0.3; fl = 0.02; }
+      else if (S.t === T.BANKMUD) c = jitter(C.mudBank, rng, 0.15);
+      else c = jitter(mix3(C.marsh, C.marshStraw, smooth(0.45, 0.8, S.k)), rng, 0.15);
+    }
+    out(x, y, -d, r, r * fl, r * 0.8, c[0], c[1], c[2], o, 0, 0, 0, 1, KIND.GROUND);
+    if (out.due()) yield;
+  }
+}
+
+function* nearBand(ctx, emit) {
+  const out = makeOut(ctx, emit);
+  const W = world(ctx), Ls = lightState(ctx);
+  out.limit = ctx.count * 0.45;
+  yield* settlement(ctx, out, W, Ls);
+  yield* pylons(ctx, out, W, 30, 300);
+  yield* hulks(ctx, out, W, 30, 300);
+  yield* birds(ctx, out, W, Ls, 34, 150);
+  yield* scrub(ctx, out, W, 32, 260);
+  yield* marshTufts(ctx, out, W, 30, 300, Math.round(5000 * out.density));
+  out.limit = Infinity;
+  yield* ground(ctx, out, W, Ls, { dNear: 30, dFar: 300, power: 1.5, cover: 2.6 });
+}
+
+function* mid(ctx, emit) {
+  const out = makeOut(ctx, emit, { zMargin: 150 });     // (the band's margin in check-biomes: 5% of its far edge)
+  const W = world(ctx), Ls = lightState(ctx);
+  out.limit = ctx.count * 0.58;
+  yield* pieces(ctx, out, W, Ls, 300, 3000);
+  yield* shipsUnderWay(ctx, out, W, Ls, 300, 3000);
+  yield* buoys(ctx, out, W, Ls, 300, 3000);
+  yield* farBankLights(ctx, out, W, Ls, 300, 3000);
+  yield* farBankTrees(ctx, out, W, 300, 3000);
+  yield* pylons(ctx, out, W, 300, 3000);
+  yield* surrealMid(ctx, out, W, Ls);
+  out.limit = Infinity;
+  yield* ground(ctx, out, W, Ls, { dNear: 300, dFar: 3000, power: 1.6, cover: 2.6 });
+}
+
+// The far band: the far bank's low land or the open estuary to a distant shore, set pieces beyond
+// 3 km, a far shore of low dark hills, strings of far lights, and the sodium murk of the towns.
+function* far(ctx, emit) {
+  const out = makeOut(ctx, emit, { zMargin: 700 });
+  const W = world(ctx), Ls = lightState(ctx), rng = ctx.rng;
+  out.limit = ctx.count * 0.55;
+  yield* pieces(ctx, out, W, Ls, 3000, 14000);
+  yield* shipsUnderWay(ctx, out, W, Ls, 3000, 14000);
+  yield* buoys(ctx, out, W, Ls, 3000, 14000);
+  yield* farBankLights(ctx, out, W, Ls, 3000, 14000);
+  // the hills: a low ridge line far off, dark, its crest a little lit by the afterglow
+  const hillN = Math.round(1800 * Math.sqrt(out.density));
+  for (let k = 0; k < hillN; k++) {
+    const x = (k + rng()) / hillN * ctx.length, wx = ctx.x0 + x;
+    const d = 10500 + 2500 * noise1(wx / 7000, W.ws + 70);
+    const h = 30 + 140 * Math.pow(noise1(wx / 3800, W.ws + 71), 2) + 30 * noise1(wx / 900, W.ws + 72);
+    const sx = ctx.length / hillN * 1.2;
+    const fill = Math.max(1, Math.round(h / 40));
+    for (let j = 0; j < fill; j++) {
+      const f = (j + 0.5) / fill;
+      out(x, LV + h * f, -d, sx, h / fill * 0.75, 30, 0.12, 0.12, 0.14, 1, 0, 0, 0, 1, KIND.GROUND);
+    }
+    out(x, LV + h, -d, sx, Math.max(4, h * 0.04), 20, 0.3, 0.3, 0.38, 1, 0, 0, 0, 1, KIND.GROUND);
+    if (out.due()) yield;
+  }
+  if (Ls.on) {
+    // strings of far lights along x (roads, sea walls, a town's edge), chasing; and the murk
+    for (let k = 0; k < 900 * Math.sqrt(out.density); k++) {
+      const x = rng() * ctx.length, wx = ctx.x0 + x;
+      const band = noise1(wx / 3000, W.ws + 73);
+      if (band < 0.45) continue;
+      const d = 4500 + Math.floor(rng() * 4) * 1500 + 200 * noise1(wx / 1100, W.ws + 74);
+      glowPoint(out, x, LV + 3 + 10 * rng(), d, rng() < 0.75 ? SODIUM : WARMW, lampR(d), 0.12, rng() < 0.5 ? MOVE.CHASE : 0);
+      if (out.due()) yield;
+    }
+    for (let k = 0; k < 40; k++) {
+      const x = rng() * ctx.length, wx = ctx.x0 + x;
+      if (noise1(wx / 3000, W.ws + 73) < 0.5) continue;
+      const d = 7000 + 5000 * rng(), w = 500 + 900 * rng();
+      L(out, x, LV + w * 0.12, d, w, w * 0.18, 200, [1.0, 0.58, 0.3], 0.035);
+    }
+  }
+  out.limit = Infinity;
+  yield* ground(ctx, out, W, Ls, { dNear: 3000, dFar: 11000, power: 1.2, cover: 2.4 });
+}
+
+// Dreamlike: a coaster sailing through the air above the marsh, her lights on and her reflection
+// lying on the mud below her.
+function* surrealMid(ctx, out, W, Ls) {
+  const topo = ctx.dials.topology || 0;
+  if (topo < 0.2) return;
+  for (const { i } of cellsAround(ctx, 3100, 120)) {
+    const r = worldRng(ctx, 700, i);
+    if (r() > 0.5 * topo + 0.2) continue;
+    const wx = (i + 0.5) * 3100, d = 420 + 400 * r(), y = 55 + 50 * r();
+    // (lifted first, then mirrored: her image lies deep under the marsh, seen only in the water)
+    const mo = mirrorOut(out);
+    const o = (x, yy, z, ...rest) => mo(x, yy + y, z, ...rest.slice(0, 11), rest[11] === KIND.LIGHT ? KIND.LIGHT : KIND.SURREAL, rest[12]);
+    o.due = out.due; o.density = out.density; o.ctx = ctx; o.left = () => out.left(); o.detailK = out.detailK;
+    yield* ship(ctx, o, wx - ctx.x0, d, 'coaster', { on: true, night: 1, glow: Ls.glow }, hashInts(worldSeed(ctx), 701, i), 80);
+  }
+}
+
+export const estuaryBiome = {
+  name: 'estuary',
+  palette: PAL,
+  terrain: TERRAIN,
+  // a hazy, damp air: the far works go soft and the horizon turns to a sodium murk
+  hazeDist: 5000,
+  // blue hour: from just after sunset (20:00 in sky.js) into the first of the night, and held there
+  hours: [20.2, 21.4],
+  holdHours: true,
+  // most of the budget is far off: the frieze of industry, the water and its mirror
+  shares: { trackside: 0.1, near: 0.32, mid: 0.4, far: 0.18 },
+  beatKinds: [],
+  lightsOnKick: true,
+  beatGain: 1.15,
+  horizon: 0.12,
+  sky: { stars: 0.5, clear: 0 },
+  generators: { trackside, near: nearBand, mid, far },
+};
+
+// For scripts: the layout for a seed string. w = _debug.at('7'); w.pieces(0, 20000)
+export const _debug = {
+  at(seedStr) {
+    const terrain = makeTerrain(hashString(String(seedStr)), TERRAIN);
+    const ctx = { terrain };
+    const W = world(ctx);
+    return {
+      W,
+      edges: (wx) => ({ marsh: W.marsh(wx), chN: W.chN(wx), chF: W.chF(wx) }),
+      pieces(a, b) { const res = []; for (let i = Math.floor(a / PCELL); i <= Math.floor(b / PCELL); i++) { const P = piece(W, i); if (P) res.push({ type: P.type, x: Math.round(P.wx), d: Math.round(P.d) }); } return res; },
+      crossings(a, b) { const res = []; for (let i = Math.floor(a / XCELL); i <= Math.floor(b / XCELL); i++) { const X = crossingAt(ctx, i); if (X) res.push({ x: Math.round(X.wx), pub: X.pub, d: Math.round(X.d) }); } return res; },
+    };
+  },
+};

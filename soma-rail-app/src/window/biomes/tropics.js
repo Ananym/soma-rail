@@ -20,10 +20,23 @@
 // stands things on the beach, the hills and the cones. x-only quantities are tabulated once per chunk
 // (xTable) on a world-x grid, so the fill reads them with one lookup and both chunks at a seam agree.
 //
-// The beat: palms (KIND.TREE) and buildings (KIND.BUILDING) swell on the beat; jungle crowns are
-// KIND.HEDGE and stay still; boats, the ferry, stalls, nets and balls are rigid (MOVE.STILL); people and animals MOVE.FLASH (they brighten, they do not swell). Washing,
-// pennants, hammocks and drying nets flutter (MOVE.FLAG); spray, smoke and the volcano's plume billow
-// (MOVE.VAPOUR); rain falls (MOVE.FALL).
+// Under the canopy the forest edge is filled with nameable plants: heliconias, torch gingers,
+// elephant ears, birds-of-paradise, hibiscus and bougainvillea, small understorey trees, slender
+// palms, cecropias, tree ferns, bromeliads and orchids on the trunks, lianas slung in loops, buttress
+// roots, fallen logs with fungi. Its animals: monkeys on branches, in the palms and on the ground,
+// sloths, perched toucans, hummingbirds, iguanas, capybaras, a jaguar or a tapir at a forest pool,
+// morphos and clouds of butterflies; on the coast flamingos, ibis, egrets and herons wading, crabs,
+// turtles, dolphins, flying fish, dogs; in the air macaws, parakeets, toucans, kingfishers and swifts
+// (kit FLIGHT.FAST: they nearly keep pace with the train), frigatebirds soaring, pelicans and herons.
+//
+// The beat answers in turns (kit MOVE.GROVE, see PAIR): every tree, palm and big-leaved plant in every
+// band takes one of a pair of groups by its world cell, the canopy's front row on one pair and the
+// understorey and the row behind on the other; separate emergent crowns above the far canopy, green
+// on one pair and flowering on the other. Flowers answer in a chorus (MOVE.CHORUS, see CH). The
+// canopy's continuous fill stays still. Buildings (KIND.BUILDING) still swell together (beatKinds);
+// boats, the ferry, stalls, nets and balls are rigid (MOVE.STILL); people and animals MOVE.FLASH
+// (they brighten, they do not swell). Washing, pennants, hammocks and drying nets flutter
+// (MOVE.FLAG); spray, smoke and the volcano's plume billow (MOVE.VAPOUR); rain falls (MOVE.FALL).
 //
 // Surreal dials (gated on scale / topology / logic, all 0 at level 0, so level 0 shows none of this):
 //   scale     coconut palms as tall as radio masts; flowers the size of houses on the canopy
@@ -34,7 +47,8 @@ import { hashInts, hashString, makeRng, noise1, noise2 } from '../rng.js';
 import { makeTerrain } from '../terrain.js';
 import {
   KIND, MOVE, makeOut, worldSeed, cellsAround, detail, shade, jitter, mul3, mix3, smooth, clamp, lerp, norm3,
-  quatYaw, quatPitch, quatMul, quatXTo, strut, lamp, blob, treeSplats, wires, flightCell, flyBody, flyWing, Q_ID, facetRock,
+  quatYaw, quatPitch, quatMul, quatXTo, quatRoll, strut, lamp, blob, treeSplats, wires, flightCell, flyBody, flyWing, Q_ID, facetRock,
+  grove, chorus, FLIGHT, FLY_CELL,
 } from './kit.js';
 
 // ---------------------------------------------------------------------------------------------
@@ -187,6 +201,21 @@ function stillOut(out) {
   Object.defineProperty(m, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
   return m;
 }
+
+// The split beat (kit MOVE.GROVE). Every tree, palm and big-leaved plant answers the beat in turns:
+// each kind takes a pair of groups two apart (never lit on the same beat), and each individual one
+// or the other from its world place (n: a world cell index), so that neighbours of a kind
+// alternate. The pairs are set so that the layers alternate too: the canopy's front row on one
+// pair, the row behind it and the understorey under it on the other. Every splat of a plant, its
+// trunk, its crown and the lianas and epiphytes on it, goes through its own gOut().
+const PAIR = { CANOPY: 0, BACK: 1, UNDER: 1, PALM: 0, PALM2: 1, GREEN: 0, BLOOM: 1, GIANT: 1 };
+const gOf = (pair, n) => pair + 2 * (n & 1);
+const gOut = (out, pair, n) => withMove(out, grove(gOf(pair, n)));
+// Flowers answer in a chorus (kit MOVE.CHORUS), one group per kind and colour.
+const CH = { HELI_RED: 0, HELI_ORANGE: 1, GINGER: 2, BOP: 3, HIBISCUS: 4, BOUGAIN: 5, ORCHID: 6, YELLOW: 7 };
+// A count of the animals and people drawn, for census scripts: set globalThis.__tropicsTally = {}
+// (and __tropicsLen to the chunk's length, so a thing standing at chunk-local x is counted once).
+function tally(k, x) { const t = globalThis.__tropicsTally; if (t && x >= 0 && x < (globalThis.__tropicsLen || Infinity)) t[k] = (t[k] || 0) + 1; }
 
 // ---------------------------------------------------------------------------------------------
 // World layout (pure functions of world x and distance; cached per world seed)
@@ -796,7 +825,7 @@ function* coconutPalm(ctx, out, p, opts = {}) {
     }
     if (out.due()) yield;
   }
-  if (!far && r() < 0.85) {
+  if (!far && !opts.noNuts && r() < 0.85) {
     const nc = 3 + Math.floor(r() * 5);
     for (let k = 0; k < nc; k++) {
       const az = r() * Math.PI * 2;
@@ -827,6 +856,7 @@ function* jungleTree(ctx, out, x, y0, d, o) {
   if (n > 40) {
     const tr = Math.max(0.2, H * 0.016);
     strut(out, x, y0, -d, x + (r() - 0.5) * 1.5, cy - Wc * 0.1, -d, tr, mul3(C.trunk, 0.8 + 0.2 * r()), segs(cy - y0, tr, 6), 1, kind);
+    if (o.buttress) yield* buttress(out, x, y0, d, tr, 2.2 + 1.6 * r(), r);
   }
   // the core: few, large, dark, well inside the outline
   const core = mul3(o.col, 0.72);
@@ -943,6 +973,223 @@ function liana(out, x, yTop, d, len, r) {
     strut(out, px, py, -d + 0.2, nx, ny, -d + 0.2, rr, [0.2, 0.2, 0.09], 1, 1, KIND.HEDGE);
     px = nx; py = ny;
   }
+}
+// A liana slung from one crown to the next in a sagging loop, now and then a passion flower on it.
+function lianaLoop(out, ax, ay, ad, bx, by, bd, sag, r) {
+  const n = 8, rr = limb(0.06, (ad + bd) / 2);
+  let p = [ax, ay, ad];
+  for (let k = 1; k <= n; k++) {
+    const t = k / n, q = [lerp(ax, bx, t), lerp(ay, by, t) - sag * 4 * t * (1 - t), lerp(ad, bd, t) - 0.6 * Math.sin(Math.PI * t)];
+    strut(out, p[0], p[1], -p[2], q[0], q[1], -q[2], rr, [0.22, 0.2, 0.1], 1, 1, KIND.HEDGE);
+    if (k < n && r() < 0.2) ell(out, q[0], q[1] - 0.1, -(q[2] - 0.1), 0.16, 0.15, 0.04, 1, 0, 0,r() < 0.5 ? [0.6, 0.36, 0.72] : [0.78, 0.76, 0.74], KIND.OTHER, chorus(CH.ORCHID));
+    p = q;
+  }
+}
+// A leaf blade: flat splats along a midrib from a (splat space) along the unit direction t, length
+// L and widest bw, its face turned by the unit vector v (across the blade). The midrib is paler.
+function leafBlade(out, ax, ay, az, tx, ty, tz, vx, vy, vz, L, bw, col, ns, kind, d, rib = true) {
+  const q = quatBasis(tx, ty, tz, vx, vy, vz), s = Math.max(0.04, 0.0012 * d);
+  for (let i = 0; i < ns; i++) {
+    const f = (i + 0.5) / ns, w = bw * (0.35 + 0.65 * Math.sin(Math.PI * (0.12 + 0.82 * f)));
+    const c = mul3(col, 0.92 + 0.16 * (1 - f));
+    out(ax + tx * L * f, ay + ty * L * f, az + tz * L * f, Math.max(L / ns * 0.62, s), Math.max(w * 0.5, s), Math.max(0.02, s * 0.1), c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], kind);
+  }
+  if (rib && d < 90) strut(out, ax, ay, az + 0.02, ax + tx * L * 0.9, ay + ty * L * 0.9, az + tz * L * 0.9 + 0.02, limb(0.025, d), mul3(col, 1.35), 2, 1, kind);
+}
+// A heliconia clump: paddle leaves on long stalks fanning up and out, and the flower spikes, each a
+// zigzag of waxy bracts (lobster claws): red tipped yellow, or orange, hanging (rostrata) or held
+// up (bihai). The bracts are drawn twice life size, 0.3 to 0.5 m a head, in the chorus of their
+// colour; the leaves answer as the plant's out does (its grove group). Now and then a hummingbird.
+function* heliconia(ctx, out, x, y0, d, r) {
+  const H = 2.6 + 1.6 * r(), K = KIND.HEDGE, z = -d;
+  const leaf = jitter([0.2, 0.42, 0.1], r, 0.08);
+  const nl = 5 + Math.floor(r() * 4);
+  for (let k = 0; k < nl; k++) {
+    const az = (k / nl) * Math.PI * 2 + r() * 0.5, ca = Math.cos(az), sa = Math.sin(az);
+    const st = H * (0.35 + 0.25 * r()), ex = x + ca * 0.25, ez = z - sa * 0.25;
+    strut(out, x, y0, z, ex, y0 + st, ez, limb(0.04, d), [0.24, 0.36, 0.12], 2, 1, K);
+    const el = 0.9 + 0.4 * r(), L = H * 0.5;
+    const tl = Math.hypot(ca * 0.5, el, sa * 0.5), tx = ca * 0.5 / tl, ty = el / tl, tz = -sa * 0.5 / tl;
+    leafBlade(out, ex, y0 + st, ez, tx, ty, tz, -sa, 0, -ca, L, L * 0.3, leaf, 3, K, d);
+  }
+  const red = r() < 0.75, pend = r() < 0.5;
+  const bc = red ? [0.8, 0.1, 0.06] : [0.8, 0.42, 0.06], tip = red ? [0.8, 0.7, 0.1] : [0.8, 0.66, 0.12];
+  const g = chorus(red ? CH.HELI_RED : CH.HELI_ORANGE);
+  const ns = 1 + Math.floor(r() * 3);
+  for (let k = 0; k < ns; k++) {
+    const fx = x + (r() - 0.5) * 1.2, fz = z + 0.4 + 0.4 * r(), top = y0 + H * (pend ? 0.85 : 0.75) + 0.3 * r();
+    strutM(out, fx, y0, fz, fx, top, fz, limb(0.03, d), [0.3, 0.4, 0.14], 3, K);
+    const nb = 6 + Math.floor(r() * 3), bl = 0.16;
+    for (let b = 0; b < nb; b++) {
+      const sg = b & 1 ? 1 : -1, yy = pend ? top - 0.12 - b * 0.15 : top + 0.1 + b * 0.13;
+      const c = mix3(bc, tip, b === nb - 1 ? 0.7 : 0.15);
+      ell(out, fx + sg * bl * 1.1, yy, fz + 0.05, bl * 1.6, bl * 0.55, bl * 0.5, sg, pend ? 0.5 : -0.5, 0.2, c, KIND.OTHER, g);
+      ell(out, fx + sg * bl * 2.0, yy + (pend ? 0.05 : -0.05), fz + 0.08, bl * 0.4, bl * 0.25, bl * 0.25, sg, 0.8, 0, tip, KIND.OTHER, g);
+    }
+    if (k === 0 && r() < 0.3) hummingbird(out, fx + (r() < 0.5 ? -0.6 : 0.6), top + (pend ? -0.4 : 0.5), d - 0.4, r), tally('hummingbird', fx);
+  }
+  if (out.due()) yield;
+}
+// Torch ginger: canes of narrow leaves in a ladder, and beside them stalks topped with the torch,
+// a waxy cone of pink-red bracts (twice life size) in its chorus group.
+function* ginger(ctx, out, x, y0, d, r) {
+  const K = KIND.HEDGE, z = -d, leaf = jitter([0.18, 0.38, 0.12], r, 0.08);
+  const nc = 3 + Math.floor(r() * 3);
+  for (let k = 0; k < nc; k++) {
+    const cx = x + (r() - 0.5) * 1.6, cz = z + (r() - 0.5) * 0.8, H = 3 + 1.8 * r(), lean = (r() - 0.5) * 0.4;
+    strut(out, cx, y0, cz, cx + lean, y0 + H, cz, limb(0.035, d), [0.26, 0.34, 0.14], 3, 1, K);
+    for (let j = 0; j < 6; j++) {
+      const f = 0.35 + 0.6 * j / 6, sg = j & 1 ? 1 : -1;
+      const tl = Math.hypot(0.8, 0.35);
+      leafBlade(out, cx + lean * f, y0 + H * f, cz, sg * 0.8 / tl, 0.35 / tl, 0.1, -0.35, sg * 0.8, 0, 0.9, 0.22, leaf, 2, K, d, false);
+    }
+  }
+  const nt = 1 + Math.floor(r() * 3), tc = r() < 0.6 ? [0.8, 0.2, 0.28] : [0.8, 0.12, 0.1];
+  for (let k = 0; k < nt; k++) {
+    const tx = x + (r() - 0.5) * 2, tz = z + 0.5, th = 1.4 + 0.8 * r();
+    strutM(out, tx, y0, tz, tx, y0 + th, tz, limb(0.025, d), [0.3, 0.32, 0.14], 2, K);
+    for (let j = 0; j < 8; j++) {
+      const a = (j / 8) * Math.PI * 2, rr = j < 5 ? 0.2 : 0.11, yy = y0 + th + (j < 5 ? 0.08 : 0.3);
+      ell(out, tx + Math.cos(a) * rr, yy, tz + Math.sin(a) * rr * 0.7, 0.16, 0.2, 0.08, Math.cos(a) * 0.4, 1, Math.sin(a) * 0.4, mul3(tc, j < 5 ? 0.9 : 1.05), KIND.OTHER, chorus(CH.GINGER));
+    }
+  }
+  if (out.due()) yield;
+}
+// A bird-of-paradise plant: grey-green paddle leaves standing stiffly, and its flowers like the
+// heads of birds, a green beak with an orange crest and a blue tongue, twice life size.
+function* birdOfParadise(ctx, out, x, y0, d, r) {
+  const K = KIND.HEDGE, z = -d, leaf = [0.24, 0.38, 0.22];
+  const nl = 6 + Math.floor(r() * 4);
+  for (let k = 0; k < nl; k++) {
+    const az = (k / nl) * Math.PI * 2 + r(), ca = Math.cos(az), sa = Math.sin(az), st = 1.1 + 0.6 * r();
+    const ex = x + ca * 0.3, ez = z - sa * 0.3;
+    strut(out, x, y0, z, ex, y0 + st, ez, limb(0.03, d), [0.3, 0.4, 0.22], 2, 1, K);
+    const tl = Math.hypot(ca * 0.3, 1, sa * 0.3);
+    leafBlade(out, ex, y0 + st, ez, ca * 0.3 / tl, 1 / tl, -sa * 0.3 / tl, -sa, 0, -ca, 1.0, 0.34, leaf, 2, K, d);
+  }
+  const nf = 2 + Math.floor(r() * 3);
+  for (let k = 0; k < nf; k++) {
+    const fx = x + (r() - 0.5) * 1.4, fz = z + 0.5, fy = y0 + 1.5 + 0.6 * r(), dir = r() < 0.5 ? -1 : 1;
+    strutM(out, fx, y0, fz, fx, fy, fz, limb(0.025, d), [0.3, 0.4, 0.22], 2, K);
+    ell(out, fx + dir * 0.22, fy, fz, 0.3, 0.06, 0.06, dir, 0.1, 0, [0.3, 0.42, 0.3], KIND.OTHER, chorus(CH.BOP));
+    for (let j = 0; j < 3; j++) ell(out, fx + dir * (0.12 + j * 0.06), fy + 0.18 + j * 0.03, fz + 0.03, 0.05, 0.2, 0.04, -dir * (0.4 - j * 0.3), 1, 0, [0.8, 0.5, 0.06], KIND.OTHER, chorus(CH.BOP));
+    ell(out, fx + dir * 0.32, fy + 0.12, fz + 0.05, 0.1, 0.04, 0.03, dir, 1.2, 0, [0.16, 0.24, 0.72], KIND.OTHER, chorus(CH.BOP));
+  }
+  if (out.due()) yield;
+}
+// Elephant ears and philodendrons: three to six huge heart-shaped leaves on long stalks, dark and
+// glossy with pale ribs, tipped down toward the window. 1.4 times life size.
+function* elephantEar(ctx, out, x, y0, d, r) {
+  const K = KIND.HEDGE, z = -d;
+  const col = r() < 0.5 ? [0.16, 0.36, 0.1] : [0.1, 0.28, 0.1];
+  const nl = 3 + Math.floor(r() * 4);
+  for (let k = 0; k < nl; k++) {
+    const az = -Math.PI / 2 + (r() - 0.5) * 2.6, ca = Math.cos(az), sa = Math.sin(az);    // mostly toward the window
+    const st = 1.2 + 1.0 * r(), L = 1.6 + 0.9 * r();
+    const bx = x + ca * 0.5, by = y0 + st, bz = z - sa * 0.5;
+    strut(out, x, y0, z, bx, by, bz, limb(0.05, d), [0.3, 0.4, 0.16], 3, 1, K);
+    // the blade hangs from the top of its stalk, tip down and out: two lobes and the point
+    const dx = ca * 0.55, dy = -0.65, dz = -sa * 0.55, dl = Math.hypot(dx, dy, dz);
+    const tx = dx / dl, ty = dy / dl, tz = dz / dl;
+    const c = jitter(col, r, 0.06);
+    const vx = -tz, vz = tx, vl = Math.hypot(vx, vz) || 1;
+    leafBlade(out, bx, by, bz, tx, ty, tz, vx / vl, 0, vz / vl, L, L * 0.75, c, 3, K, d);
+    for (const sg of [-1, 1]) ell(out, bx - tx * L * 0.12 + sg * vx / vl * L * 0.25, by - ty * L * 0.12 + 0.05, bz + sg * vz / vl * L * 0.25, L * 0.22, L * 0.2, 0.03, vx / vl, 0, vz / vl, mul3(c, 0.9), K);
+  }
+  if (out.due()) yield;
+}
+// A bromeliad on a trunk or a branch: a rosette of strap leaves with a red heart, twice life size.
+function bromeliad(out, x, y, d, r) {
+  const z = -(d - 0.1), n = 7, red = r() < 0.7;
+  const lc = red ? [0.3, 0.42, 0.14] : [0.36, 0.46, 0.2], hc = red ? [0.8, 0.12, 0.1] : [0.8, 0.62, 0.1];
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * Math.PI + 0.2, ca = Math.cos(a), sa = Math.sin(a);
+    ell(out, x + ca * 0.32, y + sa * 0.28, z + 0.05, 0.36, 0.08, 0.04, ca, sa * 0.8, 0.25, mul3(lc, 0.85 + 0.3 * sa), KIND.HEDGE);
+  }
+  ell(out, x, y + 0.12, z + 0.12, 0.16, 0.14, 0.08, 0, 1, 0, hc, KIND.HEDGE);
+}
+// A spray of orchids from a branch or a trunk: an arching stem and blossoms along it.
+function orchidSpray(out, x, y, d, r) {
+  const z = -(d - 0.15), dir = r() < 0.5 ? -1 : 1, L = 0.9 + 0.6 * r();
+  const col = [[0.8, 0.78, 0.76], [0.7, 0.36, 0.72], [0.8, 0.66, 0.12], [0.8, 0.5, 0.62]][Math.floor(r() * 4)];
+  strut(out, x, y, z, x + dir * L, y - L * 0.3, z, limb(0.015, d), [0.3, 0.36, 0.16], 2, 1, KIND.HEDGE);
+  ell(out, x + dir * 0.2, y + 0.05, z, 0.3, 0.08, 0.04, dir, 0.3, 0.2, [0.24, 0.4, 0.14], KIND.HEDGE);
+  for (let k = 0; k < 7; k++) {
+    const f = 0.25 + 0.75 * k / 6;
+    ell(out, x + dir * L * f, y - L * 0.3 * f * f - 0.06, z + 0.05, 0.12, 0.1, 0.04, 1, 0, 0, col, KIND.OTHER, chorus(CH.ORCHID));
+  }
+}
+// A flowering shrub: hibiscus (big red, pink or yellow flowers, each a disc with a dark eye) or
+// bougainvillea (a cascade of magenta over its green), the flowers in their chorus group.
+function* floweringShrub(ctx, out, x, y0, d, r, kindOf) {
+  const bs = detail(out, d, 1.3), w = 2.6 + 2 * r(), h = 1.8 + 1.4 * r();
+  const bougain = kindOf === 'bougain';
+  yield* blob(ctx, out, x, y0 + h * 0.45, d, w / 2, h * 0.55, w * 0.35, { n: clamp(Math.round(w * h * 1.4 / (bs * bs)), 8, 140), color: mul3(C.j[2], 0.8), rng: r, kind: KIND.HEDGE, inner: 0.45 });
+  const fc = bougain ? [[0.74, 0.14, 0.46], [0.8, 0.26, 0.56]] : [[[0.8, 0.12, 0.1]], [[0.8, 0.4, 0.55]], [[0.8, 0.66, 0.1]]][Math.floor(r() * 3)];
+  const g = chorus(bougain ? CH.BOUGAIN : fc[0][1] > 0.5 ? CH.YELLOW : CH.HIBISCUS);
+  const nf = bougain ? 22 : 10 + Math.floor(r() * 6);
+  for (let k = 0; k < nf; k++) {
+    const a = r() * Math.PI, rr = 0.75 + 0.2 * r();
+    const fx = x + Math.cos(a) * w * 0.5 * rr, fy = y0 + h * 0.45 + Math.sin(a) * h * 0.55 * rr, fd = d - w * 0.3 * (0.5 + 0.5 * r());
+    const c = fc[Math.floor(r() * fc.length)];
+    if (bougain) ell(out, fx, fy - 0.15, -fd, 0.34, 0.26, 0.12, 0, 1, 0.3, c, KIND.OTHER, g);
+    else {
+      ell(out, fx, fy, -fd, 0.26, 0.24, 0.05, 1, 0, 0, c, KIND.OTHER, g);
+      ell(out, fx, fy, -(fd - 0.06), 0.07, 0.07, 0.03, 1, 0, 0, [0.4, 0.06, 0.08], KIND.OTHER, g);
+    }
+  }
+  if (out.due()) yield;
+}
+// A fallen trunk on the forest floor: mossy bark, shelf fungi in orange and white, now and then an
+// iguana basking on it.
+function* fallenLog(ctx, out, x, y0, d, r) {
+  const L = 5 + 4 * r(), rad = 0.35 + 0.25 * r(), a = (r() - 0.5) * 0.8;
+  const ax = x - Math.cos(a) * L / 2, ad = d - Math.sin(a) * L / 2, bx = x + Math.cos(a) * L / 2, bd = d + Math.sin(a) * L / 2;
+  strut(out, ax, y0 + rad * 0.8, -ad, bx, y0 + rad * 0.8, -bd, rad, [0.3, 0.24, 0.17], segs(L, rad, 8), 1, KIND.HEDGE);
+  strut(out, ax, y0 + rad * 1.35, -(ad - 0.05), bx, y0 + rad * 1.35, -(bd - 0.05), rad * 0.45, [0.24, 0.34, 0.12], segs(L, rad * 0.45, 8), 1, KIND.HEDGE);
+  for (let k = 0; k < 5; k++) {
+    const t = 0.1 + 0.8 * r(), c = r() < 0.6 ? [0.8, 0.46, 0.12] : [0.78, 0.74, 0.66];
+    ell(out, lerp(ax, bx, t), y0 + rad * (0.6 + 0.6 * r()), -(lerp(ad, bd, t) - rad * 0.9), 0.2, 0.05, 0.14, 1, 0, 0, c, KIND.HEDGE);
+  }
+  if (r() < 0.4) { iguana(out, x + (r() - 0.5) * L * 0.4, y0 + rad * 1.6, d - 0.1, r); tally('iguana', x); }
+  if (out.due()) yield;
+}
+// Buttress roots: thin flared fins from the foot of a big trunk out over the ground.
+function* buttress(out, x, y0, d, tr, h, r) {
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * Math.PI * 2 + r() * 0.8, reach = h * (0.7 + 0.4 * r());
+    const fx = x + Math.cos(a) * reach, fz = -(d + Math.sin(a) * reach * 0.8);
+    const c = mul3(C.trunk, 0.7 + 0.25 * Math.max(0, -Math.cos(a)) + 0.1 * Math.max(0, -Math.sin(a)));
+    yield* patch(out, [x, y0, -d], [fx, y0, fz], [x, y0 + h, -d], [x + Math.cos(a) * tr, y0 + h * 0.15, -(d + Math.sin(a) * tr)], Math.max(0.4, 0.007 * d), () => c, KIND.HEDGE, r, 0.25);
+  }
+}
+// A cecropia: a pale grey trunk, a few branches curving up like a candelabra, and at their tips
+// umbrellas of big hand-shaped leaves, silvery beneath. Often a sloth hangs under a branch.
+function* cecropia(ctx, out, x, y0, d, r, outA) {
+  const H = 14 + 6 * r(), K = KIND.HEDGE, tc = [0.5, 0.49, 0.44];
+  strut(out, x, y0, -d, x, y0 + H * 0.7, -d, limb(0.22, d), tc, segs(H * 0.7, 0.22, 6), 1, K);
+  const nb = 3 + Math.floor(r() * 2);
+  let slothDone = false;
+  for (let k = 0; k < nb; k++) {
+    const a = (k / nb) * Math.PI * 2 + r(), ca = Math.cos(a), sa = Math.sin(a), y1 = y0 + H * (0.55 + 0.12 * r());
+    const ex = x + ca * 3.2, ez = d + sa * 2, ey = y1 + 1.4;
+    const tx = x + ca * 3.8, tz = d + sa * 2.4, ty = y0 + H * (0.92 + 0.1 * r());
+    strut(out, x, y1, -d, ex, ey, -ez, limb(0.12, d), tc, 3, 1, K);
+    strut(out, ex, ey, -ez, tx, ty, -tz, limb(0.1, d), tc, 3, 1, K);
+    // the umbrella: hand-shaped leaves radiating round the tip, drooping
+    const bs = detail(out, d, 1.2);
+    yield* blob(ctx, out, tx, ty - 0.2, tz, 2.0, 0.75, 1.7, { n: clamp(Math.round(9 / (bs * bs)), 8, 70), color: [0.22, 0.36, 0.14], rng: r, kind: K, inner: 0.3, clump: 0.5 });
+    for (let j = 0; j < 6; j++) {
+      const b = (j / 6) * Math.PI * 2 + r() * 0.4, cb = Math.cos(b), sb = Math.sin(b);
+      const lc = r() < 0.5 ? [0.4, 0.48, 0.34] : [0.26, 0.42, 0.16];
+      ell(out, tx + cb * 1.9, ty - 0.55, -(tz + sb * 1.5), 0.85, 0.5, 0.06, cb, -0.5, -sb, lc, K);
+    }
+    if (!slothDone && sa < 0 && r() < 0.6 && outA) {
+      sloth(outA, lerp(x, ex, 0.6), lerp(y1, ey, 0.6) - 0.08, lerp(d, ez, 0.6) - 0.3, r);
+      tally('sloth', x); slothDone = true;
+    }
+  }
+  if (out.due()) yield;
 }
 
 // --- Buildings -----------------------------------------------------------------------------------
@@ -1316,6 +1563,7 @@ const SKIN = [[0.42, 0.28, 0.18], [0.32, 0.2, 0.13], [0.5, 0.35, 0.24]];
 // A person standing (or sitting): legs, a torso, arms and a head; opts: { h, arms ('up', 'cast',
 // 'carry'), sit, hat, kind, move, cloth }. Legs and arms are struts, the rest shaped splats.
 function* person(out, x, y0, d, r, opts = {}) {
+  tally('person', x);
   const K = opts.kind != null ? opts.kind : KIND.OTHER, mv = opts.move != null ? opts.move : F;
   const hgt = (opts.h || 1.65 + 0.15 * r()) * 1.3, z = -d;
   const cl = opts.cloth || CLOTH[Math.floor(r() * CLOTH.length)], sk = SKIN[Math.floor(r() * SKIN.length)];
@@ -1407,32 +1655,48 @@ function* hammock(out, a, b, d, r) {
 // A frigatebird soaring (black, long angled wings, forked tail) or a pelican flying low (heavy body,
 // broad wings, long pale bill). They fly (MOVE.FLY): `dir` is the way their flight cell goes, from
 // kit flightCell(), and their wings are drawn up, to be flapped by the shader.
+// Frigatebirds soar (FLIGHT.SOAR: wings held, two slow beats now and then); pelicans and herons
+// beat steadily (FLIGHT.STEADY), so they keep within 84 m of the track. A heron flies with its
+// neck folded back and its legs trailing.
 function* seabird(out, x, y, d, r, type, dir) {
-  const K = KIND.OTHER, z = -d, S = 1.3, qd = Q_ID;
+  const K = KIND.OTHER, z = -d, S = 1.6, qd = Q_ID;
+  tally(type, x);
   if (type === 'frigate') {
-    const c = [0.08, 0.08, 0.09];
-    flyBody(out, x, y, z, 0.45 * S, 0.1 * S, c, qd, K);
+    const c = [0.08, 0.08, 0.09], FL = FLIGHT.SOAR;
+    flyBody(out, x, y, z, 0.45 * S, 0.1 * S, c, qd, K, FL);
     for (const sg of [-1, 1]) {
       const ix = x - dir * 0.1, iz = z + sg * 0.75 * S, ox = x - dir * 0.6 * S, oz = z + sg * 1.6 * S;
-      flyWing(out, x, y, z, ix, y + 0.3 * S, iz, limb(0.08, d), c, 2, y, K);
-      flyWing(out, ix, y + 0.3 * S, iz, ox, y + 0.12 * S, oz, limb(0.06, d), c, 2, y, K);
-      flyBody(out, x - dir * 0.7 * S, y - 0.02, z + sg * 0.09, 0.3 * S, limb(0.025, d), c, qd, K);   // the forked tail
+      flyWing(out, x, y, z, ix, y + 0.3 * S, iz, limb(0.08, d), c, 2, y, K, FL);
+      flyWing(out, ix, y + 0.3 * S, iz, ox, y + 0.12 * S, oz, limb(0.06, d), c, 2, y, K, FL);
+      flyBody(out, x - dir * 0.7 * S, y - 0.02, z + sg * 0.09, 0.3 * S, limb(0.025, d), c, qd, K, FL);   // the forked tail
     }
-    flyBody(out, x + dir * 0.45 * S, y + 0.02, z, 0.15 * S, 0.05, [0.5, 0.48, 0.46], qd, K);
-  } else {
-    const c = [0.6, 0.58, 0.54], w = [0.4, 0.38, 0.35];
-    flyBody(out, x, y, z, 0.55 * S, 0.22 * S, c, qd, K);
-    flyBody(out, x + dir * 0.55 * S, y + 0.1 * S, z, 0.14 * S, 0.12 * S, [0.72, 0.7, 0.62], qd, K);
-    flyBody(out, x + dir * 0.95 * S, y + 0.02 * S, z, 0.36 * S, 0.06 * S, [0.75, 0.6, 0.28], qd, K);
+    flyBody(out, x + dir * 0.45 * S, y + 0.02, z, 0.15 * S, 0.05, [0.5, 0.48, 0.46], qd, K, FL);
+    // now and then a male, his red throat pouch blown up
+    if (r() < 0.3) flyBody(out, x + dir * 0.3 * S, y - 0.08 * S, z + 0.02, 0.12 * S, 0.1 * S, [0.78, 0.12, 0.08], qd, K, FL);
+  } else if (type === 'heron') {
+    const c = [0.5, 0.52, 0.56], w = [0.42, 0.44, 0.48], FL = FLIGHT.STEADY;
+    flyBody(out, x, y, z, 0.4 * S, 0.13 * S, c, qd, K, FL);
+    flyBody(out, x + dir * 0.4 * S, y + 0.05 * S, z, 0.12 * S, 0.1 * S, [0.72, 0.72, 0.72], qd, K, FL);    // the folded neck
+    flyBody(out, x + dir * 0.62 * S, y + 0.06 * S, z, 0.14 * S, limb(0.02 * S, d), [0.7, 0.58, 0.2], qd, K, FL);
+    flyBody(out, x - dir * 0.7 * S, y - 0.05 * S, z, 0.3 * S, limb(0.02 * S, d), [0.36, 0.32, 0.24], qd, K, FL);   // the legs
     for (const sg of [-1, 1]) {
-      flyWing(out, x, y + 0.05, z, x - dir * 0.1, y + 0.4 * S, z + sg * 1.2 * S, limb(0.14, d), w, 2, y + 0.05, K);
-      flyWing(out, x - dir * 0.1, y + 0.4 * S, z + sg * 1.2 * S, x - dir * 0.3, y + 0.55 * S, z + sg * 2.1 * S, limb(0.1, d), mul3(w, 0.6), 2, y + 0.05, K);
+      flyWing(out, x, y + 0.05, z, x - dir * 0.1, y + 0.4 * S, z + sg * 0.9 * S, limb(0.13, d), w, 2, y + 0.05, K, FL);
+      flyWing(out, x - dir * 0.1, y + 0.4 * S, z + sg * 0.9 * S, x - dir * 0.3, y + 0.5 * S, z + sg * 1.6 * S, limb(0.1, d), mul3(w, 0.55), 2, y + 0.05, K, FL);
+    }
+  } else {
+    const c = [0.6, 0.58, 0.54], w = [0.4, 0.38, 0.35], FL = FLIGHT.STEADY;
+    flyBody(out, x, y, z, 0.55 * S, 0.22 * S, c, qd, K, FL);
+    flyBody(out, x + dir * 0.55 * S, y + 0.1 * S, z, 0.14 * S, 0.12 * S, [0.72, 0.7, 0.62], qd, K, FL);
+    flyBody(out, x + dir * 0.95 * S, y + 0.02 * S, z, 0.36 * S, 0.06 * S, [0.75, 0.6, 0.28], qd, K, FL);
+    for (const sg of [-1, 1]) {
+      flyWing(out, x, y + 0.05, z, x - dir * 0.1, y + 0.4 * S, z + sg * 1.2 * S, limb(0.14, d), w, 2, y + 0.05, K, FL);
+      flyWing(out, x - dir * 0.1, y + 0.4 * S, z + sg * 1.2 * S, x - dir * 0.3, y + 0.55 * S, z + sg * 2.1 * S, limb(0.1, d), mul3(w, 0.6), 2, y + 0.05, K, FL);
     }
   }
-  void r;
 }
 // A water buffalo: a heavy dark body on four legs, head low, swept-back horns.
 function* buffalo(out, x, y0, d, r, wet) {
+  tally('buffalo', x);
   const K = KIND.OTHER, S = 1.3, dir = r() < 0.5 ? -1 : 1, z = -d;
   const c = jitter([0.16, 0.15, 0.15], r, 0.1), cs = mul3(c, 0.7);
   const X = (u) => x + dir * u * S;
@@ -1452,24 +1716,257 @@ function* buffalo(out, x, y0, d, r, wet) {
   if (r() < 0.3) ell(out, X(-0.2), y0 + 1.7 * S, z, 0.18, 0.13, 0.11, 1, 0.2, 0, [0.78, 0.78, 0.74], K, F);   // an egret on its back
   if (out.due()) yield;
 }
-// A macaque sitting, hunched, with a long curling tail.
-function monkey(out, x, y0, d, r) {
-  const K = KIND.OTHER, S = 1.3, dir = r() < 0.5 ? -1 : 1, z = -d;
-  const c = jitter([0.42, 0.34, 0.24], r, 0.1), f = [0.55, 0.42, 0.34];
-  ell(out, x, y0 + 0.28 * S, z, 0.24 * S, 0.17 * S, 0.15 * S, dir * 0.5, 1, 0, c, K, F);
-  ell(out, x + dir * 0.08 * S, y0 + 0.55 * S, z, 0.1 * S, 0.1 * S, 0.1 * S, 0, 1, 0, c, K, F);
-  ell(out, x + dir * 0.15 * S, y0 + 0.53 * S, z + 0.03, 0.05 * S, 0.06 * S, 0.04, 0, 1, 0, f, K, F);
-  strutM(out, x - dir * 0.15 * S, y0 + 0.12 * S, z, x - dir * 0.55 * S, y0 + 0.08 * S, z, limb(0.025, d), c, 2, K, F);
-  strutM(out, x - dir * 0.55 * S, y0 + 0.08 * S, z, x - dir * 0.7 * S, y0 + 0.4 * S, z, limb(0.025, d), c, 2, K, F);
-  strutM(out, x + dir * 0.1 * S, y0 + 0.35 * S, z, x + dir * 0.2 * S, y0 + 0.05, z, limb(0.03, d), c, 1, K, F);
+// A monkey, twice life size: a capuchin's dark body with a pale face and shoulders, a long tail.
+// pose 'sit' (hunched on the ground or a branch, the tail hanging), 'walk' (on all fours, the tail
+// up in a curl) or 'hang' (from a branch by an arm and the tail, body below). y0 is what it sits
+// or walks on, or for 'hang' the branch. Tagged MOVE.FLASH.
+function monkey(out, x, y0, d, r, pose = 'sit') {
+  tally('monkey', x);
+  const K = KIND.OTHER, S = 2, dir = r() < 0.5 ? -1 : 1, z = -d;
+  const c = jitter(r() < 0.6 ? [0.13, 0.1, 0.08] : [0.36, 0.26, 0.16], r, 0.1), pale = [0.78, 0.68, 0.52], lr = limb(0.035 * S, d);
+  if (pose === 'hang') {
+    // an arm up to the branch, the tail wrapped over it, the body and legs hanging below
+    strutM(out, x, y0 - 0.02, z, x + dir * 0.05 * S, y0 - 0.32 * S, z, lr, c, 2, K, F);
+    ell(out, x + dir * 0.06 * S, y0 - 0.52 * S, z, 0.12 * S, 0.22 * S, 0.12 * S, 0.15 * dir, 1, 0, c, K, F);
+    ell(out, x + dir * 0.13 * S, y0 - 0.34 * S, z + 0.04, 0.09 * S, 0.09 * S, 0.08 * S, 0, 1, 0, c, K, F);
+    ell(out, x + dir * 0.18 * S, y0 - 0.35 * S, z + 0.1, 0.055 * S, 0.06 * S, 0.03 * S, 0, 1, 0, pale, K, F);
+    for (const sg of [-1, 1]) strutM(out, x + dir * 0.04 * S, y0 - 0.68 * S, z + sg * 0.04, x + dir * (0.04 + sg * 0.08) * S, y0 - 0.98 * S, z + sg * 0.04, lr, c, 2, K, F);
+    strutM(out, x - dir * 0.02 * S, y0 - 0.7 * S, z, x - dir * 0.3 * S, y0 - 0.25 * S, z, lr * 0.8, c, 2, K, F);
+    strutM(out, x - dir * 0.3 * S, y0 - 0.25 * S, z, x - dir * 0.22 * S, y0 + 0.03, z, lr * 0.8, c, 2, K, F);
+    return;
+  }
+  if (pose === 'walk') {
+    for (const [u, sg] of [[0.2, 1], [0.2, -1], [-0.2, 1], [-0.2, -1]]) strutM(out, x + dir * u * S, y0 + 0.26 * S, z + sg * 0.04, x + dir * (u + 0.04) * S, y0 + 0.02, z + sg * 0.04, lr, sg < 0 ? mul3(c, 0.7) : c, 2, K, F);
+    ell(out, x, y0 + 0.32 * S, z, 0.26 * S, 0.1 * S, 0.1 * S, dir, 0.1, 0, c, K, F);
+    ell(out, x + dir * 0.22 * S, y0 + 0.36 * S, z + 0.03, 0.08 * S, 0.08 * S, 0.07 * S, 0, 1, 0, pale, K, F);
+    ell(out, x + dir * 0.34 * S, y0 + 0.4 * S, z, 0.085 * S, 0.08 * S, 0.08 * S, 0, 1, 0, c, K, F);
+    ell(out, x + dir * 0.39 * S, y0 + 0.39 * S, z + 0.05, 0.05 * S, 0.055 * S, 0.03 * S, 0, 1, 0, pale, K, F);
+    strutM(out, x - dir * 0.24 * S, y0 + 0.34 * S, z, x - dir * 0.52 * S, y0 + 0.62 * S, z, lr * 0.8, c, 3, K, F);
+    strutM(out, x - dir * 0.52 * S, y0 + 0.62 * S, z, x - dir * 0.42 * S, y0 + 0.78 * S, z, lr * 0.8, c, 2, K, F);
+    return;
+  }
+  // sitting up: a dark body leaning forward, the arms down to its feet, a dark cap over the pale
+  // face and throat, pale shoulders; the long tail along the perch behind and curled up at the end
+  ell(out, x, y0 + 0.22 * S, z, 0.12 * S, 0.19 * S, 0.12 * S, dir * 0.4, 1, 0, c, K, F);
+  ell(out, x - dir * 0.04 * S, y0 + 0.08 * S, z + 0.02, 0.13 * S, 0.08 * S, 0.11 * S, dir, 0.2, 0, mul3(c, 0.85), K, F);   // the haunches
+  for (const sg of [-1, 1]) ell(out, x + dir * 0.06 * S, y0 + 0.33 * S, z + sg * 0.07 * S, 0.035 * S, 0.035 * S, 0.03 * S, 0, 1, 0, pale, K, F);
+  strutM(out, x + dir * 0.08 * S, y0 + 0.3 * S, z + 0.05, x + dir * 0.15 * S, y0 + 0.03, z + 0.05, lr, c, 2, K, F);
+  ell(out, x + dir * 0.1 * S, y0 + 0.46 * S, z, 0.075 * S, 0.075 * S, 0.075 * S, 0, 1, 0, c, K, F);
+  ell(out, x + dir * 0.135 * S, y0 + 0.44 * S, z + 0.05, 0.045 * S, 0.05 * S, 0.025 * S, 0, 1, 0, pale, K, F);       // the face
+  ell(out, x + dir * 0.15 * S, y0 + 0.45 * S, z + 0.075, 0.03 * S, 0.008 * S + 0.01, 0.01, 1, 0, 0, [0.06, 0.05, 0.04], K, F);   // the eyes
+  strutM(out, x - dir * 0.12 * S, y0 + 0.04 * S, z, x - dir * 0.5 * S, y0 + 0.02 * S, z, lr * 0.75, c, 3, K, F);
+  strutM(out, x - dir * 0.5 * S, y0 + 0.02 * S, z, x - dir * 0.62 * S, y0 + 0.2 * S, z, lr * 0.75, c, 2, K, F);
+  strutM(out, x - dir * 0.62 * S, y0 + 0.2 * S, z, x - dir * 0.52 * S, y0 + 0.3 * S, z, lr * 0.7, c, 2, K, F);
 }
-// A parrot (macaw) in flight: bright body, long tail, wings up (the shader flaps them). MOVE.FLY.
-function parrot(out, x, y, d, r, dir) {
-  const K = KIND.OTHER, S = 1.3, z = -d;
-  const pal = [[[0.75, 0.1, 0.06], [0.15, 0.3, 0.7]], [[0.2, 0.55, 0.12], [0.75, 0.55, 0.06]], [[0.15, 0.35, 0.72], [0.8, 0.62, 0.1]]][Math.floor(r() * 3)];
-  flyBody(out, x, y, z, 0.25 * S, 0.08 * S, pal[0], Q_ID, K);
-  flyBody(out, x - dir * 0.5 * S, y - 0.06, z, 0.3 * S, limb(0.04, d), pal[0], Q_ID, K);       // the long tail
-  for (const sg of [-1, 1]) flyWing(out, x, y, z, x - dir * 0.15 * S, y + 0.4 * S, z + sg * 0.55 * S, limb(0.07, d), pal[1], 2, y, K);
+// A three-toed sloth hanging under a branch by its long arms and legs: a shaggy grey-brown body, a
+// round pale head with a dark mask. Twice life size. y0 is the branch; MOVE.FLASH.
+function sloth(out, x, y0, d, r) {
+  const K = KIND.OTHER, S = 2, z = -d, c = jitter([0.42, 0.38, 0.3], r, 0.06), lr = limb(0.04 * S, d);
+  ell(out, x, y0 - 0.3 * S, z, 0.3 * S, 0.17 * S, 0.15 * S, 1, -0.08, 0, c, K, F);
+  ell(out, x - 0.08 * S, y0 - 0.36 * S, z + 0.04, 0.22 * S, 0.1 * S, 0.1 * S, 1, -0.05, 0, mul3(c, 1.12), K, F);
+  for (const [u, v] of [[-0.25, -0.32], [-0.12, -0.18], [0.14, 0.2], [0.24, 0.32]]) strutM(out, x + u * S, y0 - 0.28 * S, z, x + v * S, y0 - 0.01, z, lr, mul3(c, 0.85), 2, K, F);
+  ell(out, x + 0.34 * S, y0 - 0.38 * S, z + 0.03, 0.09 * S, 0.085 * S, 0.08 * S, 0, 1, 0, [0.66, 0.6, 0.48], K, F);
+  ell(out, x + 0.36 * S, y0 - 0.37 * S, z + 0.08, 0.07 * S, 0.025 * S, 0.02 * S, 1, 0, 0, [0.12, 0.09, 0.07], K, F);
+}
+// A toucan perched: black, a yellow bib, the great orange bill, a red patch under the tail.
+// Twice life size. y0 is the perch; MOVE.FLASH.
+function toucanPerched(out, x, y0, d, r) {
+  const K = KIND.OTHER, S = 2, dir = r() < 0.5 ? -1 : 1, z = -d;
+  ell(out, x, y0 + 0.16 * S, z, 0.09 * S, 0.17 * S, 0.08 * S, -dir * 0.25, 1, 0, [0.05, 0.05, 0.06], K, F);
+  ell(out, x - dir * 0.1 * S, y0 - 0.04 * S, z, 0.04 * S, 0.14 * S, 0.04 * S, -dir * 0.3, -1, 0, [0.05, 0.05, 0.06], K, F);   // the tail
+  ell(out, x - dir * 0.02 * S, y0 + 0.02 * S, z + 0.04, 0.04 * S, 0.03 * S, 0.02 * S, 1, 0, 0, [0.72, 0.08, 0.06], K, F);
+  ell(out, x + dir * 0.04 * S, y0 + 0.27 * S, z + 0.05, 0.06 * S, 0.06 * S, 0.03 * S, 0, 1, 0, [0.8, 0.72, 0.1], K, F);     // the bib
+  ell(out, x + dir * 0.03 * S, y0 + 0.34 * S, z, 0.065 * S, 0.06 * S, 0.06 * S, 0, 1, 0, [0.05, 0.05, 0.06], K, F);
+  ell(out, x + dir * 0.18 * S, y0 + 0.33 * S, z + 0.03, 0.12 * S, 0.035 * S, 0.03 * S, dir, -0.15, 0, [0.8, 0.52, 0.06], K, F);
+  ell(out, x + dir * 0.29 * S, y0 + 0.31 * S, z + 0.035, 0.03 * S, 0.025 * S, 0.02 * S, 1, 0, 0, [0.14, 0.08, 0.06], K, F);
+}
+// A hummingbird hovering at a flower: a glinting green body and a haze of wings. 2.5 times life
+// size (still small: it reads as a spark of green by the red bracts). MOVE.FLASH.
+function hummingbird(out, x, y, d, r) {
+  const K = KIND.OTHER, S = 2.5, dir = r() < 0.5 ? -1 : 1, z = -d;
+  ell(out, x, y, z, 0.05 * S, 0.022 * S, 0.02 * S, dir, -0.5, 0, [0.12, 0.58, 0.36], K, F);
+  ell(out, x + dir * 0.06 * S, y + 0.03 * S, z, 0.04 * S, 0.006 * S + 0.01, 0.01, dir, -0.3, 0, [0.1, 0.08, 0.06], K, F);
+  ell(out, x - dir * 0.01 * S, y + 0.03 * S, z + 0.02, 0.05 * S, 0.02 * S, 0.01, 0.2, 1, 0, [0.62, 0.66, 0.62], K, F, 0.6);
+}
+// A capybara: a barrel of a body, a blunt square head, no tail. Twice life size; MOVE.FLASH.
+function capybara(out, x, y0, d, r) {
+  const K = KIND.OTHER, S = 2, dir = r() < 0.5 ? -1 : 1, z = -d, c = jitter([0.46, 0.33, 0.2], r, 0.08), lr = limb(0.04 * S, d);
+  for (const [u, sg] of [[0.22, 1], [0.22, -1], [-0.24, 1], [-0.24, -1]]) strutM(out, x + dir * u * S, y0 + 0.2 * S, z + sg * 0.08 * S, x + dir * u * S, y0 + 0.01, z + sg * 0.08 * S, lr, sg < 0 ? mul3(c, 0.7) : c, 2, K, F);
+  ell(out, x, y0 + 0.3 * S, z, 0.38 * S, 0.17 * S, 0.17 * S, dir, 0.04, 0, c, K, F);
+  ell(out, x + dir * 0.42 * S, y0 + 0.34 * S, z, 0.15 * S, 0.1 * S, 0.09 * S, dir, -0.15, 0, mul3(c, 0.92), K, F);
+  ell(out, x + dir * 0.36 * S, y0 + 0.45 * S, z + 0.04, 0.025 * S, 0.03 * S, 0.02 * S, 0, 1, 0, mul3(c, 0.6), K, F);
+}
+// A tapir: a heavy dark body, a short trunk of a snout, pale-rimmed ears. Twice life size; FLASH.
+function tapir(out, x, y0, d, r, drink = true) {
+  const K = KIND.OTHER, S = 2, dir = r() < 0.5 ? -1 : 1, z = -d, c = [0.12, 0.11, 0.11], lr = limb(0.07 * S, d);
+  for (const [u, sg] of [[0.4, 1], [0.4, -1], [-0.45, 1], [-0.45, -1]]) strutM(out, x + dir * u * S, y0 + 0.45 * S, z + sg * 0.14 * S, x + dir * u * S, y0 + 0.01, z + sg * 0.14 * S, lr, sg < 0 ? mul3(c, 0.7) : c, 2, K, F);
+  ell(out, x, y0 + 0.6 * S, z, 0.7 * S, 0.3 * S, 0.27 * S, dir, 0.04, 0, c, K, F);
+  const hy = drink ? 0.25 : 0.55;
+  ell(out, x + dir * 0.75 * S, y0 + hy * S, z, 0.2 * S, 0.14 * S, 0.12 * S, dir, drink ? -0.9 : -0.2, 0, c, K, F);
+  ell(out, x + dir * 0.9 * S, y0 + (hy - 0.12) * S, z, 0.1 * S, 0.04 * S, 0.04 * S, dir, -1.2, 0, c, K, F);
+  ell(out, x + dir * 0.66 * S, y0 + (hy + 0.15) * S, z + 0.06, 0.04 * S, 0.06 * S, 0.02 * S, 0, 1, 0, [0.7, 0.68, 0.62], K, F);
+}
+// A green iguana basking: a long body, a crest along the back, a banded tail longer than the
+// rest of it. Twice life size. y0 is the log or rock it lies on; MOVE.FLASH.
+function iguana(out, x, y0, d, r) {
+  const K = KIND.OTHER, S = 2, dir = r() < 0.5 ? -1 : 1, z = -d;
+  const c = jitter([0.34, 0.5, 0.16], r, 0.08), dark = [0.2, 0.28, 0.1];
+  ell(out, x, y0 + 0.08 * S, z, 0.22 * S, 0.07 * S, 0.08 * S, dir, 0, 0, c, K, F);
+  ell(out, x + dir * 0.28 * S, y0 + 0.1 * S, z, 0.09 * S, 0.055 * S, 0.05 * S, dir, 0.1, 0, c, K, F);
+  ell(out, x + dir * 0.23 * S, y0 + 0.06 * S, z + 0.04, 0.04 * S, 0.035 * S, 0.02 * S, 0, 1, 0, [0.7, 0.66, 0.4], K, F);   // the dewlap
+  for (let u = -0.15; u <= 0.25; u += 0.08) ell(out, x + dir * u * S, y0 + 0.16 * S, z, 0.02 * S, 0.035 * S, 0.01 * S, 0, 1, 0, dark, K, F);
+  for (let k = 0; k < 4; k++) {
+    const u0 = -0.2 - k * 0.15, u1 = u0 - 0.15;
+    strutM(out, x + dir * u0 * S, y0 + 0.07 * S, z, x + dir * u1 * S, y0 + 0.04 * S, z, limb(0.035 * S * (1 - k * 0.2), d), k & 1 ? dark : c, 1, K, F);
+  }
+}
+// A wading bird standing in the shallows: a flamingo (pink, a long S of a neck, a bent bill), a
+// scarlet ibis (red, a curved bill), or an egret (white) or heron (grey). About twice life size.
+// y0 is the water. MOVE.FLASH.
+const WADERS = {
+  flamingo: { h: 1.3, body: [0.8, 0.46, 0.5], neck: [0.8, 0.5, 0.54], leg: [0.72, 0.38, 0.42], bill: [0.12, 0.1, 0.1], S: 1.8 },
+  ibis: { h: 0.65, body: [0.8, 0.16, 0.1], neck: [0.8, 0.18, 0.12], leg: [0.62, 0.18, 0.12], bill: [0.3, 0.12, 0.08], S: 2 },
+  egret: { h: 0.95, body: [0.8, 0.8, 0.78], neck: [0.8, 0.8, 0.78], leg: [0.12, 0.12, 0.12], bill: [0.72, 0.6, 0.1], S: 2 },
+  heron: { h: 1.1, body: [0.5, 0.52, 0.55], neck: [0.7, 0.7, 0.7], leg: [0.4, 0.36, 0.26], bill: [0.62, 0.52, 0.2], S: 2 },
+};
+function wader(out, x, y0, d, r, sp) {
+  const K = KIND.OTHER, S = sp.S, dir = r() < 0.5 ? -1 : 1, z = -d, h = sp.h * S, lr = limb(0.012 * S, d);
+  const feed = r() < 0.35;
+  const leg = h * 0.48, by = y0 + leg + h * 0.08;
+  for (const sg of [-1, 1]) strutM(out, x + sg * 0.03 * S, by, z + sg * 0.02, x + sg * 0.05 * S, y0 - 0.1, z + sg * 0.02, lr, sp.leg, 3, K, F);
+  ell(out, x, by + h * 0.04, z, h * 0.2, h * 0.09, h * 0.09, dir, 0.12, 0, sp.body, K, F);
+  ell(out, x - dir * h * 0.16, by + h * 0.02, z + 0.02, h * 0.08, h * 0.05, h * 0.05, dir, -0.3, 0, mul3(sp.body, 0.75), K, F);
+  // the neck: up and forward, or down to the water when it feeds
+  const nx = x + dir * h * (feed ? 0.3 : 0.14), ny = feed ? y0 + h * 0.08 : by + h * 0.42;
+  const mx = x + dir * h * (feed ? 0.26 : 0.05), my = feed ? by + h * 0.12 : by + h * 0.24;
+  strutM(out, x + dir * h * 0.14, by + h * 0.05, z, mx, my, z, limb(0.022 * S, d), sp.neck, 3, K, F);
+  strutM(out, mx, my, z, nx, ny, z, limb(0.02 * S, d), sp.neck, 3, K, F);
+  ell(out, nx, ny, z, h * 0.04, h * 0.035, h * 0.035, 0, 1, 0, sp.neck, K, F);
+  strutM(out, nx, ny, z + 0.01, nx + dir * h * 0.12, ny - h * (feed ? 0.06 : 0.04), z + 0.01, limb(0.012 * S, d), sp.bill, 2, K, F);
+  out(x, y0 + 0.02, z, h * 0.25, 0.02, h * 0.12, 0.7, 0.82, 0.8, 0.7, 0, 0, 0, 1, KIND.GROUND);     // the ripple round its legs
+}
+// A crab on the sand: a red or orange shell, two claws held up, legs splayed. Three times life
+// size (a speck of colour that scuttles nowhere: MOVE.FLASH).
+function crab(out, x, y0, d, r) {
+  const K = KIND.OTHER, S = 3, z = -d, c = [[0.78, 0.22, 0.08], [0.8, 0.46, 0.1], [0.72, 0.62, 0.4]][Math.floor(r() * 3)];
+  ell(out, x, y0 + 0.05 * S, z, 0.07 * S, 0.035 * S, 0.05 * S, 1, 0, 0, c, K, F);
+  for (const sg of [-1, 1]) {
+    ell(out, x + sg * 0.09 * S, y0 + 0.08 * S, z + 0.02, 0.03 * S, 0.025 * S, 0.02 * S, sg, 0.6, 0, mul3(c, 1.1), K, F);
+    strutM(out, x + sg * 0.05 * S, y0 + 0.04 * S, z, x + sg * 0.12 * S, y0, z, limb(0.008 * S, d), mul3(c, 0.7), 1, K, F);
+  }
+}
+// A sea turtle hauled out on the sand: a domed shell with pale-edged plates, the head and the
+// front flippers out, and the furrow it dragged up the beach behind it. Twice life size; FLASH.
+function turtle(out, x, y0, d, r, shore) {
+  const K = KIND.OTHER, S = 2, dir = r() < 0.5 ? -1 : 1, z = -d, c = jitter([0.36, 0.3, 0.16], r, 0.06);
+  ell(out, x, y0 + 0.16 * S, z, 0.5 * S, 0.17 * S, 0.4 * S, 1, 0, 0, c, K, F);
+  for (const u of [-0.25, 0, 0.25]) ell(out, x + u * S, y0 + 0.26 * S, z + 0.12 * S, 0.1 * S, 0.06 * S, 0.12 * S, 1, 0, 0, mul3(c, 1.3), K, F);
+  ell(out, x + dir * 0.6 * S, y0 + 0.12 * S, z + 0.04, 0.13 * S, 0.09 * S, 0.09 * S, dir, 0.1, 0, [0.42, 0.38, 0.28], K, F);
+  for (const sg of [-1, 1]) ell(out, x + dir * 0.25 * S, y0 + 0.05 * S, z + sg * 0.4 * S, 0.28 * S, 0.03 * S, 0.1 * S, dir, 0, sg * 0.6, mul3(c, 0.8), K, F);
+  // the track down to the water: a darker furrow on the sand
+  for (let dd = d + 1.2; dd < shore; dd += 0.9) out(x + (r() - 0.5) * 0.3, y0 + 0.03, -dd, 0.5, 0.02, 0.4, 0.62, 0.58, 0.48, 0.8, 0, 0, 0, 1, KIND.GROUND);
+}
+// A dolphin's back breaking the surface: a dark grey arc with the fin standing up, and the
+// white of the water it breaks. Twice life size. MOVE.FLASH.
+function dolphin(out, x, d, r, dir) {
+  const K = KIND.OTHER, S = 2, z = -d, c = [0.22, 0.26, 0.3], up = 0.3 + 0.3 * r();
+  for (let k = 0; k < 4; k++) {
+    const u = (k - 1.5) / 1.5, h = up * (1 - u * u);
+    ell(out, x + dir * u * 0.9 * S, SEA + h * S - 0.05, z, 0.32 * S, 0.12 * S, 0.14 * S, dir, -u * 0.6, 0, mul3(c, 1 - 0.12 * k), K, F);
+  }
+  ell(out, x - dir * 0.05 * S, SEA + (up + 0.18) * S, z, 0.1 * S, 0.16 * S, 0.02 * S, -dir, 1.4, 0, mul3(c, 0.8), K, F);   // the fin, raked back
+  for (const sg of [-1, 1]) out(x + sg * 1.1 * S, SEA + 0.06, z, 0.5 * S, 0.06, 0.25 * S, 0.78, 0.8, 0.8, 0.9, 0, 0, 0, 1, KIND.GROUND);
+}
+// A flying fish gliding a metre over the lagoon on stiff silver fins (FLIGHT.SOAR: held, not
+// beaten). Three times life size.
+function flyingFish(out, x, y, d, dir) {
+  const K = KIND.OTHER, S = 3, z = -d, FL = FLIGHT.SOAR, c = [0.5, 0.6, 0.72];
+  flyBody(out, x, y, z, 0.13 * S, limb(0.025 * S, d), [0.2, 0.32, 0.5], Q_ID, K, FL);
+  for (const sg of [-1, 1]) flyWing(out, x + dir * 0.02 * S, y, z, x - dir * 0.05 * S, y + 0.01, z + sg * 0.14 * S, limb(0.04 * S, d), c, 1, y, K, FL);
+  flyBody(out, x - dir * 0.15 * S, y - 0.01, z, 0.04 * S, limb(0.03 * S, d), c, quatRoll(0.5), K, FL);
+}
+// A dog: a fisherman's yellow or black village dog, standing or trotting. Twice life size; FLASH.
+function dog(out, x, y0, d, r) {
+  const K = KIND.OTHER, S = 2, dir = r() < 0.5 ? -1 : 1, z = -d, lr = limb(0.025 * S, d);
+  const c = [[0.62, 0.46, 0.26], [0.12, 0.1, 0.09], [0.72, 0.64, 0.5], [0.42, 0.28, 0.16]][Math.floor(r() * 4)];
+  for (const [u, sg] of [[0.2, 1], [0.2, -1], [-0.2, 1], [-0.2, -1]]) strutM(out, x + dir * u * S, y0 + 0.3 * S, z + sg * 0.06 * S, x + dir * (u + (sg > 0 ? 0.04 : -0.03)) * S, y0 + 0.01, z + sg * 0.06 * S, lr, sg < 0 ? mul3(c, 0.7) : c, 2, K, F);
+  ell(out, x, y0 + 0.36 * S, z, 0.27 * S, 0.1 * S, 0.09 * S, dir, 0.03, 0, c, K, F);
+  ell(out, x + dir * 0.3 * S, y0 + 0.5 * S, z, 0.07 * S, 0.075 * S, 0.06 * S, 0, 1, 0, c, K, F);
+  ell(out, x + dir * 0.39 * S, y0 + 0.47 * S, z, 0.06 * S, 0.035 * S, 0.035 * S, dir, -0.1, 0, mul3(c, 0.9), K, F);
+  ell(out, x + dir * 0.27 * S, y0 + 0.59 * S, z + 0.02, 0.025 * S, 0.04 * S, 0.02 * S, -dir, 1.6, 0, mul3(c, 0.7), K, F);
+  strutM(out, x - dir * 0.26 * S, y0 + 0.42 * S, z, x - dir * 0.4 * S, y0 + 0.58 * S, z, lr * 0.8, c, 2, K, F);
+}
+// Fast fliers (kit FLIGHT.FAST): macaws, parakeets, toucans, kingfishers and swifts. Going the
+// train's way they hang in the window for seconds, sharp against the smeared forest, so they are
+// drawn with care and big: twice life size (swifts three times), every piece within 50 m of the
+// track and 10 m of its flight cell's middle (see fastFlocks). Seen from the side and a little
+// below: a back over a paler belly, a head with its face and bill, a tail that is half the bird in
+// the macaws, and two wings drawn UP (the shader beats them without a pause), each an inner piece
+// in the covert colour and an outer one in the flight feathers'.
+//   len and span are life size (m); the colours are back, belly, head, face, bill, inner wing,
+//   outer wing, tail, tail tip; tailF the share of the length that is tail.
+const FASTB = {
+  scarlet: { len: 0.85, span: 1.0, tailF: 0.52, S: 2, back: [0.78, 0.08, 0.05], belly: [0.72, 0.07, 0.05], head: [0.8, 0.12, 0.06], face: [0.8, 0.79, 0.75], bill: [0.78, 0.74, 0.62], wIn: [0.8, 0.68, 0.08], wOut: [0.1, 0.26, 0.72], tail: [0.76, 0.1, 0.06], tip: [0.12, 0.3, 0.75] },
+  greenwing: { len: 0.9, span: 1.1, tailF: 0.5, S: 2, back: [0.66, 0.06, 0.08], belly: [0.62, 0.06, 0.07], head: [0.7, 0.08, 0.08], face: [0.8, 0.79, 0.75], bill: [0.78, 0.74, 0.62], wIn: [0.16, 0.5, 0.2], wOut: [0.1, 0.22, 0.66], tail: [0.66, 0.08, 0.08], tip: [0.1, 0.26, 0.7] },
+  blueyellow: { len: 0.85, span: 1.05, tailF: 0.52, S: 2, back: [0.1, 0.36, 0.74], belly: [0.8, 0.62, 0.06], head: [0.14, 0.48, 0.42], face: [0.8, 0.8, 0.78], bill: [0.06, 0.06, 0.06], wIn: [0.12, 0.42, 0.76], wOut: [0.08, 0.26, 0.62], tail: [0.1, 0.34, 0.72], tip: [0.75, 0.58, 0.08] },
+  parakeet: { len: 0.36, span: 0.5, tailF: 0.5, S: 2.2, back: [0.24, 0.6, 0.12], belly: [0.42, 0.7, 0.2], head: [0.26, 0.62, 0.14], face: [0.7, 0.2, 0.1], bill: [0.78, 0.66, 0.5], wIn: [0.2, 0.56, 0.12], wOut: [0.12, 0.34, 0.5], tail: [0.26, 0.58, 0.14], tip: [0.5, 0.62, 0.16] },
+  toucan: { len: 0.55, span: 0.6, tailF: 0.3, S: 2, back: [0.05, 0.05, 0.06], belly: [0.06, 0.05, 0.06], head: [0.05, 0.05, 0.06], face: [0.8, 0.7, 0.08], bill: [0.8, 0.5, 0.06], wIn: [0.06, 0.06, 0.07], wOut: [0.04, 0.04, 0.05], tail: [0.05, 0.05, 0.06], tip: [0.72, 0.08, 0.06], toucan: true },
+  kingfisher: { len: 0.32, span: 0.5, tailF: 0.25, S: 2.2, back: [0.12, 0.46, 0.5], belly: [0.72, 0.38, 0.14], head: [0.1, 0.38, 0.42], face: [0.8, 0.78, 0.72], bill: [0.08, 0.08, 0.08], wIn: [0.1, 0.44, 0.5], wOut: [0.08, 0.3, 0.38], tail: [0.1, 0.38, 0.44], tip: [0.08, 0.3, 0.36], longBill: true },
+  swift: { len: 0.18, span: 0.5, tailF: 0.3, S: 3, back: [0.1, 0.1, 0.11], belly: [0.16, 0.15, 0.15], head: [0.1, 0.1, 0.11], face: [0.5, 0.48, 0.44], bill: [0.06, 0.06, 0.06], wIn: [0.1, 0.1, 0.11], wOut: [0.08, 0.08, 0.09], tail: [0.1, 0.1, 0.11], tip: [0.08, 0.08, 0.09], swift: true },
+};
+function fastBird(out, x, y, d, r, dir, sp) {
+  const K = KIND.OTHER, z = -d, FL = FLIGHT.FAST, S = sp.S;
+  const L = sp.len * S, Lb = L * (1 - sp.tailF), half = sp.span * S / 2;
+  const t = (k) => limb(k, d);
+  // the tail: long and tapering, a little down from the body, its tip in the second colour
+  const tl = L * sp.tailF, tq = quatXTo(-dir, -0.12, 0);
+  if (tl > 0.05) {
+    flyBody(out, x - dir * (Lb * 0.45 + tl * 0.3), y - tl * 0.05, z, tl * 0.32, t(Lb * 0.08), sp.tail, tq, K, FL);
+    flyBody(out, x - dir * (Lb * 0.45 + tl * 0.75), y - tl * 0.1, z, tl * 0.26, t(Lb * 0.05), sp.tip, tq, K, FL);
+    if (sp.toucan) flyBody(out, x - dir * Lb * 0.4, y - Lb * 0.02, z + 0.01, Lb * 0.1, Lb * 0.08, sp.tip, Q_ID, K, FL);   // the red rump
+  }
+  // the body: the back over a paler belly, the belly nearer the eye and lower
+  flyBody(out, x, y, z, Lb * 0.5, t(Lb * 0.17), sp.back, quatRoll(dir * 0.06), K, FL);
+  flyBody(out, x + dir * Lb * 0.06, y - Lb * 0.07, z + 0.01, Lb * 0.4, t(Lb * 0.12), sp.belly, quatRoll(dir * 0.1), K, FL);
+  // the head, the face (a macaw's bare white cheek, a toucan's yellow bib) and the bill
+  const hx = x + dir * Lb * 0.52, hy = y + Lb * 0.06;
+  flyBody(out, hx, hy, z, t(Lb * 0.16), t(Lb * 0.15), sp.head, Q_ID, K, FL);
+  if (!sp.swift) flyBody(out, hx + dir * Lb * 0.04, hy - Lb * 0.02, z + 0.015, t(Lb * 0.08), t(Lb * 0.08), sp.face, Q_ID, K, FL);
+  if (sp.toucan) {
+    // the great bill, as long as the head and body together, orange with a dark tip
+    flyBody(out, hx + dir * Lb * 0.45, hy - Lb * 0.03, z + 0.01, Lb * 0.32, t(Lb * 0.1), sp.bill, quatRoll(-dir * 0.12), K, FL);
+    flyBody(out, hx + dir * Lb * 0.75, hy - Lb * 0.08, z + 0.012, t(Lb * 0.06), t(Lb * 0.05), [0.12, 0.08, 0.06], Q_ID, K, FL);
+    flyBody(out, hx - dir * Lb * 0.05, hy - Lb * 0.12, z + 0.02, t(Lb * 0.14), t(Lb * 0.1), sp.face, Q_ID, K, FL);
+  } else if (sp.longBill) flyBody(out, hx + dir * Lb * 0.36, hy - Lb * 0.01, z + 0.01, Lb * 0.22, t(Lb * 0.04), sp.bill, Q_ID, K, FL);
+  else if (!sp.swift) flyBody(out, hx + dir * Lb * 0.17, hy - Lb * 0.05, z + 0.012, t(Lb * 0.07), t(Lb * 0.07), sp.bill, Q_ID, K, FL);
+  // the wings, drawn up and swept back: the far one first, so the near one lies over the body
+  const sweep = sp.swift ? 0.45 : 0.22;
+  for (const sg of [-1, 1]) {
+    const ex = x - dir * half * sweep * 0.4, ey = y + half * 0.42, ez = z + sg * half * 0.48;
+    const tx = x - dir * half * sweep, ty = y + half * 0.72, tz = z + sg * half * 0.9;
+    const k = sg < 0 ? 0.78 : 1;
+    flyWing(out, x + dir * Lb * 0.08, y + Lb * 0.04, z, ex, ey, ez, t(half * (sp.swift ? 0.1 : 0.17)), mul3(sp.wIn, k), 2, y, K, FL);
+    flyWing(out, ex, ey, ez, tx, ty, tz, t(half * (sp.swift ? 0.07 : 0.13)), mul3(sp.wOut, k), 2, y, K, FL);
+  }
+  void r;
+}
+// A morpho: a big butterfly of the forest edge, its wings a flash of electric blue with dark
+// margins, in short bursts of beating (FLIGHT.BURST). Three times life size, so it reads close to
+// the line. Or, with col, a smaller one of another colour (yellow, orange, white) over the flowers.
+function butterfly(out, x, y, d, r, dir, col, S = 3) {
+  const K = KIND.OTHER, z = -d, FL = FLIGHT.BURST;
+  const c = col || [0.12, 0.48, 0.82], edge = col ? mul3(col, 0.55) : [0.04, 0.06, 0.1];
+  flyBody(out, x, y, z, 0.04 * S, limb(0.012 * S, d), [0.08, 0.07, 0.06], quatRoll(dir * 0.3), K, FL);
+  // seen from the side the wings stand up over the body: the fore wing raised and leaning forward,
+  // the hind wing lower and back, the near pair over the far one; each a broad piece (it shows
+  // its width along the line) tipped with the dark margin
+  for (const sg of [-1, 1]) {
+    const k = sg < 0 ? 0.7 : 1, zz = z + sg * 0.012 * S;
+    flyWing(out, x, y, zz, x + dir * 0.05 * S, y + 0.085 * S, zz, limb(0.024 * S, d), mul3(c, k), 1, y, K, FL);
+    flyWing(out, x + dir * 0.05 * S, y + 0.085 * S, zz, x + dir * 0.065 * S, y + 0.11 * S, zz, limb(0.016 * S, d), mul3(edge, k), 1, y, K, FL);
+    flyWing(out, x - dir * 0.01 * S, y, zz + sg * 0.004, x - dir * 0.055 * S, y + 0.045 * S, zz + sg * 0.004, limb(0.02 * S, d), mul3(c, 0.85 * k), 1, y, K, FL);
+  }
+  void r;
 }
 // A market stall: a table of fruit under a striped awning on four poles, a vendor and a customer.
 function* marketStall(ctx, out0, W, x, d, r) {
@@ -1603,11 +2100,20 @@ function* palms(ctx, out, W, dLo, dHi, opts = {}) {
     const c = palmCell(W, i);
     if (!c) continue;
     const descs = [];
-    for (const p of c.palms) {
+    for (let k = 0; k < c.palms.length; k++) {
+      const p = c.palms[k];
       if (p.d < dLo || p.d >= dHi) { descs.push(null); continue; }
       const q = { ...p, x: p.wx - ctx.x0, y: W.H(p.wx, p.d) - 0.25 };
       descs.push(q);
-      yield* coconutPalm(ctx, out, q);
+      // the first palm of a clump on one pair of groups, the others on the other; cell by cell
+      // they alternate within the pair
+      yield* coconutPalm(ctx, gOut(out, k === 0 ? PAIR.PALM : PAIR.PALM2, i), q);
+      // now and then a monkey or two in the crown, or one halfway up the trunk
+      const mr = makeRng(hashInts(W.ws, 403, i, k));
+      if (mr() < 0.12 && p.d < 150) {
+        const top = palmP(q, 0.97), nm = 1 + Math.floor(mr() * 2);
+        for (let j = 0; j < nm; j++) monkey(out, top[0] + (mr() - 0.5) * 1.6, top[1] - 0.55, top[2] - 0.6, mr, mr() < 0.3 ? 'hang' : 'sit');
+      } else if (mr() < 0.03 && p.d < 120) { const m = palmP(q, 0.5); monkey(out, m[0] - 0.25, m[1], m[2] - 0.35, mr, 'sit'); }
     }
     if (c.hm && descs[c.hm.a] && descs[c.hm.b]) {
       const a = palmP(descs[c.hm.a], 0.12), b = palmP(descs[c.hm.b], 0.12);
@@ -1640,6 +2146,11 @@ function* beachLife(ctx, out, W, X, dLo, dHi, night) {
         const d = Math.max(30, sd - 2 - 9 * r());
         if (d >= dLo && d < dHi) yield* person(out, x + k * 1.6, W.H(wx, d), d, r, { hat: r() < 0.3 });
       }
+      // a dog or two with them, or trotting along the waterline on its own
+      if (r() < 0.6) {
+        const d = Math.max(30, sd - 1.5 - 5 * r());
+        if (d >= dLo && d < dHi) { dog(out, x + 3 + 4 * r(), W.H(wx, d), d, r); tally('dog', x); }
+      }
     }
   }
   // children in the shallows, fishermen casting nets
@@ -1669,25 +2180,89 @@ function* beachLife(ctx, out, W, X, dLo, dHi, night) {
     if (r() < 0.55) yield* canoe(ctx, out, x, SEA + air, d, r, air ? { kind: KIND.SURREAL } : {});
     else yield* fishingBoat(ctx, out, x, SEA + air, d, r, night, air ? { kind: KIND.SURREAL } : {});
   }
-  // birds: frigatebirds soaring high, pelicans in a line low over the water
-  for (const { i, wx0 } of cellsAround(ctx, 130, 40)) {
+  // birds: frigatebirds soaring high, pelicans in a line low over the water, a heron crossing. Each
+  // flock in its own flight cell, within 10 m of its middle; soarers within 120 m of the track,
+  // steady fliers (pelicans, herons) within 84 m
+  for (const { i, wx0 } of cellsAround(ctx, 90, 40)) {
     const r = makeRng(hashInts(W.ws, 414, i));
-    if (r() > 0.85) continue;
-    const fc = flightCell(wx0 + 130 * r());                 // each flock in its own flight cell
+    if (r() > 0.9) continue;
+    const fc = flightCell(wx0 + 90 * r());
     const wx = fc.wx, x = wx - ctx.x0;
     if (x < -40 || x > ctx.length + 40) continue;
     const cw = Math.min(ctx.x0 + ctx.length, Math.max(ctx.x0, wx));
     if (xv(X, 'coast', cw) < 0.5) continue;
-    const sd = xv(X, 'shore', cw);
-    if (r() < 0.5) {
+    const sd = xv(X, 'shore', cw), u = r();
+    if (u < 0.4) {
       const n = 1 + Math.floor(r() * 3);
-      // (birds on the wing keep within 120 m of the track: see the flight class in sparkPatch.js)
-      for (let k = 0; k < n; k++) { const d = 55 + 65 * r(); if (d >= dLo && d < dHi) yield* seabird(out, x + (r() - 0.5) * 18, Math.min(20 + 30 * r(), 2 + 0.38 * d), d, r, 'frigate', fc.dir); }
-    } else {
-      const n = 3 + Math.floor(r() * 4), d = Math.min(118, sd + 15 + 80 * r()), y = SEA + 3 + 3 * r();
+      for (let k = 0; k < n; k++) { const d = 55 + 60 * r(), bx = x + (r() - 0.5) * 14, by = Math.min(20 + 30 * r(), 2 + 0.38 * d); if (d >= dLo && d < dHi) yield* seabird(out, bx, by, d, r, 'frigate', fc.dir); }
+    } else if (u < 0.85) {
+      const n = 3 + Math.floor(r() * 4), d = Math.min(76, Math.max(40, sd + 5) + 30 * r()), y = SEA + 3 + 3 * r();
       // a line astern, the leader in front
-      if (d >= dLo && d < dHi) for (let k = 0; k < n; k++) yield* seabird(out, x + fc.dir * (8 - k * 3.1), y + 0.3 * k, d + k * 0.8, r, 'pelican', fc.dir);
+      if (d >= dLo && d < dHi) for (let k = 0; k < n; k++) yield* seabird(out, x + fc.dir * (6.5 - k * 2.4), y + 0.3 * k, d + k * 0.8, r, 'pelican', fc.dir);
+    } else {
+      const d = 40 + 36 * r(), y = SEA + 5 + 6 * r();
+      if (d >= dLo && d < dHi) yield* seabird(out, x, y, d, r, 'heron', fc.dir);
     }
+  }
+  // in the shallows: flamingos or scarlet ibis in a flock, an egret or a heron alone
+  for (const { i, wx0 } of cellsAround(ctx, 100, 20)) {
+    const r = makeRng(hashInts(W.ws, 416, i));
+    if (r() > 0.65) continue;
+    const wx = wx0 + 100 * r(), x = wx - ctx.x0;
+    if (x < -20 || x > ctx.length + 20) continue;
+    const cw = Math.min(ctx.x0 + ctx.length, Math.max(ctx.x0, wx));
+    if (xv(X, 'coast', cw) < 0.6) continue;
+    const sd = xv(X, 'shore', cw), u = r();
+    const sp = u < 0.35 ? WADERS.flamingo : u < 0.6 ? WADERS.ibis : u < 0.85 ? WADERS.egret : WADERS.heron;
+    const n = sp === WADERS.flamingo ? 5 + Math.floor(r() * 8) : sp === WADERS.ibis ? 4 + Math.floor(r() * 6) : 1 + Math.floor(r() * 2);
+    const d0 = sd + 4 + 18 * r();
+    for (let k = 0; k < n; k++) {
+      const bx = x + (r() - 0.5) * (n > 2 ? 16 : 4), bd = d0 + (r() - 0.5) * 5;
+      if (bd >= dLo && bd < dHi && bd > 30) { wader(out, bx, SEA, bd, r, sp); tally(sp === WADERS.flamingo ? 'flamingo' : sp === WADERS.ibis ? 'ibis' : 'egret/heron (wading)', bx); }
+    }
+    if (out.due()) yield;
+  }
+  // on the sand: crabs near the water, now and then a turtle hauled out
+  for (const { i, wx0 } of cellsAround(ctx, 30, 6)) {
+    const r = makeRng(hashInts(W.ws, 417, i));
+    const wx = wx0 + 30 * r(), x = wx - ctx.x0;
+    if (x < -6 || x > ctx.length + 6) continue;
+    const cw = Math.min(ctx.x0 + ctx.length, Math.max(ctx.x0, wx));
+    if (xv(X, 'coast', cw) < 0.6) continue;
+    const sd = xv(X, 'shore', cw), u = r();
+    if (u < 0.45) {
+      const n = 3 + Math.floor(r() * 6);
+      for (let k = 0; k < n; k++) {
+        const cx = x + (r() - 0.5) * 8, cd = sd - 1 - 5 * r();
+        if (cd >= dLo && cd < dHi && cd > 30) { crab(out, cx, W.H(ctx.x0 + cx, cd), cd, r); tally('crab', cx); }
+      }
+    } else if (u < 0.55) {
+      const td = sd - 6 - 6 * r();
+      if (td >= dLo && td < dHi && td > 30) { turtle(out, x, W.H(wx, td) - 0.05, td, r, sd); tally('turtle', x); }
+    }
+  }
+  // in the lagoon: dolphins' backs breaking the water, flying fish skimming it
+  for (const { i, wx0 } of cellsAround(ctx, 160, 20)) {
+    const r = makeRng(hashInts(W.ws, 418, i));
+    const wx = wx0 + 160 * r(), x = wx - ctx.x0;
+    if (x < -20 || x > ctx.length + 20) continue;
+    const cw = Math.min(ctx.x0 + ctx.length, Math.max(ctx.x0, wx));
+    if (xv(X, 'coast', cw) < 0.6) continue;
+    const sd = xv(X, 'shore', cw), rf = xv(X, 'reef', cw), u = r();
+    if (u < 0.4) {
+      const n = 2 + Math.floor(r() * 3), d0 = sd + 25 + (Math.min(rf - 30, 260) - sd - 25) * r(), dir = r() < 0.5 ? -1 : 1;
+      for (let k = 0; k < n; k++) {
+        const bx = x + dir * k * (3 + 2 * r()), bd = d0 + (r() - 0.5) * 6;
+        if (bd >= dLo && bd < dHi && bd < rf - 20) { dolphin(out, bx, bd, r, dir); tally('dolphin', bx); }
+      }
+    } else if (u < 0.7 && sd < 95) {
+      const fc = flightCell(wx), fx = fc.wx - ctx.x0, n = 3 + Math.floor(r() * 4), d0 = Math.max(sd + 6, 32) + 12 * r();
+      for (let k = 0; k < n; k++) {
+        const bd = Math.min(112, d0 + (r() - 0.5) * 8), by = SEA + 0.4 + 0.9 * r(), bx = fx + (r() - 0.5) * 12;
+        if (bd >= dLo && bd < dHi) { flyingFish(out, bx, by, bd, fc.dir); tally('flying fish', bx); }
+      }
+    }
+    if (out.due()) yield;
   }
 }
 // Jetties, piers and beach bars; lighthouses on the points.
@@ -1727,7 +2302,7 @@ function* islets(ctx, out, W, dLo, dHi) {
       const wx = s.wx + Math.cos(a) * rr, d = s.d + Math.sin(a) * rr * 0.8;
       const p = palmDesc(r, wx - ctx.x0, isletH(s, wx, d) - 0.2, d, 1);
       p.ld = (r() - 0.5) * 0.4;
-      if (p.x > -15 && p.x < ctx.length + 15) yield* coconutPalm(ctx, out, p);
+      if (p.x > -15 && p.x < ctx.length + 15) yield* coconutPalm(ctx, gOut(out, PAIR.PALM2, i + k), p);
     }
     // bushes on the crown of the cay
     const bs = detail(out, s.d, 1.2);
@@ -1756,6 +2331,8 @@ function* farBoats(ctx, out, W, X, dLo, dHi, night) {
 // behind, now and then a giant standing above them, tree ferns, banana plants and dark shrubs in
 // front, lianas hanging from the crowns, flowering trees in red and orange.
 const ECELL = 7;
+// A liana may be slung to the next crown along only where the forest edge goes on level there.
+function loopOk(W, wx, edge) { const o = xinfo(W, wx); return o.forest > 0.5 && Math.abs(o.edge - edge) < 6; }
 function* forestEdge(ctx, out, W, X, dLo, dHi) {
   const scale = (ctx.dials && ctx.dials.scale) || 0;
   for (const { i, wx0 } of cellsAround(ctx, ECELL, 10)) {
@@ -1773,27 +2350,83 @@ function* forestEdge(ctx, out, W, X, dLo, dHi) {
     if (r() < 0.04) list.push(['giant', edge + 16 + 22 * r()]);
     if (r() < 0.35) list.push(['fern', edge - 1 + 3 * r()]);
     if (r() < 0.3) list.push(['banana', edge - 3 + 2 * r()]);
-    list.push(['shrub', edge - 1 + 2 * r()]);
-    if (r() < 0.6) list.push(['shrub', edge + 1 + 3 * r()]);
+    if (r() < 0.6) list.push(['shrub', edge - 1 + 2 * r()]);
+    if (r() < 0.35) list.push(['shrub', edge + 1 + 3 * r()]);
+    // the understorey and the edge's face: small trees, slender palms, a cecropia, and in front of
+    // them heliconias, gingers, elephant ears, a bird-of-paradise, flowering shrubs, a fallen log
+    // (at a small budget fewer of them, so the band's props stay inside its share)
+    const q = clamp(0.3 + 0.7 * out.density, 0.5, 1);
+    if (r() < 0.4 * q) list.push(['under', edge + 1 + 3 * r(), 6 + 4 * r(), 4 + 3 * r()]);
+    if (r() < q * 0.25) list.push(['apalm', edge + 3 * r()]);
+    if (r() < 0.07) list.push(['cecropia', edge - 1 + 3 * r()]);
+    if (r() < q * 0.6) list.push(['helic', edge - 3 + 3 * r()]);
+    if (r() < q * 0.3) list.push(['helic', edge - 1 + 2 * r()]);
+    if (r() < q * 0.28) list.push(['ginger', edge - 2 + 3 * r()]);
+    if (r() < 0.06) list.push(['bop', edge - 3.5 + 2 * r()]);
+    if (r() < q * 0.5) list.push(['ear', edge - 3 + 3 * r()]);
+    if (r() < q * 0.12) list.push(['shrubF', edge - 4 + 3 * r()]);
+    if (r() < 0.07) list.push(['log', edge - 5 + 4 * r()]);
     const lia = r() < 0.3, fl = r() < 0.08 ? C.flowers[Math.floor(r() * 4)] : null, col = C.j[Math.floor(r() * 6)];
+    const epi = r(), perch = r(), loop = r() < 0.25;
+    let front = true;
     for (const [t, d, H, Wc] of list) {
-      if (d < dLo || d >= dHi || d > fEnd) continue;
+      if (d < dLo || d >= dHi || d > fEnd) { if (t === 'tree') front = false; continue; }
       const tr = makeRng(hashInts(W.ws, 422, i, Math.round(d)));
       if (t === 'tree' && scale > 0 && d < edge + 10 && (hashInts(W.ws, 423, i) & 1023) / 1023 < 0.3 * scale) {
         const fr = makeRng(hashInts(W.ws, 424, i));
         const R = 5.5 + 4 * fr();
         bigFlower(out, x, ground(d) + H - 1 + R * 0.35, d - Wc * 0.25, R, fr);
       }
+      // each plant through its own grove group: the front row on one pair, everything behind and
+      // under it on the other, neighbours (cell by cell) alternating
+      const isFront = t === 'tree' && front;
+      const go = t === 'tree' ? (isFront ? gOut(out, PAIR.CANOPY, i) : gOut(out, PAIR.BACK, i + 1)) : t === 'giant' ? gOut(out, PAIR.CANOPY, i + 1) : gOut(out, PAIR.UNDER, i);
+      const y0 = ground(d);
       if (t === 'tree') {
-        yield* jungleTree(ctx, out, x, ground(d), d, { H, W: Wc, rng: tr, col, flower: fl, cap: d < edge + 8 ? 300 : 200 });
-        if (lia && Wc < 13) liana(out, x + (tr() - 0.5) * Wc * 0.5, ground(d) + H * 0.62, d - Wc * 0.3, H * 0.55, tr);
-      } else if (t === 'giant') yield* giantTree(ctx, out, x, ground(d), d, tr);
-      else if (t === 'fern') yield* treeFern(ctx, out, x, ground(d), d, tr);
-      else if (t === 'banana') yield* bananaPlant(ctx, out, x, ground(d), d, tr);
+        front = false;
+        yield* jungleTree(ctx, go, x, y0, d, { H, W: Wc, rng: tr, col, flower: fl, cap: d < edge + 8 ? 300 : 160, buttress: isFront && H > 21 && d < 140 });
+        if (lia && Wc < 13) liana(go, x + (tr() - 0.5) * Wc * 0.5, y0 + H * 0.62, d - Wc * 0.3, H * 0.55, tr);
+        if (!isFront || d > 160) continue;
+        const cb = y0 + H - 0.7 * Wc;                // the underside of the crown
+        // a liana slung from this crown to the next along the line
+        if (loop && d < 120 && loopOk(W, wx + ECELL + 2, edge)) lianaLoop(go, x + Wc * 0.2, cb + 1.5, d - Wc * 0.25, x + ECELL + 2, cb + 0.5 + 2 * tr(), d - Wc * 0.2, 2.5 + 3 * tr(), tr);
+        // bromeliads and orchids on the trunk, on the side facing the line
+        if (epi < 0.5 && cb > y0 + 4) {
+          const ne = 1 + Math.floor(tr() * 3);
+          for (let k = 0; k < ne; k++) {
+            const ey = y0 + 2.5 + (cb - y0 - 3) * tr(), ed = d - Math.max(0.25, H * 0.016) - 0.1;
+            if (tr() < 0.7) bromeliad(go, x + (tr() - 0.5) * 0.5, ey, ed, tr); else orchidSpray(go, x, ey, ed, tr);
+          }
+        }
+        // a bare branch reaching out toward the line under the crown, with monkeys or a toucan on it
+        if (perch < 0.24 && cb > y0 + 5 && d < 130) {
+          const sg = tr() < 0.5 ? -1 : 1, by = y0 + (cb - y0) * (0.6 + 0.2 * tr()), bl = 3 + 2 * tr();
+          const ex = x + sg * bl * 0.8, ey = by + 0.7, ed = d - bl * 0.6;
+          strut(go, x, by, -d, ex, ey, -ed, limb(0.13, d), mul3(C.trunk, 0.8), 4, 1, KIND.HEDGE);
+          if (perch < 0.16) {
+            const nm = 1 + Math.floor(tr() * 3);
+            for (let k = 0; k < nm; k++) {
+              const f = 0.4 + 0.55 * (k + tr() * 0.5) / nm;
+              monkey(out, lerp(x, ex, f), lerp(by, ey, f) + 0.08, lerp(d, ed, f) - 0.15, tr, tr() < 0.3 ? 'hang' : 'sit');
+            }
+          } else { toucanPerched(out, lerp(x, ex, 0.8), lerp(by, ey, 0.8) + 0.08, lerp(d, ed, 0.8) - 0.15, tr); tally('toucan (perched)', x); }
+        }
+      } else if (t === 'giant') yield* giantTree(ctx, go, x, y0, d, tr);
+      else if (t === 'fern') yield* treeFern(ctx, go, x, y0, d, tr);
+      else if (t === 'banana') yield* bananaPlant(ctx, go, x, y0, d, tr);
+      else if (t === 'under') yield* jungleTree(ctx, go, x, y0, d, { H, W: Wc, rng: tr, col: mix3(C.j[Math.floor(tr() * 6)], C.j[4], 0.3), cap: 160 });
+      else if (t === 'apalm') yield* coconutPalm(ctx, go, { x, y: y0 - 0.1, d, H: 8 + 6 * tr(), lx: (tr() - 0.5) * 0.12, ld: (tr() - 0.5) * 0.08, seed: Math.floor(tr() * 4294967295) }, { frondK: 0.72, thick: 0.55, noNuts: true });
+      else if (t === 'cecropia') yield* cecropia(ctx, go, x, y0, d, tr, out);
+      else if (t === 'helic') yield* heliconia(ctx, go, x, y0, d, tr);
+      else if (t === 'ginger') yield* ginger(ctx, go, x, y0, d, tr);
+      else if (t === 'bop') yield* birdOfParadise(ctx, go, x, y0, d, tr);
+      else if (t === 'ear') yield* elephantEar(ctx, go, x, y0, d, tr);
+      else if (t === 'shrubF') yield* floweringShrub(ctx, go, x, y0, d, tr, tr() < 0.4 ? 'bougain' : 'hibiscus');
+      else if (t === 'log') yield* fallenLog(ctx, go, x, y0, d, tr);
       else {
         const sw = 5 + 4 * tr(), sh = 3 + 3 * tr();
         const bs = detail(out, d, 1.4);
-        yield* blob(ctx, out, x, ground(d) + sh * 0.45, d, sw / 2, sh * 0.6, sw * 0.35, { n: clamp(Math.round(sw * sh * 1.6 / (bs * bs)), 6, 160), color: mul3(C.j[Math.floor(tr() * 6)], 0.75), rng: tr, kind: KIND.HEDGE, inner: 0.5, amb: 0.5 });
+        yield* blob(ctx, go, x, y0 + sh * 0.45, d, sw / 2, sh * 0.6, sw * 0.35, { n: clamp(Math.round(sw * sh * 1.6 / (bs * bs)), 6, 6 + 150 * out.density), color: mul3(C.j[Math.floor(tr() * 6)], 0.75), rng: tr, kind: KIND.HEDGE, inner: 0.5, amb: 0.5 });
       }
     }
   }
@@ -1813,7 +2446,7 @@ function* fields(ctx, out, W, X, dLo, dHi) {
       const wx = wx0 + G * (0.3 + 0.4 * r()), d = j * G + G * (0.3 + 0.4 * r());
       if (d < dLo || d >= dHi || (dHi <= 30 && d > 27)) continue;
       if (villageAt(W, wx, d)) continue;
-      yield* bananaPlant(ctx, out, wx - ctx.x0, W.H(wx, d) - 0.1, d, r, { H: 3.4 + 1.4 * r() });
+      yield* bananaPlant(ctx, gOut(out, PAIR.UNDER, i + j), wx - ctx.x0, W.H(wx, d) - 0.1, d, r, { H: 3.4 + 1.4 * r() });
     }
   }
   // pasture: buffalo grazing; lone trees and palms on the open ground
@@ -1833,8 +2466,8 @@ function* fields(ctx, out, W, X, dLo, dHi) {
       for (let k = 0; k < n; k++) yield* buffalo(out, x + (r() - 0.5) * 14, W.H(wx, d) - 0.05, d + (r() - 0.5) * 8, r, false);
     } else if (f !== 1 && r() < 0.5) {
       const tr = makeRng(hashInts(W.ws, 433, i));
-      if (tr() < 0.4) yield* coconutPalm(ctx, out, palmDesc(tr, x, W.H(wx, d) - 0.2, d, 0.3));
-      else yield* jungleTree(ctx, out, x, W.H(wx, d) - 0.3, d, { H: 12 + 8 * tr(), W: 10 + 6 * tr(), rng: tr, col: C.j[Math.floor(tr() * 6)], flower: tr() < 0.3 ? C.flowers[Math.floor(tr() * 4)] : null });
+      if (tr() < 0.4) yield* coconutPalm(ctx, gOut(out, PAIR.PALM, i), palmDesc(tr, x, W.H(wx, d) - 0.2, d, 0.3));
+      else yield* jungleTree(ctx, gOut(out, PAIR.CANOPY, i), x, W.H(wx, d) - 0.3, d, { H: 12 + 8 * tr(), W: 10 + 6 * tr(), rng: tr, col: C.j[Math.floor(tr() * 6)], flower: tr() < 0.3 ? C.flowers[Math.floor(tr() * 4)] : null });
     } else if (f === 2 && r() < 0.6) yield* person(out, x, W.H(wx, d), d, r, { hat: true, arms: 'carry' });
   }
 }
@@ -1873,10 +2506,12 @@ function* villages(ctx, out, W, dLo, dHi, night) {
   }
 }
 // A big cat walking along the forest edge: a tiger (orange, striped, white beneath) or, now and
-// then, a black panther. Long body, low head, a long tail curling up at the tip. Tagged MOVE.FLASH.
-function bigCat(out, x, y0, d, r) {
-  const K = KIND.OTHER, S = 1.75, dir = r() < 0.5 ? -1 : 1, z = -d, black = r() < 0.2;
-  const c = black ? [0.07, 0.07, 0.08] : jitter([0.74, 0.4, 0.09], r, 0.08), dark = black ? [0.04, 0.04, 0.05] : [0.1, 0.07, 0.05];
+// then, a black panther; or (jag) a jaguar, golden with dark rosettes. Long body, low head, a long
+// tail curling up at the tip. Tagged MOVE.FLASH.
+function bigCat(out, x, y0, d, r, jag = false) {
+  tally(jag ? 'jaguar' : 'bigCat', x);
+  const K = KIND.OTHER, S = 1.75, dir = r() < 0.5 ? -1 : 1, z = -d, black = r() < 0.2 && !jag;
+  const c = black ? [0.07, 0.07, 0.08] : jitter(jag ? [0.76, 0.54, 0.2] : [0.74, 0.4, 0.09], r, 0.08), dark = black ? [0.04, 0.04, 0.05] : [0.1, 0.07, 0.05];
   const pale = black ? [0.12, 0.12, 0.13] : [0.76, 0.72, 0.62], shade = mul3(c, 0.72);
   const X = (u) => x + dir * u * S, lr = limb(0.055 * S, d);
   // legs, mid-stride: the far pair a little darker
@@ -1890,7 +2525,12 @@ function bigCat(out, x, y0, d, r) {
   ell(out, X(0.5), y0 + 0.78 * S, z, 0.24 * S, 0.2 * S, 0.18 * S, dir, 0.1, 0, c, K, F);
   ell(out, X(-0.52), y0 + 0.76 * S, z, 0.24 * S, 0.19 * S, 0.18 * S, dir, -0.1, 0, c, K, F);
   // stripes: thin dark bands round the body, closer on the haunch
-  if (!black) for (const u of [0.62, 0.42, 0.24, 0.07, -0.1, -0.27, -0.42, -0.56, -0.68]) {
+  if (jag) for (let k = 0; k < 22; k++) {
+    // rosettes: dark open rings of spots over the flank and the haunch
+    const u = 0.68 - 1.36 * (k + r() * 0.6) / 22, v = (r() - 0.5) * 0.26;
+    ell(out, X(u), y0 + (0.76 + v) * S, z + 0.17 * S * Math.sqrt(1 - 4 * v * v) * 0.9, 0.035 * S, 0.03 * S, 0.02 * S, 1, 0, 0, dark, K, F);
+  }
+  else if (!black) for (const u of [0.62, 0.42, 0.24, 0.07, -0.1, -0.27, -0.42, -0.56, -0.68]) {
     ell(out, X(u + (r() - 0.5) * 0.04), y0 + 0.78 * S, z + 0.03, 0.022 * S, 0.17 * S * (0.75 + 0.3 * r()), 0.17 * S, dir, (r() - 0.5) * 0.5, 0, dark, K, F);
   }
   // neck and head, carried low and forward; white muzzle and cheeks, dark ears
@@ -1898,7 +2538,7 @@ function bigCat(out, x, y0, d, r) {
   ell(out, X(1.06), y0 + 0.76 * S, z, 0.15 * S, 0.13 * S, 0.13 * S, dir, 0, 0, c, K, F);
   ell(out, X(1.18), y0 + 0.71 * S, z + 0.02, 0.07 * S, 0.06 * S, 0.09 * S, dir, 0, 0, pale, K, F);
   for (const sg of [-1, 1]) ell(out, X(1.0), y0 + 0.9 * S, z + sg * 0.09 * S, 0.035 * S, 0.045 * S, 0.035 * S, 0, 1, 0, dark, K, F);
-  if (!black) for (const u of [0.92, 1.02]) ell(out, X(u), y0 + 0.82 * S, z + 0.03, 0.016 * S, 0.08 * S, 0.12 * S, dir, 0.3, 0, dark, K, F);
+  if (!black && !jag) for (const u of [0.92, 1.02]) ell(out, X(u), y0 + 0.82 * S, z + 0.03, 0.016 * S, 0.08 * S, 0.12 * S, dir, 0.3, 0, dark, K, F);
   // the tail: down behind the hocks, then curling up, dark towards the tip
   strutM(out, X(-0.74), y0 + 0.74 * S, z, X(-1.08), y0 + 0.36 * S, z, lr * 0.9, c, 3, K, F);
   strutM(out, X(-1.08), y0 + 0.36 * S, z, X(-1.38), y0 + 0.3 * S, z, lr * 0.8, c, 2, K, F);
@@ -1907,6 +2547,7 @@ function bigCat(out, x, y0, d, r) {
 // A crocodile: basking on the bank (belly down, legs splayed, sometimes gaping) or lying in the
 // river with only its back, head and eyes above the water. Tagged MOVE.FLASH.
 function crocodile(out, x, y0, d, r, afloat) {
+  tally('crocodile', x);
   const K = KIND.OTHER, S = 1.9, dir = r() < 0.5 ? -1 : 1, z = -d, bend = (r() - 0.5) * 0.5;
   const c = jitter([0.3, 0.37, 0.17], r, 0.1), dark = mul3(c, 0.68), pale = [0.66, 0.64, 0.42];
   const X = (u) => x + dir * u * S, Z = (u) => z + bend * u * u * 0.25 * S, lr = limb(0.05 * S, d);
@@ -1949,6 +2590,31 @@ function* rareAnimals(ctx, out, W, X, dLo, dHi) {
     bigCat(out, x, W.H(wx, d) - 0.03, d, r);
     if (log) log.push({ kind: 'cat', wx: Math.round(wx), d: Math.round(d) });
   }
+  // a forest pool in front of the edge, dark and still, ferns round it; a jaguar or a tapir come
+  // down to drink, or a heron fishing (one stretch in three or so of 700 m)
+  for (const { i, wx0 } of cellsAround(ctx, 700, 20)) {
+    const r = makeRng(hashInts(W.ws, 463, i));
+    if (r() > 0.4) continue;
+    const wx = wx0 + 700 * r(), x = wx - ctx.x0;
+    if (x < -12 || x > ctx.length + 12) continue;
+    const cw = Math.min(ctx.x0 + ctx.length, Math.max(ctx.x0, wx));
+    if (xv(X, 'coast', cw) > 0.4 || xv(X, 'forest', cw) < 0.5) continue;
+    const edge = xv(X, 'edge', cw), d = edge - 7, rn = xv(X, 'river', cw);
+    if (d < 34 || d > 140 || d < dLo || d >= dHi || (rn && d > rn - 8)) continue;
+    const y = W.H(wx, d) + 0.04, R = 6 + 4 * r();
+    const s = Math.max(0.3, detail(out, d, 1.2));
+    for (let k = 0; k < Math.round(R * R * 1.2 / (s * s)) + 12; k++) {
+      const a = r() * Math.PI * 2, rr = Math.sqrt(r()) * R;
+      const c = mix3([0.12, 0.16, 0.13], [0.42, 0.5, 0.48], 0.25 * smooth(0.4, 0.9, noise1(wx * 0.3 + k, 7)) + 0.15 * (Math.sin(a) > 0.3 ? 1 : 0));
+      out(x + Math.cos(a) * rr, y + 0.02, -(d + Math.sin(a) * rr * 0.45), s * 1.2, 0.03, s * 0.7, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
+      if (out.due()) yield;
+    }
+    const u = r();
+    if (u < 0.35) bigCat(out, x + (r() - 0.5) * R, y, d - R * 0.45 - 1, r, true);
+    else if (u < 0.75) tapir(out, x + (r() - 0.5) * R, y, d - R * 0.45 - 1.2, r, true), tally('tapir', x);
+    else wader(out, x + (r() - 0.5) * R * 0.6, y, d - R * 0.2, r, WADERS.heron), tally('heron (wading)', x);
+    if (log) log.push({ kind: 'pool', wx: Math.round(wx), d: Math.round(d) });
+  }
   for (const { i, wx0 } of cellsAround(ctx, 90, 6)) {
     const r = makeRng(hashInts(W.ws, 462, i));
     if (r() > 0.3) continue;
@@ -1967,7 +2633,7 @@ function* rareAnimals(ctx, out, W, X, dLo, dHi) {
     if (out.due()) yield;
   }
 }
-// Animals at the forest edge and in the air: troops of monkeys, parrots flying across the clearings.
+// Animals at the forest edge: troops of monkeys on the ground in front of it.
 function* wildlife(ctx, out, W, X, dLo, dHi) {
   for (const { i, wx0 } of cellsAround(ctx, 150, 30)) {
     const r = makeRng(hashInts(W.ws, 441, i));
@@ -1976,14 +2642,90 @@ function* wildlife(ctx, out, W, X, dLo, dHi) {
     const cw = Math.min(ctx.x0 + ctx.length, Math.max(ctx.x0, wx));
     if (xv(X, 'coast', cw) > 0.45) continue;
     const edge = xv(X, 'edge', cw);
-    if (r() < 0.4) {
+    if (r() < 0.55) {
       const d = edge - 3 - 3 * r();
       if (d >= dLo && d < dHi && d > 30) { const n = 3 + Math.floor(r() * 4); for (let k = 0; k < n; k++) monkey(out, x + (r() - 0.5) * 12, W.H(wx, d) - 0.05, d + (r() - 0.5) * 3, r); }
     }
-    if (r() < 0.8) {
-      // in the open, well clear of the forest wall, whose crowns would swallow them
-      const d = Math.min(118, 33 + Math.max(0, Math.min(edge, 150) - 45) * r());
-      if (edge >= 45 && d >= dLo && d < dHi) { const n = 2 + Math.floor(r() * 4), y = W.H(wx, d) + 7 + 9 * r(); const fc = flightCell(wx); for (let k = 0; k < n; k++) parrot(out, fc.wx - ctx.x0 + fc.dir * (4 - k * 1.8 - r()), y + (r() - 0.5) * 1.5, d + (r() - 0.5) * 3, r, fc.dir); }
+    if (out.due()) yield;
+  }
+}
+// The fast fliers: in about a third of the flight cells inland (fewer on the coast) a pair of
+// macaws, a party of parakeets or swifts, a toucan or two, or a kingfisher low over the water,
+// 14 to 45 m out (in front of the forest wall), from just above the bottom of the window to its
+// top, staggered in height and depth. Each band draws the birds whose middle lies in it (a bird's
+// wings reach a metre either side, inside the band's margin). Everything of a bird keeps within
+// 50 m of the track and within 10 m of its cell's middle along the line (kit FLIGHT.FAST).
+function* fastFlocks(ctx, out, W, X, dLo, dHi) {
+  for (const { i } of cellsAround(ctx, FLY_CELL, 12)) {
+    const fc = flightCell(i * FLY_CELL);
+    const x = fc.wx - ctx.x0;
+    if (x < -12 || x > ctx.length + 12) continue;
+    const r = makeRng(hashInts(W.ws, 501, i));
+    const cw = Math.min(ctx.x0 + ctx.length, Math.max(ctx.x0, fc.wx));
+    const c = xv(X, 'coast', cw), inland = c < 0.5;
+    if (r() > (inland ? 0.36 : 0.22)) continue;
+    const edge = xv(X, 'edge', cw), shore = xv(X, 'shore', cw), rn = xv(X, 'river', cw);
+    // how far out they may fly: in front of the forest wall inland, anywhere on the coast
+    const dMax = Math.min(45, inland && xv(X, 'forest', cw) > 0.5 ? edge - 4 : 45), dMin = 14;
+    if (dMax < dMin + 2) continue;
+    const u = r();
+    let sp, n;
+    if (inland) {
+      if (rn > 0 && rn < 40 && u < 0.3) { sp = FASTB.kingfisher; n = 1 + (r() < 0.3 ? 1 : 0); }
+      else if (u < 0.3) { sp = r() < 0.6 ? FASTB.scarlet : FASTB.greenwing; n = r() < 0.6 ? 2 : 3 + Math.floor(r() * 3); }
+      else if (u < 0.48) { sp = FASTB.blueyellow; n = r() < 0.6 ? 2 : 3 + Math.floor(r() * 2); }
+      else if (u < 0.72) { sp = FASTB.parakeet; n = 4 + Math.floor(r() * 4); }
+      else if (u < 0.88) { sp = FASTB.toucan; n = 1 + Math.floor(r() * 3); }
+      else { sp = FASTB.swift; n = 3 + Math.floor(r() * 5); }
+    } else {
+      if (u < 0.3 && shore < 44) { sp = FASTB.kingfisher; n = 1; }
+      else if (u < 0.6) { sp = FASTB.swift; n = 3 + Math.floor(r() * 5); }
+      else if (u < 0.82) { sp = FASTB.parakeet; n = 4 + Math.floor(r() * 4); }
+      else { sp = r() < 0.5 ? FASTB.scarlet : FASTB.blueyellow; n = 2; }
+    }
+    const d0 = dMin + (dMax - dMin) * r();
+    for (let k = 0; k < n; k++) {
+      // (every random value is drawn before the band test, so both bands agree on each bird)
+      const along = (n === 1 ? 0 : (k / (n - 1) - 0.5) * 11) + (r() - 0.5) * 2;
+      const d = clamp(d0 + (r() - 0.5) * 9, dMin, dMax);
+      const g = W.H(fc.wx + along, d);
+      // from just above the window's bottom edge (or the ground) to near its top
+      const lo = Math.max(g + 2.2, 2.6 - 0.44 * d + 1.5), hi = 2.6 + 0.4 * d - 1.5;
+      let y = sp === FASTB.kingfisher ? lo + 0.15 * (hi - lo) * r() : sp === FASTB.swift ? lo + (hi - lo) * (0.55 + 0.45 * r()) : lo + (hi - lo) * r();
+      y = Math.min(y, hi);
+      if (d < dLo || d >= dHi) continue;
+      fastBird(out, x + clamp(along, -7.5, 7.5), y, d, r, fc.dir, sp);
+      tally(sp === FASTB.scarlet || sp === FASTB.greenwing || sp === FASTB.blueyellow ? 'macaw' : sp === FASTB.parakeet ? 'parakeet' : sp === FASTB.toucan ? 'toucan (flying)' : sp === FASTB.swift ? 'swift' : 'kingfisher', x);
+    }
+    if (out.due()) yield;
+  }
+}
+// Butterflies near the line: a morpho or two flashing blue along the forest edge and the verge, and
+// clouds of small yellow, orange and white ones over the flowers (FLIGHT.BURST: they drift along
+// the line at half the train's speed, so each keeps within 10 m of its cell's middle and 120 m of
+// the track).
+function* butterflies(ctx, out, W, X, dLo, dHi) {
+  for (const { i } of cellsAround(ctx, FLY_CELL, 12)) {
+    const fc = flightCell(i * FLY_CELL);
+    const x = fc.wx - ctx.x0;
+    if (x < -12 || x > ctx.length + 12) continue;
+    const r = makeRng(hashInts(W.ws, 502, i));
+    const cw = Math.min(ctx.x0 + ctx.length, Math.max(ctx.x0, fc.wx));
+    const c = xv(X, 'coast', cw);
+    if (r() > (c < 0.5 ? 0.4 : 0.15)) continue;
+    const edge = c < 0.5 ? xv(X, 'edge', cw) : 40;
+    const morpho = r() < 0.5;
+    const n = morpho ? 1 + Math.floor(r() * 2) : 5 + Math.floor(r() * 7);
+    const d0 = morpho ? 9 + Math.min(edge - 10, 30) * r() : Math.max(9, Math.min(edge - 2, 40) - 6 * r());
+    const cols = [[0.8, 0.72, 0.1], [0.8, 0.45, 0.08], [0.8, 0.79, 0.74], [0.78, 0.62, 0.12]];
+    const col = cols[Math.floor(r() * cols.length)];
+    for (let k = 0; k < n; k++) {
+      const along = (r() - 0.5) * (morpho ? 10 : 6), d = d0 + (r() - 0.5) * (morpho ? 4 : 3);
+      const y = W.H(fc.wx + along, d) + (morpho ? 1.2 + 2.5 * r() : 0.8 + 2.2 * r());
+      const cc = r() < 0.3 ? cols[Math.floor(r() * cols.length)] : col;
+      if (d < dLo || d >= dHi) continue;
+      butterfly(out, x + along, y, d, r, fc.dir, morpho ? null : cc, morpho ? 3 : 2.5);
+      tally(morpho ? 'morpho' : 'butterfly', x);
     }
     if (out.due()) yield;
   }
@@ -2005,6 +2747,17 @@ function* riverSide(ctx, out, W, X, dLo, dHi) {
     if (r() < 0.04) {
       const rw = xv(X, 'riverW', cw), bd = rn + rw * (0.2 + 0.5 * r());
       if (bd >= dLo && bd < dHi) yield* buffalo(out, x, W.H(wx, bd) - 0.9 - 0.4, bd, r, true);
+    }
+    // capybaras grazing on the near bank, a family at a time; egrets and herons in the shallows
+    if (r() < 0.07) {
+      const n = 2 + Math.floor(r() * 4), bd = rn - 2 - 2 * r();
+      for (let k = 0; k < n; k++) {
+        const cd = bd + (r() - 0.5) * 2, cx = x + (r() - 0.5) * 9;
+        if (cd >= dLo && cd < dHi && cd > 30) { capybara(out, cx, W.H(ctx.x0 + cx, cd) - 0.02, cd, r); tally('capybara', cx); }
+      }
+    } else if (r() < 0.05) {
+      const bd = rn + 1 + 2 * r();
+      if (bd >= dLo && bd < dHi && bd > 30) { wader(out, x, W.H(wx, bd) - 0.9, bd, r, r() < 0.6 ? WADERS.egret : WADERS.heron); tally('egret/heron (wading)', x); }
     }
   }
   for (const { i } of cellsAround(ctx, BCELL, 40)) {
@@ -2080,7 +2833,7 @@ function* waterfall(ctx, out, W, f, r, fromCloud = false) {
     for (let k = 0; k < nTop; k++) {
       const a = ((k + 0.5) / nTop * 2 - 1) * 1.3, p = P(a, 1);
       const tr = makeRng(hashInts(salt, k));
-      yield* jungleTree(ctx, out, p[0], p[1] - 3, -p[2] + 5 + 6 * tr(), { H: 15 + 8 * tr(), W: 13 + 6 * tr(), rng: tr, col: C.j[Math.floor(tr() * 6)] });
+      yield* jungleTree(ctx, gOut(out, PAIR.CANOPY, k), p[0], p[1] - 3, -p[2] + 5 + 6 * tr(), { H: 15 + 8 * tr(), W: 13 + 6 * tr(), rng: tr, col: C.j[Math.floor(tr() * 6)] });
     }
     const top = P(0, 1);
     yield* blob(ctx, out, x, top[1] + 8, -top[2] + 45, Wd * 0.75, 9, 35, { n: clamp(Math.round(Wd * 60 / (s * s)), 40, 900), color: C.j[3], rng: r, kind: KIND.HEDGE, inner: 0.4, clump: 0.4 });
@@ -2124,7 +2877,62 @@ function* giants(ctx, out, W, X, dLo, dHi) {
     const cw = Math.min(ctx.x0 + ctx.length, Math.max(ctx.x0, wx));
     const d = dLo + (dHi - dLo) * Math.pow(r(), 1.5);
     if (xv(X, 'forest', cw) < 0.5 || d < xv(X, 'edge', cw) + 30 || d > xv(X, 'fEnd', cw) - 30) continue;
-    yield* giantTree(ctx, out, x, W.H(wx, d), d, r);
+    yield* giantTree(ctx, gOut(out, PAIR.GIANT, i), x, W.H(wx, d), d, r);
+  }
+}
+// Emergent crowns standing clear above the canopy, from behind the edge rows to a kilometre and a
+// half: separate crowns (a shaded body under a lit cap, a dark gap round it), so the distant forest
+// answers the beat crown by crown while its continuous mass (the fill) stays still. Green ones on
+// one pair of groups, flowering ones (yellow ipe, pink, flame orange) on the other; neighbours along
+// a row alternate. Rows of distance are fixed in the world (ROWS), so near and mid agree.
+const ROWS = (() => { const a = []; for (let d = 45; d < 3000; d += 14 + 0.04 * d) a.push(d); return a; })();
+const BLOOMS = [[0.8, 0.7, 0.1], [0.8, 0.45, 0.62], [0.8, 0.36, 0.08], [0.74, 0.3, 0.5]];
+function* emergents(ctx, out, W, X, dLo, dHi) {
+  for (let k = 0; k < ROWS.length; k++) {
+    const d0 = ROWS[k];
+    if (d0 < dLo - 30 || d0 >= dHi) continue;
+    const cs = 14 + 0.04 * d0;
+    for (const { i, wx0 } of cellsAround(ctx, cs, cs)) {
+      const r = makeRng(hashInts(W.ws, 520, k, i));
+      if (r() > 0.3) continue;
+      const wx = wx0 + cs * (0.15 + 0.7 * r()), x = wx - ctx.x0, d = d0 + cs * (r() - 0.5) * 0.6;
+      if (d < dLo || d >= dHi || x < -cs || x > ctx.length + cs) continue;
+      const cw = Math.min(ctx.x0 + ctx.length, Math.max(ctx.x0, wx));
+      if (xv(X, 'forest', cw) < 0.5 || d < xv(X, 'edge', cw) + 22 || d > xv(X, 'fEnd', cw) - 20) continue;
+      const bloom = r() < 0.14;
+      const col = bloom ? BLOOMS[Math.floor(r() * BLOOMS.length)] : mix3(C.j[Math.floor(r() * 6)], C.j[4], 0.25 * r());
+      const go = gOut(out, bloom ? PAIR.BLOOM : PAIR.GREEN, i + k);
+      const Wc = (9 + 7 * r()) * (1 + d / 2500), y = W.H(wx, d) + 30 + 9 * r() + Wc * 0.25;
+      const px = 1158 * Wc / d;                                   // its width on screen, pixels at 1080p
+      const n = clamp(Math.round(px * px / 50 * out.density), 5, 90);
+      // a trunk only where it shows (near), then the shaded body and the lit cap
+      if (d < 300) strut(go, x, y - Wc * 0.9, -d, x, y - Wc * 0.2, -d, Math.max(0.35, 0.0015 * d), mul3(C.trunk, 0.9), 3, 1, KIND.TREE);
+      yield* blob(ctx, go, x, y, d, Wc * 0.44, Wc * 0.26, Wc * 0.36, { n: Math.max(3, Math.round(n * 0.55)), color: mul3(col, 0.62), rng: r, kind: KIND.TREE, inner: 0.3, clump: 0.3 });
+      yield* blob(ctx, go, x - Wc * 0.06, y + Wc * 0.12, d - Wc * 0.08, Wc * 0.36, Wc * 0.16, Wc * 0.28, { n: Math.max(2, Math.round(n * 0.45)), color: mul3(col, 1.12), rng: r, kind: KIND.TREE, inner: 0.15, clump: 0.4 });
+    }
+    if (out.due()) yield;
+  }
+}
+// Flowering shrubs in the scrub between the line and the beach: hibiscus and bougainvillea, and
+// sea grape, in grove groups that contrast with the palms (their flowers in the chorus).
+function* coastFlowers(ctx, out, W, X, dLo, dHi) {
+  for (const { i, wx0 } of cellsAround(ctx, 22, 6)) {
+    const r = makeRng(hashInts(W.ws, 419, i));
+    if (r() > 0.45) continue;
+    const wx = wx0 + 22 * r(), x = wx - ctx.x0;
+    if (x < -6 || x > ctx.length + 6) continue;
+    const cw = Math.min(ctx.x0 + ctx.length, Math.max(ctx.x0, wx));
+    if (xv(X, 'coast', cw) < 0.6) continue;
+    const back = xv(X, 'shore', cw) - xv(X, 'beach', cw);            // where the sand ends, toward the line
+    const d = back - 2 - 20 * r();
+    if (d < 9 || d < dLo || d >= dHi) continue;
+    const u = r();
+    const go = gOut(out, PAIR.UNDER, i);
+    if (u < 0.7) yield* floweringShrub(ctx, go, x, W.H(wx, d) - 0.1, d, r, r() < 0.45 ? 'bougain' : 'hibiscus');
+    else {
+      const bs = detail(out, d, 1.3), w = 3 + 3 * r(), h = 2 + 2 * r();
+      yield* blob(ctx, go, x, W.H(wx, d) + h * 0.45, d, w / 2, h * 0.55, w * 0.35, { n: clamp(Math.round(w * h * 1.6 / (bs * bs)), 8, 160), color: [0.26, 0.42, 0.14], rng: r, kind: KIND.HEDGE, inner: 0.4, clump: 0.6 });
+    }
   }
 }
 // The volcano's plume: puffs rising from the crater and leaning off downwind (MOVE.VAPOUR).
@@ -2177,7 +2985,7 @@ function* tallPalms(ctx, out, W, dLo, dHi, amount) {
     }
     const p = palmDesc(r, x, y, d, 1, 8 + 3 * r());
     p.ld = (r() - 0.5) * 0.1;
-    yield* coconutPalm(ctx, out, p, { kind: KIND.SURREAL, frondK: 4.5, thick: 4.5 });
+    yield* coconutPalm(ctx, gOut(out, PAIR.PALM, i), p, { kind: KIND.SURREAL, frondK: 4.5, thick: 4.5 });
   }
 }
 // Scale: flowers the size of houses opening on top of the forest-edge crowns: five broad petals,
@@ -2238,7 +3046,7 @@ function* floatingIslets(ctx, out, W, X, dLo, dHi, amount) {
       const a = r() * Math.PI * 2, rr = r() * R * 0.5;
       const p = palmDesc(r, x + Math.cos(a) * rr, y - 0.3, d + Math.sin(a) * rr * 0.7, 1);
       p.ld = (r() - 0.5) * 0.3;
-      yield* coconutPalm(ctx, out, p, { kind: KIND.SURREAL });
+      yield* coconutPalm(ctx, gOut(out, PAIR.PALM2, i + k), p, { kind: KIND.SURREAL });
     }
   }
 }
@@ -2316,7 +3124,11 @@ function* trackside(ctx0, emit) {
   yield* poles(ctx, out);
   yield* rain(ctx, out, X, 6, 30, 5000);
   // the forest edge and what stands in front of it, where it comes close
+  // the fast fliers and the butterflies first (a few splats each, never squeezed out)
+  yield* fastFlocks(ctx, out, W, X, 14, 30);
+  yield* butterflies(ctx, out, W, X, 8, 30);
   yield* forestEdge(ctx, out, W, X, 8, 29);
+  yield* coastFlowers(ctx, out, W, X, 8, 29);
   yield* fields(ctx, out, W, X, 8, 29);
   // low things on the beach and the verge (blur-friendly: lying along the line or low and round)
   for (const { i, wx0 } of cellsAround(ctx, 8, 2)) {
@@ -2340,7 +3152,7 @@ function* trackside(ctx0, emit) {
         // ferns and broad-leaved plants on the verge
         const bs = detail(out, d, 1.3), w = 1.5 + 2 * r(), h = 0.8 + 1.0 * r();
         yield* blob(ctx, out, x, W.H(wx, d) + h * 0.35, d, w / 2, h * 0.6, w * 0.35, { n: clamp(Math.round(w * h * 1.8 / (bs * bs)), 8, 160), color: mix3(C.j[2], C.j[4], r()), rng: r, kind: KIND.HEDGE, inner: 0.4 });
-      } else if (u < 0.38 && d > 12 && Math.round(xv(X, 'field', wx)) !== 1) yield* bananaPlant(ctx, out, x, W.H(wx, d) - 0.1, d, r);
+      } else if (u < 0.38 && d > 12 && Math.round(xv(X, 'field', wx)) !== 1) yield* bananaPlant(ctx, gOut(out, PAIR.UNDER, i), x, W.H(wx, d) - 0.1, d, r);
     }
     if (out.n > out.limit) break;
   }
@@ -2370,11 +3182,16 @@ function* near(ctx0, emit) {
   yield* shoreLine(ctx, out, W, X, lo, hi);
   // inland
   yield* villages(ctx, out, W, lo, hi, night);
-  yield* forestEdge(ctx, out, W, X, 29, hi);
-  yield* fields(ctx, out, W, X, 29, hi);
-  yield* riverSide(ctx, out, W, X, lo, hi);
+  // animals before the forest, so the band's prop budget never squeezes them out
+  yield* fastFlocks(ctx, out, W, X, lo, 50);
+  yield* butterflies(ctx, out, W, X, lo, 45);
   yield* wildlife(ctx, out, W, X, lo, hi);
   yield* rareAnimals(ctx, out, W, X, lo, hi);
+  yield* riverSide(ctx, out, W, X, lo, hi);
+  yield* forestEdge(ctx, out, W, X, 29, hi);
+  yield* coastFlowers(ctx, out, W, X, 29, hi);
+  yield* fields(ctx, out, W, X, 29, hi);
+  yield* emergents(ctx, out, W, X, lo, hi);
   // level 1
   if ((dz.scale || 0) > 0) yield* tallPalms(ctx, out, W, lo, hi, dz.scale);
   if ((dz.logic || 0) > 0) yield* skyFish(ctx, out, W, X, lo, hi, dz.logic);
@@ -2400,6 +3217,7 @@ function* mid(ctx0, emit) {
   yield* surfLine(ctx, out, W, X, lo, hi);
   yield* waterfalls(ctx, out, W, 200, hi);     // (all of them: the cliffs stand 230 m out and more)
   yield* giants(ctx, out, W, X, lo, 1400);
+  yield* emergents(ctx, out, W, X, lo, 1600);
   out.limit = Infinity;
   yield* fillSurf(ctx, out, W, X, { power: 1.25, cover: 3, maxR: 0.05, canopyFrom: 0, glint: 0.03, rainGrey: 0.35 });
 }
@@ -2424,9 +3242,10 @@ export const tropicsBiome = {
   slots: { dawn: 0.3, day: 0.38, dusk: 0.32 },
   // the trackside is mostly beach or verge below the window; the sea and the forest need the rest
   shares: { trackside: 0.15, near: 0.43, mid: 0.26, far: 0.16 },
-  // palms (KIND.TREE) and buildings answer the beat; the jungle (KIND.HEDGE) and the land stay
-  // still; boats, the ferry, stalls, nets and balls are rigid (MOVE.STILL); people and animals MOVE.FLASH (they brighten, they do not swell). Lights always do.
-  beatKinds: [KIND.TREE, KIND.BUILDING],
+  // buildings swell together on the beat; every tree, palm and big-leaved plant answers in turns
+  // through its own grove group (gOut), so KIND.TREE is not here: a tree splat left untagged stays
+  // still rather than swelling in unison. The land stays still. Lights always answer.
+  beatKinds: [KIND.BUILDING],
   sky: { stars: 1.15, deep: 0.4, milkyWay: 0.5 },
   generators: { trackside, near, mid, far },
 };

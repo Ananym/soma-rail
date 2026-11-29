@@ -43,16 +43,30 @@
 // so that they and their cypresses are seen.
 //
 // Budgets in the near band: the dreamlike things, life and sites first (up to 45% of the count),
-// then the trees (16% more, shared by size on screen), then the rows (what is left down to 8%,
-// drawn coarser to fit: rowCoarse), then the ground fill with the rest (at least a quarter).
+// then the trees (16% more, shared by size on screen), then the poppies and the rows of vines,
+// sunflowers and wheat (what is left down to 8%, drawn coarser to fit: rowCoarse), then the ground
+// fill with the rest (at least a quarter).
 // globalThis.__tuscanyLog collects what is drawn where, and 'FULL <stage>' when a stage used up its
 // share (nothing should: see scan scripts).
 //
-// The beat: trees, buildings and lights answer it (beatKinds); vehicles, crates, barrels and bales
-// tag their own splats with MOVE.STILL (rigid: nothing on the beat); people and animals flash (MOVE.FLASH), the hovering kestrel
+// The beat, in turns (never everything at once): every plant answers through a grove or chorus tag
+// of its own (see PAIR and withGrove). Each kind of tree takes a pair of grove groups two apart and
+// each tree one of the pair from its place, so neighbours alternate: olives (and the olive crowns of
+// the fill) in a checkerboard on their grove's grid, wood-edge oaks and pines on theirs, cypresses
+// alternating along every avenue, road line, windbreak (cypressRows) and site, each avenue on a pair
+// of its own; poplars along the river and the streams in turn. The vines go by a checkerboard of row
+// and run (VRUN metres between posts), each vineyard on its own pair, in 3D and in the fill alike;
+// the far woods of the mid band by patches of a world grid about a crown across. Small things are a
+// chorus: sunflowers and poppies by patch (one colour each), roses at the row ends, box hedges and
+// lemon trees in the villa gardens. Uncut wheat near the line sways (wheatEars). The dark interior
+// of a near wood (a continuous mass behind its edge trees) stays still, as do the pergolas.
+// Buildings that stand alone and lights answer the plain beat (beatKinds); a hill town and a
+// village answer in turns, house by house in a checkerboard, towers and walls on the other pair.
+// Vehicles, crates, barrels and bales tag their own splats with MOVE.STILL (rigid: nothing on the
+// beat); people and animals flash (MOVE.FLASH), the hovering kestrel
 // too (it holds its place over the ground, so it is not carried along); cyclists ride (MOVE.RIDE)
 // where the white road runs straight and level for sixty metres either way, and stand still
-// (FLASH) elsewhere; swallows fly (MOVE.FLY). The vines, the ground and the hills stay still.
+// (FLASH) elsewhere; swallows fly (MOVE.FLY). The ground and the hills stay still.
 // Not built: dry-stone terraces, and the dreamlike second low sun (a biome cannot draw in the sky).
 //
 // Surreal dials (all 0 at level 0, so level 0 shows none of this):
@@ -65,7 +79,7 @@ import { makeTerrain } from '../terrain.js';
 import {
   KIND, MOVE, makeOut, worldSeed, worldRng, cellsAround, detail, shade, jitter, mul3, mix3, smooth,
   clamp, lerp, quatYaw, quatRoll, quatMul, quatXTo, rotY, SUN,
-  overheadLine, flightCell, rideCell, flyBody, flyWing, Q_ID, floatingIsland,
+  overheadLine, flightCell, rideCell, flyBody, flyWing, Q_ID, floatingIsland, grove, chorus, swayBlob,
 } from './kit.js';
 
 const PAL = {
@@ -229,6 +243,21 @@ function* panel(out, o, u, v, lu, lv, s, colorAt, kind, rng, thick = 0.12, move 
 // An out() that tags every splat with a motion class (unless one is given).
 function withMove(out0, move) {
   const o = (x, y, z, sx, sy, sz, r, g, b, op = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, mv = 0) => out0(x, y, z, sx, sy, sz, r, g, b, op, qx, qy, qz, qw, kind, mv || move);
+  o.due = out0.due; o.density = out0.density; o.detailK = out0.detailK; o.limit = out0.limit;
+  return o;
+}
+// The beat in turns (kit.js GROVE and CHORUS). Unison reads as nothing: what shows is neighbours
+// that differ. Each kind of plant takes a pair of grove groups two apart (never lit on the same beat:
+// every beat lights one of each pair) and each plant one of its pair from its place, so that
+// neighbours alternate. Every splat of a plant carries its plant's one group.
+//   pair 0 = groups 0 and 2, pair 1 = groups 1 and 3
+const PAIR = { cypress: 0, poplar: 0, oak: 0, olive: 1, pine: 1, vine: 0, wood: 0, woodPine: 1, town: 0 };
+const pairG = (pair, side) => (pair & 1) + 2 * (side & 1);
+// An out() that tags every splat of one thing with grove group g, except lights (they answer the
+// beat by themselves) and splats that name their own motion.
+function withGrove(out0, g) {
+  const mv = grove(g);
+  const o = (x, y, z, sx, sy, sz, r, g2, b, op = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, m = 0) => out0(x, y, z, sx, sy, sz, r, g2, b, op, qx, qy, qz, qw, kind, m || (kind === KIND.LIGHT ? 0 : mv));
   o.due = out0.due; o.density = out0.density; o.detailK = out0.detailK; o.limit = out0.limit;
   return o;
 }
@@ -836,7 +865,12 @@ function* fillView(ctx, out, W, opts = {}) {
         const q = quatXTo(p.ca, 0, -p.sa);
         if (onRow && p.stand) {
           const hgt = Math.max(0.3, p.lift * 0.75);
-          out(x, y + p.lift, -d, len, Math.max(hgt, wid * 0.5), wid, cc[0] * jj, cc[1] * jj, cc[2] * jj, 1, q[0], q[1], q[2], q[3], KIND.GROUND);
+          // the beat in turns, as near the line: a vineyard's rows in a checkerboard of row and run
+          // (the runs as much longer as the rows are drawn wider apart), sunflowers by patch
+          const pl = p.p, sAl = wx * p.ca + d * p.sa;
+          const mv = t === T.VINE ? grove(pairG((pl.seed >>> 9) & 1, ts + Math.floor(sAl / (VRUN * p.pitch / pl.pitch))))
+            : chorus(hashInts(pl.seed, ts >> 1, Math.floor(sAl / 3.5)) & 7);
+          out(x, y + p.lift, -d, len, Math.max(hgt, wid * 0.5), wid, cc[0] * jj, cc[1] * jj, cc[2] * jj, 1, q[0], q[1], q[2], q[3], KIND.HEDGE, mv);
         } else {
           out(x, y + 0.04, -d, len, Math.max(0.02, wid * 0.15), wid, cc[0] * jj, cc[1] * jj, cc[2] * jj, 1, q[0], q[1], q[2], q[3], KIND.GROUND);
         }
@@ -863,7 +897,9 @@ function* fillView(ctx, out, W, opts = {}) {
           const fu = tu - Math.round(tu), fv = tv - Math.round(tv);
           if (r > p.pitch * 0.5 ? rng() < 0.45 : fu * fu + fv * fv < 0.09) {
             const k3 = 0.8 + 0.3 * rng();
-            out(x, y + 2.4, -d, Math.max(r, 2.2), Math.max(r * 0.7, 1.6), Math.max(r * 0.8, 2.0), C.olive[0] * k3, C.olive[1] * k3, C.olive[2] * k3, 1, 0, 0, 0, 1, KIND.GROUND);
+            // (each crown in a checkerboard on the grove's grid, as the olives nearer the line)
+            const mv = grove(pairG(PAIR.olive, Math.round(tu) + Math.round(tv)));
+            out(x, y + 2.4, -d, Math.max(r, 2.2), Math.max(r * 0.7, 1.6), Math.max(r * 0.8, 2.0), C.olive[0] * k3, C.olive[1] * k3, C.olive[2] * k3, 1, 0, 0, 0, 1, KIND.TREE, mv);
             if (out.due()) yield;
             continue;
           }
@@ -892,6 +928,7 @@ function* fillView(ctx, out, W, opts = {}) {
 // One ground sample in a wood: nearby, a dark splat somewhere between the floor and the canopy (the
 // trees at the wood's edge are drawn one by one in front of it); far off, where a splat is the size
 // of a tree, a rounded crown of oak (or the flat top of an umbrella pine) lit on its sunward side.
+const WOOD_CELL = [12, 20, 32, 50, 80, 120, 160, 200];   // (by distance: 400 m, 800 m, 1.6 km, ...)
 function emitWood(out, W, x, wx, y, d, r, f, rng, far) {
   const u = rng();
   const pine = noise2(wx / 300, d / 300, W.ws + 371) > 0.62;
@@ -905,12 +942,17 @@ function emitWood(out, W, x, wx, y, d, r, f, rng, far) {
   }
   const base = pine ? C.pine : C.oak, tip = pine ? C.pineLit : C.oakLit;
   const hh = Math.max(H, r * 1.4) * (0.8 + 0.4 * rng());
+  // (far off, the wood answers the beat in turns by patches about a crown or two across, in a
+  // checkerboard of a world grid, oak and pine each on its own pair: the canopy ripples rather than
+  // swelling as one lump)
+  const cs = WOOD_CELL[Math.min(7, Math.max(0, Math.round(Math.log2(d / 400))))];
+  const mv = grove(pairG(pine ? PAIR.woodPine : PAIR.wood, Math.floor(wx / cs) + Math.floor(d / cs)));
   if (u < 0.55) {
     const k = 0.55 + 0.5 * rng(), w = Math.max(r * 0.9, hh * 0.3);
-    out(x, y + hh * 0.45, -d, w, hh * (pine ? 0.22 : 0.36), w, base[0] * k, base[1] * k, base[2] * k, 1, 0, 0, 0, 1, KIND.HEDGE);
+    out(x, y + hh * 0.45, -d, w, hh * (pine ? 0.22 : 0.36), w, base[0] * k, base[1] * k, base[2] * k, 1, 0, 0, 0, 1, KIND.HEDGE, mv);
   } else {
     const k = 0.6 + 0.5 * rng(), w = Math.max(r * 0.6, hh * 0.24);
-    out(x - w * 0.2, y + hh * (pine ? 0.75 : 0.68), -(d - w * 0.2), w, hh * 0.2, w, tip[0] * k, tip[1] * k, tip[2] * k, 1, 0, 0, 0, 1, KIND.HEDGE);
+    out(x - w * 0.2, y + hh * (pine ? 0.75 : 0.68), -(d - w * 0.2), w, hh * 0.2, w, tip[0] * k, tip[1] * k, tip[2] * k, 1, 0, 0, 0, 1, KIND.HEDGE, mv);
   }
 }
 // The trackside's ground: plain samples by plan area.
@@ -1118,17 +1160,24 @@ function* drawPlan(ctx, out, plan, budget) {
     Bq -= t.n; wLeft -= t.w;
   }
   for (const t of plan) {
-    yield* TREE_FN[t.type](ctx, out, t.x, t.d, { ...t.opts, n: t.n });
+    // (every splat of the tree, trunk and crown, in its one grove group)
+    yield* TREE_FN[t.type](ctx, withGrove(out, t.g), t.x, t.d, { ...t.opts, n: t.n });
     if (out.due()) yield;
   }
 }
 // One tree for the plan. type: 'cypress', 'poplar', 'olive', 'pine', 'oak'; H its height.
+// opts.side (0 or 1) picks which of its kind's pair of grove groups the tree answers in (callers
+// that lay trees in rows or on a grid alternate it, so neighbours differ); left out, it comes from
+// a hash of the tree's place. opts.pair overrides the kind's pair (an avenue takes its own).
 function planTree(ctx, out, W, type, wx, d, H, opts = {}) {
   const Wd = type === 'cypress' ? H * 0.13 : type === 'poplar' ? H * 0.2 : type === 'olive' ? H * 1.05 : type === 'pine' ? H * 0.75 : H * 0.85;
   const Hs = type === 'pine' ? H * 0.45 : H;
   const nMax = Math.max(1, Math.round(treeN(out, d, Hs, Wd) * (opts.detail || 1)));
   const y = opts.y != null ? opts.y : W.H(wx, d) - 0.15;
-  return { type, x: wx - ctx.x0, d, w: (Hs * Wd) / (d * d), nMax, opts: { rng: makeRng(hashInts(W.ws, 921, Math.round(wx * 8), Math.round(d * 8))), height: H, y, kind: opts.kind, poplar: type === 'poplar', color: opts.color } };
+  const h = hashInts(W.ws, 921, Math.round(wx * 8), Math.round(d * 8));
+  const side = opts.side != null ? opts.side : (h >>> 7) & 1;
+  const g = pairG(opts.pair != null ? opts.pair : PAIR[type], side);
+  return { type, x: wx - ctx.x0, d, g, w: (Hs * Wd) / (d * d), nMax, opts: { rng: makeRng(h), height: H, y, kind: opts.kind, poplar: type === 'poplar', color: opts.color } };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1206,6 +1255,7 @@ function* rowPoints(W, e, step, dLo, dHi, m) {
 // a stouter post at the row ends and a rose bush at the end facing the line; bunches of grapes
 // hanging under the canopy on the nearest rows (black, red, or gold-green in a white-wine plot),
 // already picked in the rows behind the pickers of a plot at harvest.
+const VRUN = 6.5;      // metres of a row that answer the beat together (a run between posts)
 function vineStep(p, dm, out, f = 1) { return clamp(0.0085 * dm * f / Math.sqrt(out.density), 0.3, 4); }
 // How coarse the rows of this chunk must be drawn to keep within `budget` splats: 1, 1.5, 2 or 3
 // (so neighbouring chunks mostly agree). Estimated from the boxes the plots were seen in.
@@ -1213,9 +1263,10 @@ function rowCoarse(out, plots, dLo, dHi, budget) {
   let est = 0;
   for (const e of plots) {
     const p = e.p;
-    if ((p.t !== PK.VINE && p.t !== PK.SUN) || e.da >= dHi || e.db < dLo) continue;
+    if ((p.t !== PK.VINE && p.t !== PK.SUN && p.t !== PK.WHEAT) || e.da >= dHi || e.db < dLo) continue;
     const dm = PLOT_D0 * Math.pow(PLOT_K, p.vi + 0.5);
     const area = (e.xb - e.xa) * (Math.min(dHi, e.db) - Math.max(dLo, e.da)) * 0.6;
+    if (p.t === PK.WHEAT) { const st = clamp(0.006 * dm / Math.sqrt(out.density), 0.3, 1.6); est += area / (st * st); continue; }
     est += (area / p.pitch) / vineStep(p, dm, out) * (p.t === PK.SUN ? 2.5 : p.age < 0.6 ? 1 : 4.6);
   }
   const f = est / Math.max(1, budget);
@@ -1239,9 +1290,13 @@ function* vineRows(ctx, out, W, plots, dLo, dHi, coarse = 1) {
     const picked = p.harvest ? harvestRow(p) : -1e9;
     const postEvery = Math.max(1, Math.round(5.6 / step));
     const pr = Math.max(0.045, thin(dm, 0.9));
+    const vp = (p.seed >>> 9) & 1;      // (each vineyard its pair, so that two side by side differ)
     for (const pt of rowPoints(W, e, step, Math.max(dLo, e.da), hi, 1.4)) {
       const { ti, k, wx, d, end, near } = pt;
       const h = hashInts(p.seed, ti, k) >>> 0;
+      // the beat in turns: runs of a vine or two between posts, in a checkerboard of row and run, so
+      // that rows running away from the line alternate row by row and rows along it run by run
+      const gv = grove(pairG(vp, ti + Math.floor(k * step / VRUN)));
       const u1 = (h & 1023) / 1024, u2 = ((h >>> 10) & 1023) / 1024, u3 = ((h >>> 20) & 1023) / 1024;
       const y = W.H(wx, d), x = wx - ctx.x0, z = -d;
       const yel = smooth(0.55, 0.85, noise2(wx / 70, d / 50, W.ws + 361));
@@ -1253,28 +1308,28 @@ function* vineRows(ctx, out, W, plots, dLo, dHi, coarse = 1) {
         // a young vine: a small bush on its stake
         if (k % 2 === 0) {
           const c = mul3(mix3(base, C.vineLit, 0.3), 0.8 + 0.3 * u1);
-          out(x, y + 0.45, z, 0.26, 0.24, 0.22, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.HEDGE);
+          out(x, y + 0.45, z, 0.26, 0.24, 0.22, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.HEDGE, gv);
           bar(out, x, y, z, x, y + 1.1, z, Math.max(0.03, thin(d, 0.6)), C.post, 1, KIND.FENCE);
         }
       } else {
         const cd = mul3(base, 0.42);
-        out(x, y + 1.18 * a, z, len, 0.4 * a, 0.17, cd[0], cd[1], cd[2], 1, q[0], q[1], q[2], q[3], KIND.HEDGE);
+        out(x, y + 1.18 * a, z, len, 0.4 * a, 0.17, cd[0], cd[1], cd[2], 1, q[0], q[1], q[2], q[3], KIND.HEDGE, gv);
         for (const sg of [1, -1]) {
           const lt = sg > 0 ? litP : litM, off = 0.2 + 0.05 * u2;
           const yy = y + (0.98 + 0.42 * (sg > 0 ? u1 : u2)) * a;
           let c = mix3(base, C.vineLit, lt * 0.75);
           c = mul3(c, (0.66 + 0.45 * lt) * (0.86 + 0.26 * (sg > 0 ? u2 : u1)));
-          out(x + nxs * off * sg, yy, z + nzs * off * sg, len * 1.05, 0.3 * a, 0.12, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.HEDGE);
+          out(x + nxs * off * sg, yy, z + nzs * off * sg, len * 1.05, 0.3 * a, 0.12, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.HEDGE, gv);
         }
         // the shoots along the top, catching the sun
         const ct = mul3(mix3(base, C.vineLit, 0.55), 0.95 + 0.2 * u3);
-        out(x, y + 1.62 * a + 0.08 * u1, z, len * 0.9, 0.14, 0.15, ct[0], ct[1], ct[2], 1, q[0], q[1], q[2], q[3], KIND.HEDGE);
+        out(x, y + 1.62 * a + 0.08 * u1, z, len * 0.9, 0.14, 0.15, ct[0], ct[1], ct[2], 1, q[0], q[1], q[2], q[3], KIND.HEDGE, gv);
         // grapes on the nearest rows
         if (d < 80 && ti > picked && u3 < 0.75) {
           const sg = u1 < 0.5 ? 1 : -1, gx = x + nxs * 0.24 * sg + (u2 - 0.5) * step * 0.6, gz = z + nzs * 0.24 * sg;
           const lt = sg > 0 ? litP : litM, gc = mul3(grape, 0.75 + 0.5 * lt);
-          out(gx, y + 0.72 * a, gz, 0.13, 0.19, 0.13, gc[0], gc[1], gc[2], 1, 0, 0, 0, 1, KIND.OTHER);
-          if (d < 55) { const hc = mul3(mix3(grape, [0.7, 0.66, 0.6], 0.3), 0.8 + 0.3 * lt); out(gx - 0.03, y + 0.78 * a, gz + 0.06, 0.06, 0.07, 0.04, hc[0], hc[1], hc[2], 1, 0, 0, 0, 1, KIND.OTHER); }
+          out(gx, y + 0.72 * a, gz, 0.13, 0.19, 0.13, gc[0], gc[1], gc[2], 1, 0, 0, 0, 1, KIND.OTHER, gv);
+          if (d < 55) { const hc = mul3(mix3(grape, [0.7, 0.66, 0.6], 0.3), 0.8 + 0.3 * lt); out(gx - 0.03, y + 0.78 * a, gz + 0.06, 0.06, 0.07, 0.04, hc[0], hc[1], hc[2], 1, 0, 0, 0, 1, KIND.OTHER, gv); }
         }
       }
       // posts, and the stout end posts
@@ -1286,10 +1341,11 @@ function* vineRows(ctx, out, W, plots, dLo, dHi, coarse = 1) {
         // a rose bush at the end of the row (an old warning of mildew, kept for its colour)
         const ox = x - p.ca * step * 0.8 * (end < 0 ? 1 : -1), oz = z + p.sa * step * 0.8 * (end < 0 ? 1 : -1);
         const rc = (h & 3) === 0 ? [0.8, 0.66, 0.7] : (h & 3) === 1 ? [0.8, 0.4, 0.5] : C.rose;
-        out(ox, y + 0.55, oz, 0.42, 0.55, 0.38, C.roseLeaf[0], C.roseLeaf[1], C.roseLeaf[2], 1, 0, 0, 0, 1, KIND.HEDGE);
+        const rg = chorus(ti * 3 + (h & 3));   // (a chorus: the bushes along the row ends answer in turns)
+        out(ox, y + 0.55, oz, 0.42, 0.55, 0.38, C.roseLeaf[0], C.roseLeaf[1], C.roseLeaf[2], 1, 0, 0, 0, 1, KIND.HEDGE, rg);
         for (let j = 0; j < 5; j++) {
           const r1 = ((h >>> (j * 5)) & 31) / 32, r2 = ((h >>> (j * 5 + 2)) & 31) / 32;
-          out(ox + (r1 - 0.5) * 0.6, y + 0.45 + r2 * 0.75, oz + 0.18, 0.11, 0.1, 0.08, rc[0], rc[1], rc[2], 1, 0, 0, 0, 1, KIND.OTHER);
+          out(ox + (r1 - 0.5) * 0.6, y + 0.45 + r2 * 0.75, oz + 0.18, 0.11, 0.1, 0.08, rc[0], rc[1], rc[2], 1, 0, 0, 0, 1, KIND.OTHER, rg);
         }
       }
       if (out.due()) yield;
@@ -1314,10 +1370,98 @@ function* sunflowers(ctx, out, W, plots, dLo, dHi, coarse = 1) {
       const dry = p.dry ? 0.7 + 0.3 * u2 : 0.1 * u2;
       const hc = mul3(mix3(C.sunflower, C.sunflowerDry, dry), 0.85 + 0.25 * u1);
       const lc = mul3(C.sunLeaf, 0.7 + 0.4 * u2);
-      out(x, y - 0.55, z, step * 0.6, 0.42, 0.3, lc[0], lc[1], lc[2], 1, 0, 0, 0, 1, KIND.HEDGE);
-      out(x, y, z + 0.05, 0.24, 0.24, 0.06, hc[0], hc[1], hc[2], 1, qh[0], qh[1], qh[2], qh[3], KIND.OTHER);
-      if (d < 70) out(x, y - 0.01, z + 0.09, 0.1, 0.1, 0.04, C.sunCentre[0], C.sunCentre[1], C.sunCentre[2], 1, qh[0], qh[1], qh[2], qh[3], KIND.OTHER);
+      // (one colour, so the chorus goes by patch: a few metres of a pair of rows answer together, and
+      // the field shows patches coming and going rather than flashing whole)
+      const sg = chorus(hashInts(p.seed, ti >> 1, Math.floor(k * step / 3.5)) & 7);
+      out(x, y - 0.55, z, step * 0.6, 0.42, 0.3, lc[0], lc[1], lc[2], 1, 0, 0, 0, 1, KIND.HEDGE, sg);
+      out(x, y, z + 0.05, 0.24, 0.24, 0.06, hc[0], hc[1], hc[2], 1, qh[0], qh[1], qh[2], qh[3], KIND.OTHER, sg);
+      if (d < 70) out(x, y - 0.01, z + 0.09, 0.1, 0.1, 0.04, C.sunCentre[0], C.sunCentre[1], C.sunCentre[2], 1, qh[0], qh[1], qh[2], qh[3], KIND.OTHER, sg);
       if (out.due()) yield;
+    }
+  }
+}
+// Uncut wheat near the line: the ears standing over the gold of the fill, on a jittered world grid,
+// each an ear that sways (MOVE.SWAY) as a wave runs across the field on the music.
+function* wheatEars(ctx, out, W, plots, dLo, dHi, coarse = 1) {
+  const hi = Math.min(dHi, ROWS3D);
+  for (const e of plots) {
+    const p = e.p;
+    if (p.t !== PK.WHEAT || e.da >= hi || e.db < dLo) continue;
+    const dm = PLOT_D0 * Math.pow(PLOT_K, p.vi + 0.5);
+    const st = clamp(0.006 * dm * coarse / Math.sqrt(out.density), 0.3, 1.6);
+    const da = Math.max(dLo, e.da), db = Math.min(hi, e.db);
+    for (let gd = Math.ceil(da / st); gd * st < db; gd++) {
+      for (let gx = Math.ceil(Math.max(e.xa, ctx.x0) / st); gx * st < Math.min(e.xb, ctx.x0 + ctx.length); gx++) {
+        const h = hashInts(p.seed, gx, gd) >>> 0;
+        const wx = (gx + (h & 255) / 256) * st, d = (gd + ((h >>> 8) & 255) / 256) * st;
+        if (!inPlot(W, wx, d, p, 0.8)) continue;
+        const y = W.H(wx, d), u = ((h >>> 16) & 255) / 256;
+        const c = mul3(mix3(C.wheat, C.wheatDark, 0.25 + 0.5 * noise2(wx / 16, d / 12, W.ws + 365) * u), p.tone * (0.85 + 0.3 * ((h >>> 24) & 15) / 16));
+        swayBlob(out, wx - ctx.x0, y + 0.85 + 0.25 * u, -d, st * 0.55, 0.2 + 0.06 * u, c, y);
+        if (out.due()) yield;
+      }
+    }
+  }
+}
+// Poppies near the line: clumps of red along the grassy edges between plots and in drifts over the
+// stubble and the dry pasture. A chorus (one colour, so by patch: a few metres of an edge answer
+// together), each clump a few flower heads over a tuft of green.
+function* poppies(ctx, out, W, dLo, dHi) {
+  const hi = Math.min(dHi, 150), st = 2.2;
+  for (let gd = Math.ceil(Math.max(dLo, 30) / st); gd * st < hi; gd++) {
+    for (let gx = Math.floor(ctx.x0 / st); gx * st < ctx.x0 + ctx.length; gx++) {
+      const h = hashInts(W.ws, 1201, gx, gd) >>> 0;
+      const wx = (gx + ((h >>> 3) & 255) / 256) * st, d = (gd + ((h >>> 11) & 255) / 256) * st;
+      const x = xAt(W, wx);
+      if (d < x.bk + 2 || Math.abs(d - x.rd) < 4 || Math.abs(d - x.rc) < x.rw * 0.5 + 6) continue;
+      const q = plotAt(W, wx, d), p = q.p, edge = Math.min(q.eu, q.ev);
+      const drift = (p.t === PK.STUBBLE || p.t === PK.PASTURE || p.t === PK.WHEAT) && noise2(wx / 30, d / 24, W.ws + 1202) > 0.7;   // (0.62 on a real GPU: red dots over most of every field)
+      if (p.t === PK.WOOD || (edge > 1.8 + 0.004 * d && !drift) || (!drift && (h & 7) > 3) || (drift && (h & 15) > 10) || siteAt(W, wx, d)) continue;
+      const y = W.H(wx, d), xx = wx - ctx.x0, mv = chorus(hashInts(W.ws, 1203, Math.floor(wx / 5), Math.floor(d / 5)) & 7);
+      // (drawn larger than life, as everything small here must be, so a clump reads at 50 to 150 m)
+      const k = 0.9 + d / 180;
+      out(xx, y + 0.2 * k, -d, 0.22 * k, 0.16 * k, 0.2 * k, C.roseLeaf[0], C.roseLeaf[1], C.roseLeaf[2], 1, 0, 0, 0, 1, KIND.HEDGE, mv);
+      const nf = 2 + ((h >>> 19) & 3);
+      for (let j = 0; j < nf; j++) {
+        const r1 = ((h >>> (j * 3 + 7)) & 7) / 8 - 0.45, r2 = ((h >>> (j * 3 + 14)) & 7) / 8;
+        const c = mul3(C.poppy, 0.8 + 0.25 * r2);
+        out(xx + r1 * 0.6 * k, y + (0.36 + 0.2 * r2) * k, -(d - 0.1), 0.09 * k, 0.07 * k, 0.09 * k, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER, mv);
+      }
+      if (out.due()) yield;
+    }
+  }
+}
+// Rows of cypresses across the valley floor and up the far side: a windbreak along a field's
+// boundary or a contour, now and then (laid out from world cells, so every band agrees). The
+// classic line of the Val d'Orcia, and something to answer the beat where the land is open.
+const CRCELL = 700;
+function cypressRow(W, i) {
+  return cache(W, ST.MISC + 50, i, () => {
+    const r = makeRng(hashInts(W.ws, 1211, i));
+    if (r() > 0.6) return null;
+    const wx0 = (i + 0.1 * r()) * CRCELL, x = xCopy(W, wx0);
+    // (on the floor between the road and the river, or across the far side's slopes)
+    const far = r() < 0.55;
+    const d0 = far ? x.rc + x.rw * 0.5 + 60 + 700 * r() * r() : x.rd + 30 + Math.max(0, x.rc - x.rw * 0.5 - x.rd - 50) * r();
+    return { wx0, len: 120 + 260 * r(), d0, sl: (r() - 0.5) * 0.25, wig: 6 + 10 * r(), ph: r() * 6, gap: 8 + 2.5 * r(), pair: r() < 0.5 ? 0 : 1, h: 13 + 4 * r() };
+  });
+}
+function cypressRows(ctx, out, W, plan, dLo, dHi) {
+  for (let i = Math.floor((ctx.x0 - 420) / CRCELL); i <= Math.floor((ctx.x0 + ctx.length) / CRCELL); i++) {
+    const R = cypressRow(W, i);
+    if (!R) continue;
+    for (let k = 0; k * R.gap < R.len; k++) {
+      const wx = R.wx0 + k * R.gap;
+      if (!inX(ctx, wx, 4)) continue;
+      const d = R.d0 + R.sl * k * R.gap + R.wig * Math.sin(k * R.gap / 70 + R.ph);
+      if (!inD(d, dLo, dHi)) continue;
+      const x = xAt(W, wx);
+      if (Math.abs(d - x.rd) < 6 || Math.abs(d - x.rc) < x.rw * 0.5 + 6 || d < x.bk + 10 || siteAt(W, wx, d) || (d > 600 && townAt(W, wx, d))) continue;
+      // (not through the vines, sunflowers and olives drawn tree by tree and row by row near the line)
+      if (d < SPLIT_NM) { const pt = plotAt(W, wx, d).p.t; if (pt === PK.VINE || pt === PK.SUN || pt === PK.OLIVE || pt === PK.WOOD) continue; }
+      const h = hashInts(W.ws, 1212, i, k) >>> 0;
+      if ((h & 15) === 0) continue;                       // (a gap where one was lost)
+      plan.push(planTree(ctx, out, W, 'cypress', wx, d, R.h + 3 * ((h >>> 4) & 255) / 256, { side: k & 1, pair: R.pair }));
     }
   }
 }
@@ -1344,7 +1488,7 @@ function olivesNear(ctx, out, W, plots, plan, dLo, dHi, detailK = 1) {
         const rdh = xAt(W, wx).rd;
         if (d > rdh - 14 && d < rdh + 3) continue;
         const H = (3.8 + 1.6 * (((h >>> 22) & 255) / 255)) * p.age;
-        plan.push(planTree(ctx, out, W, 'olive', wx, d, H, { detail: detailK }));
+        plan.push(planTree(ctx, out, W, 'olive', wx, d, H, { detail: detailK, side: (a + b) & 1 }));   // (a checkerboard on the grove's grid)
         if (p.nets && ((h >>> 3) & 3) === 0 && d < 220) {
           const y = W.H(wx, d), x = wx - ctx.x0, nc = (h & 64) ? [0.2, 0.34, 0.2] : [0.62, 0.3, 0.12];
           for (let j = 0; j < 5; j++) { const an = j * 1.26 + j1; out(x + Math.cos(an) * 1.6, y + 0.06, -(d + Math.sin(an) * 1.3), 1.6, 0.03, 1.3, nc[0], nc[1], nc[2], 1, 0, 0, 0, 1, KIND.GROUND); }
@@ -1400,10 +1544,10 @@ function woodEdges(ctx, out, W, plots, plan, dLo, dHi, sp, detailK = 1) {
         const wx = (gx + r()) * sp, d = (gk + r()) * sp;
         if (d < dLo || d >= dHi || !inW(wx, d)) continue;
         const pine = noise2(wx / 300, d / 300, W.ws + 371) > 0.62;
-        const H = pine ? 13 + 5 * r() : 9 + 5 * r();
-        if (!inW(wx, d - sp * 1.2)) { plan.push(planTree(ctx, out, W, pine ? 'pine' : 'oak', wx, d, H, { detail: detailK })); continue; }
-        if (!inW(wx, d - sp * 2.4)) { plan.push(planTree(ctx, out, W, pine ? 'pine' : 'oak', wx, d, H * 1.05, { detail: 0.35 * detailK })); continue; }
-        if (r() < 0.12) { const t = planTree(ctx, out, W, pine ? 'pine' : 'oak', wx, d, H * 1.1); t.nMax = Math.min(t.nMax, 6); plan.push(t); }
+        const H = pine ? 13 + 5 * r() : 9 + 5 * r(), side = (gx + gk) & 1;   // (a checkerboard on the grid)
+        if (!inW(wx, d - sp * 1.2)) { plan.push(planTree(ctx, out, W, pine ? 'pine' : 'oak', wx, d, H, { detail: detailK, side })); continue; }
+        if (!inW(wx, d - sp * 2.4)) { plan.push(planTree(ctx, out, W, pine ? 'pine' : 'oak', wx, d, H * 1.05, { detail: 0.35 * detailK, side })); continue; }
+        if (r() < 0.12) { const t = planTree(ctx, out, W, pine ? 'pine' : 'oak', wx, d, H * 1.1, { side }); t.nMax = Math.min(t.nMax, 6); plan.push(t); }
       }
     }
   }
@@ -1418,7 +1562,7 @@ function riverTrees(ctx, out, W, plan, dLo, dHi) {
       const wx = wx0 + r() * 13, xx = xAt(W, wx), d = xx.rc + sg * (xx.rw * 0.5 + 3.5 + 4 * r());
       if (!inD(d, dLo, dHi)) continue;
       const pop = stand > 0.45;
-      plan.push(planTree(ctx, out, W, pop ? 'poplar' : 'oak', wx, d, pop ? 19 + 7 * r() : 8 + 4 * r(), { color: pop ? undefined : [0.3, 0.4, 0.2] }));
+      plan.push(planTree(ctx, out, W, pop ? 'poplar' : 'oak', wx, d, pop ? 19 + 7 * r() : 8 + 4 * r(), { color: pop ? undefined : [0.3, 0.4, 0.2], side: i & 1 }));
     }
     void x;
   }
@@ -1431,8 +1575,9 @@ function roadTrees(ctx, out, W, plan, dLo, dHi) {
     const r = worldRng(ctx, 952, i);
     const x = xAt(W, wx0), d = x.rd + 5 + r() * 0.8;
     if (!inD(d, dLo, dHi) || siteAt(W, wx0, d)) continue;
-    if (v > 0.64) plan.push(planTree(ctx, out, W, 'cypress', wx0 + r(), d, 13 + 5 * r()));
-    else if (v < 0.2 && i % 2 === 0) plan.push(planTree(ctx, out, W, 'pine', wx0 + r() * 3, d + 1, 13 + 4 * r()));
+    // (a row: neighbours alternate between the two groups of their pair)
+    if (v > 0.64) plan.push(planTree(ctx, out, W, 'cypress', wx0 + r(), d, 13 + 5 * r(), { side: i & 1 }));
+    else if (v < 0.2 && i % 2 === 0) plan.push(planTree(ctx, out, W, 'pine', wx0 + r() * 3, d + 1, 13 + 4 * r(), { side: (i >> 1) & 1 }));
   }
 }
 // (the farms, villas, avenues and streams keep the crops off their ground)
@@ -1698,14 +1843,19 @@ const STUCCOS = [C.stucco, C.stuccoPale, C.stuccoRose, C.stone];
 // `gap` metres: the path, and the trees' places along it (laid out once).
 function makeAvenue(r, x0, d0, x1, d1, gap, wig) {
   const av = { x0, d0, x1, d1, amp: wig * (r() < 0.5 ? -1 : 1), bends: 1 + Math.floor(r() * 2), trees: [], gap };
-  let px = avX(av, 0), pd = d0, acc = gap * 0.5;
+  let px = avX(av, 0), pd = d0, acc = gap * 0.5, st = 0;
+  // (side: the trees take their grove group in a checkerboard, alternate along each row and across
+  // the road, so that the avenue ripples from beat to beat; avenues take one pair or the other, so
+  // that two in view differ)
+  av.pair = (hashInts(Math.round(x0), Math.round(d1), 977) >>> 3) & 1;
   for (let t = 0.004; t <= 1; t += 0.004) {
     const qx = avX(av, t), qd = lerp(d0, d1, t), seg = Math.hypot(qx - px, qd - pd);
     acc += seg;
     if (acc >= gap && t < 0.97) {
       acc -= gap;
       const nx = -(qd - pd) / seg, nd = (qx - px) / seg;
-      for (const sg of [-1, 1]) av.trees.push({ wx: qx + nx * 3.6 * sg, d: qd + nd * 3.6 * sg, h: 13 + 5 * r() });
+      for (const sg of [-1, 1]) av.trees.push({ wx: qx + nx * 3.6 * sg, d: qd + nd * 3.6 * sg, h: 13 + 5 * r(), side: (st + (sg > 0 ? 1 : 0)) & 1 });
+      st++;
     }
     px = qx; pd = qd;
   }
@@ -2017,11 +2167,12 @@ function well(ctx, out, W, wx, d) {
   out(x, y + 2.15, -d, 0.16, 0.16, 0.06, 0.3, 0.26, 0.2, 1, 0, 0, 0, 1, K);
 }
 // A lemon tree in a terracotta pot, along a villa's garden.
+// (the little tree answers in a chorus group of its own, from its place along the garden)
 function lemonPot(ctx, out, W, wx, d) {
-  const y = W.H(wx, d), x = wx - ctx.x0;
+  const y = W.H(wx, d), x = wx - ctx.x0, mv = chorus(Math.round(wx / 3) & 7);
   out(x, y + 0.4, -d, 0.45, 0.42, 0.42, C.roof[0] * 0.9, C.roof[1] * 0.9, C.roof[2] * 0.9, 1, 0, 0, 0, 1, KIND.OTHER);
-  out(x, y + 1.6, -d, 0.75, 0.7, 0.7, 0.16, 0.28, 0.1, 1, 0, 0, 0, 1, KIND.TREE);
-  for (let j = 0; j < 4; j++) out(x + (j - 1.5) * 0.3, y + 1.4 + (j % 2) * 0.4, -(d - 0.62), 0.09, 0.09, 0.09, 0.8, 0.7, 0.1, 1, 0, 0, 0, 1, KIND.TREE);
+  out(x, y + 1.6, -d, 0.75, 0.7, 0.7, 0.16, 0.28, 0.1, 1, 0, 0, 0, 1, KIND.TREE, mv);
+  for (let j = 0; j < 4; j++) out(x + (j - 1.5) * 0.3, y + 1.4 + (j % 2) * 0.4, -(d - 0.62), 0.09, 0.09, 0.09, 0.8, 0.7, 0.1, 1, 0, 0, 0, 1, KIND.TREE, mv);
 }
 // Barrels in a winery's yard: rows of oak casks on their sides, iron hoops; a basket press.
 function* barrels(ctx, out0, W, wx, d, yaw, r) {
@@ -2146,7 +2297,7 @@ function* garden(ctx, out, W, s) {
     for (let j = 0; j < 2; j++) {
       const [bx, bd] = at(lerp(g.lx0, g.lx1, (i + 0.5) / 4), lerp(g.lz0, g.lz1, (j + 0.5) / 2));
       const y = W.H(bx, bd), w = (g.lx1 - g.lx0) / 4 * 0.36;
-      out(bx - ctx.x0, y + 0.4, -bd, w, 0.45, w * 0.7, 0.12, 0.22, 0.08, 1, ...quatYaw(s.yaw), KIND.HEDGE);
+      out(bx - ctx.x0, y + 0.4, -bd, w, 0.45, w * 0.7, 0.12, 0.22, 0.08, 1, ...quatYaw(s.yaw), KIND.HEDGE, chorus(i * 2 + j));   // (each bed in its own chorus group)
     }
   }
 }
@@ -2159,21 +2310,24 @@ function* sites(ctx, out, W, list, dLo, dHi, o = {}) {
       if (inD(s.d, dLo, dHi) && inX(ctx, s.wx, 15)) { note('bridge', s.wx, s.d); yield* stoneBridge(ctx, out, W, s); }
       if (plan) {
         // willows and poplars along it
-        for (let d = s.bk + 6; d < s.rc; d += 11) {
+        for (let d = s.bk + 6, k = 0; d < s.rc; d += 11, k++) {
           if (!inD(d, dLo, dHi) || Math.abs(d - s.d) < 8) continue;
           const h = hashInts(s.st.seed, Math.round(d)) >>> 0;
           if ((h & 3) === 0) continue;
           const wx = streamX(s.st, d) + ((h & 4) ? 3.5 : -3.5);
-          if (inX(ctx, wx, 6)) plan.push(planTree(ctx, out, W, (h & 8) ? 'poplar' : 'oak', wx, d, (h & 8) ? 17 + (h >>> 8) % 6 : 8 + (h >>> 8) % 4, { color: [0.3, 0.4, 0.2] }));
+          if (inX(ctx, wx, 6)) plan.push(planTree(ctx, out, W, (h & 8) ? 'poplar' : 'oak', wx, d, (h & 8) ? 17 + (h >>> 8) % 6 : 8 + (h >>> 8) % 4, { color: [0.3, 0.4, 0.2], side: k & 1 }));
         }
       }
       continue;
     }
     // (at the dreamlike level the cypresses of some avenues grow to an impossible height)
     const tall = o.tall && (s.seed & 3) !== 0 ? 1 + 2.6 * o.tall : 1;
-    if (plan && s.av) for (const t of s.av.trees) if (inD(t.d, dLo, dHi) && inX(ctx, t.wx, 4)) plan.push(planTree(ctx, out, W, 'cypress', t.wx, t.d, t.h * tall, { detail: 1.3 }));
+    if (plan && s.av) for (const t of s.av.trees) if (inD(t.d, dLo, dHi) && inX(ctx, t.wx, 4)) plan.push(planTree(ctx, out, W, 'cypress', t.wx, t.d, t.h * tall, { detail: 1.3, side: t.side, pair: s.av.pair }));
     if (plan) {
-      for (const t of s.cyp || []) if (inD(t.d, dLo, dHi) && inX(ctx, t.wx, 4)) plan.push(planTree(ctx, out, W, 'cypress', t.wx, t.d, t.h, { detail: 1.2 }));
+      // (a site's cypresses alternate in the order they were laid out, along the house or the yard;
+      // they take the pair the avenue does not, so that the house's trees and its avenue's differ)
+      const cp = s.av ? 1 - s.av.pair : PAIR.cypress, cyp = s.cyp || [];
+      for (let j = 0; j < cyp.length; j++) { const t = cyp[j]; if (inD(t.d, dLo, dHi) && inX(ctx, t.wx, 4)) plan.push(planTree(ctx, out, W, 'cypress', t.wx, t.d, t.h, { detail: 1.2, side: j & 1, pair: cp })); }
       for (const t of s.trees || []) if (inD(t.d, dLo, dHi) && inX(ctx, t.wx, 10)) plan.push(planTree(ctx, out, W, t.type, t.wx, t.d, t.h));
     }
     if (!inD(s.d, dLo, dHi) || !inX(ctx, s.wx, (s.rx || 20) + 10)) continue;
@@ -2208,12 +2362,19 @@ function* borgoDraw(ctx, out, W, v, lights, sz) {
   // are hidden by the next ones)
   const r = makeRng(hashInts(v.seed, 3));
   const ch = { wx: v.church.wx, d: v.church.d, w: 11, dep: 22, h: 10, yaw: Math.PI / 2 + (r() - 0.5) * 0.2, wall: C.stone, roof: C.roof, hip: false, floors: 0, fl: 5, shut: null, blind: true, seed: hashInts(v.seed, 4), pitch: 0.42 };
-  yield* towerT(ctx, out, W, { wx: ch.wx + 8, d: ch.d + 6, w: 4.8, h: 26 + 6 * r(), yaw: 0, wall: C.stoneWarm, roof: C.roof, roofH: 3.2, bell: true, seed: hashInts(v.seed, 5) }, sz);
-  yield* building(ctx, out, W, ch, { ...sz });
+  // (in turns, as a hill town: the houses in a checkerboard of their grid on one pair of grove
+  // groups, the church and its campanile on the other, so the village never pumps as one lump)
+  const TP = PAIR.town, LP = 1 - TP;
+  yield* towerT(ctx, withGrove(out, pairG(LP, 0)), W, { wx: ch.wx + 8, d: ch.d + 6, w: 4.8, h: 26 + 6 * r(), yaw: 0, wall: C.stoneWarm, roof: C.roof, roofH: 3.2, bell: true, seed: hashInts(v.seed, 5) }, sz);
+  yield* building(ctx, withGrove(out, pairG(LP, 1)), W, ch, { ...sz });
   fountain(ctx, out, W, v.sq.wx, v.sq.d);
   if (lights) for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; yield* lampPost(ctx, out, W, v.sq.wx + Math.cos(a) * v.sq.r, v.sq.d + Math.sin(a) * v.sq.r * 0.8); }
   const hs = { s: Math.max(0.2, detail(out, v.d, 1.5)) };
-  for (const h of v.houses) if (inX(ctx, h.wx, 12)) yield* building(ctx, out, W, h, { lights, noBack: h.d > v.d - v.Rd * 0.4, ...hs });
+  for (const h of v.houses) {
+    if (!inX(ctx, h.wx, 12)) continue;
+    const g = pairG(TP, Math.round((h.wx - v.wx) / 14) + Math.round((h.d - v.d) / 13));
+    yield* building(ctx, withGrove(out, g), W, h, { lights, noBack: h.d > v.d - v.Rd * 0.4, ...hs });
+  }
 }
 function* lampPost(ctx, out, W, wx, d) {
   const y = W.H(wx, d), x = wx - ctx.x0;
@@ -2280,21 +2441,31 @@ function* towns(ctx, out, W, dLo, dHi, plan, lights, sk, dz = {}) {
     const P = townPlan(W, t), s = Math.max(0.5, detail(out, t.d, sk)), lift = townLift(t, dz);
     const o = { s: s * 1.6, lights, noBack: true, lift };
     if (lift) { note('floating town', t.wx, t.d); yield* townUnderside(ctx, out, W, t, lift, s); }
-    for (const tw of P.towers) if (inX(ctx, tw.wx, 8)) yield* towerT(ctx, out, W, tw, { s, lift });
-    if (inX(ctx, P.camp.wx, 8)) yield* towerT(ctx, out, W, P.camp, { s, lift });
-    if (P.dome && inX(ctx, P.dome.wx, 18)) yield* domeT(ctx, out, W, P.dome, { s, lift });
-    if (inX(ctx, P.nave.wx, 26)) yield* building(ctx, out, W, P.nave, { s, lift });
+    // The town answers the beat in turns, not as one lump: the houses in a checkerboard of their
+    // grid on one pair of grove groups, the towers, the campanile, the duomo and the stretches of
+    // wall alternating on the other pair, so that on every beat half of each lights up.
+    const TP = PAIR.town, LP = 1 - TP;
+    for (let k = 0; k < P.towers.length; k++) { const tw = P.towers[k]; if (inX(ctx, tw.wx, 8)) yield* towerT(ctx, withGrove(out, pairG(LP, k)), W, tw, { s, lift }); }
+    if (inX(ctx, P.camp.wx, 8)) yield* towerT(ctx, withGrove(out, pairG(LP, P.towers.length)), W, P.camp, { s, lift });
+    if (P.dome && inX(ctx, P.dome.wx, 18)) yield* domeT(ctx, withGrove(out, pairG(LP, P.towers.length)), W, P.dome, { s, lift });
+    if (inX(ctx, P.nave.wx, 26)) yield* building(ctx, withGrove(out, pairG(LP, P.towers.length + 1)), W, P.nave, { s, lift });
     // (at a low budget only every other house shows lit windows: they cost a splat each)
     const oDim = { ...o, lights: false };
-    for (const h of P.houses) if (inX(ctx, h.wx, 12)) yield* building(ctx, out, W, h, lights && out.density < 0.8 && (h.seed & 1) ? oDim : o);
+    for (const h of P.houses) {
+      if (!inX(ctx, h.wx, 12)) continue;
+      const g = pairG(TP, Math.round((h.wx - t.wx) / 17.5) + Math.round((h.d - t.d) / 15.5));
+      yield* building(ctx, withGrove(out, g), W, h, lights && out.density < 0.8 && (h.seed & 1) ? oDim : o);
+    }
     if (P.walls.length) {
-      for (const [ax, ad, bx, bd, gate] of P.walls) {
+      for (let k = 0; k < P.walls.length; k++) {
+        const [ax, ad, bx, bd, gate] = P.walls[k];
         if (Math.max(ax, bx) < ctx.x0 - 10 || Math.min(ax, bx) > ctx.x0 + ctx.length + 10) continue;
-        yield* stoneWall(ctx, out, W, ax, ad, bx, bd, 12, C.stoneWarm, s, KIND.BUILDING, lift);
-        if (gate) yield* towerT(ctx, out, W, { wx: ax, d: ad, w: 10, h: 20, yaw: 0, wall: C.stoneWarm, roof: null, seed: hashInts(t.seed, 31, Math.round(ax)) }, { s, lift });
+        const wo = withGrove(out, pairG(LP, k));
+        yield* stoneWall(ctx, wo, W, ax, ad, bx, bd, 12, C.stoneWarm, s, KIND.BUILDING, lift);
+        if (gate) yield* towerT(ctx, wo, W, { wx: ax, d: ad, w: 10, h: 20, yaw: 0, wall: C.stoneWarm, roof: null, seed: hashInts(t.seed, 31, Math.round(ax)) }, { s, lift });
       }
     }
-    if (plan) for (const c of P.cyp) if (inX(ctx, c.wx, 4)) { const tr = planTree(ctx, out, W, 'cypress', c.wx, c.d, c.h); tr.nMax = Math.min(tr.nMax, 5); plan.push(tr); }
+    if (plan) for (let k = 0; k < P.cyp.length; k++) { const c = P.cyp[k]; if (inX(ctx, c.wx, 4)) { const tr = planTree(ctx, out, W, 'cypress', c.wx, c.d, c.h, { side: k & 1 }); tr.nMax = Math.min(tr.nMax, 5); plan.push(tr); } }
     if (lights) {
       // street lamps along the walls and in the streets: warm points over the town
       const r = makeRng(hashInts(t.seed, 40));
@@ -2947,6 +3118,7 @@ function* near(ctx0, emit) {
   woodEdges(ctx, out, W, plots, plan, lo, hi, 8);
   riverTrees(ctx, out, W, plan, lo, hi);
   roadTrees(ctx, out, W, plan, lo, hi);
+  cypressRows(ctx, out, W, plan, lo, hi);
   out.limit = Math.max(out.limit, out.n) + ctx.count * 0.16;
   yield* drawPlan(ctx, out, plan, Math.max(0, out.limit - out.n - 20));
   note('near trees %', ctx.x0, 100 * out.n / ctx.count);
@@ -2955,7 +3127,9 @@ function* near(ctx0, emit) {
   // (the rows get what is left, down to a floor, drawn coarser to fit it; the fill keeps a quarter)
   const rb = clamp(ctx.count * 0.75 - out.n, ctx.count * 0.08, ctx.count * 0.3), coarse = rowCoarse(out, plots, lo, ROWS3D, rb);
   out.limit = out.n + rb * 1.2;
+  yield* poppies(ctx, out, W, lo, hi);
   yield* sunflowers(ctx, out, W, plots, lo, hi, coarse);
+  yield* wheatEars(ctx, out, W, plots, lo, hi, coarse);
   yield* vineRows(ctx, out, W, plots, lo, hi, coarse);
   note('near rows %', ctx.x0, 100 * out.n / ctx.count);
   full(ctx, out, 'near rows');
@@ -2987,6 +3161,7 @@ function* mid(ctx0, emit) {
   yield* bales(ctx, out, W, plots, lo, 600);
   woodEdges(ctx, out, W, plots, plan, lo, 700, 14, 0.6);
   riverTrees(ctx, out, W, plan, lo, hi);
+  cypressRows(ctx, out, W, plan, lo, hi);
   for (const t of plan) t.nMax = Math.min(t.nMax, 8);
   out.limit = Math.max(out.limit, out.n) + ctx.count * 0.1;
   yield* drawPlan(ctx, out, plan, Math.max(0, out.limit - out.n));
@@ -3009,7 +3184,9 @@ export const tuscanyBiome = {
   shares: { trackside: 0.07, near: 0.45, mid: 0.3, far: 0.18 },
   // a sunlit country: the long day, and more than the usual share of the low gold light at dusk
   slots: { dawn: 0.14, day: 0.48, dusk: 0.38, night: 0 },
-  beatKinds: [KIND.TREE, KIND.BUILDING, KIND.LIGHT],
+  // (every plant answers in turns through its own grove or chorus tag, so trees are not listed here:
+  // nothing of a tree swells in unison; buildings that stand alone and lights keep the plain beat)
+  beatKinds: [KIND.BUILDING, KIND.LIGHT],
   sky: { stars: 1.1, deep: 0.5, milkyWay: 0.6, clear: 0.9 },
   generators: { trackside, near, mid, far },
 };

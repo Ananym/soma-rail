@@ -21,7 +21,19 @@
 // station lamp, the snow under a lantern, the wall round a far window). A lamp on a dark post over
 // the skyline is a light floating in the sky; so is a station the brow of its own hill hides.
 //
-// The beat: buildings and lights (beatKinds, so the decorated tree's bulbs too); the sleigh, its
+// The beat: the trees answer in turns (MOVE.GROVE, kit grove()): snow-laden firs on groups 1 and 3,
+// bare birches on 0 and 2 (two apart: never lit on the same beat), neighbours in a forest edge on
+// a checkerboard of its grid and lone trees one and then the other, every splat of a tree in its
+// one group (planTree picks it, drawPlan tags it). The decorated tree is a fir of its square's
+// own group, the frosted hedges answer by 40 m piece (0 and 2), the reeds by clump in a chorus
+// (kit chorus(), eight groups). The dark forest mass behind the edge trees (fillSurface's mass)
+// and the far band's forested slopes stay still: a continuous mass breathing as one lump.
+// The houses, barns and cabins of the villages and farms and the village church answer in a
+// chorus (kit chorus(), eight groups by building, a few of them on each beat), not a grove: their
+// windows are lights, which never hop, so a house on a grove would jump a third of a metre off
+// its own lit windows; a chorus swells and lifts the whole house, windows and roof snow included.
+// Still on the unison beat (beatKinds), each alone in its view: the halt's shelter and the ski
+// lift's stations. Lights (beatKinds, so the decorated tree's bulbs too); the sleigh, its
 // bells and the sledges are rigid and tag their own splats with MOVE.STILL (nothing on the beat); the
 // sleigh's lantern is a light and keeps the beat. People and animals (skaters,
 // skiers, sledgers, riders on the lift, deer, reindeer, horses) are MOVE.FLASH: they brighten on the
@@ -35,7 +47,7 @@
 import { hashInts, hashString, makeRng, noise1, noise2, fbm2 } from '../rng.js';
 import { makeTerrain } from '../terrain.js';
 import {
-  KIND, MOVE, makeOut, worldSeed, worldRng, cellsAround, detail, shade, jitter, mul3, mix3, smooth,
+  KIND, MOVE, makeOut, worldSeed, worldRng, worldHash, grove, chorus, cellsAround, detail, shade, jitter, mul3, mix3, smooth,
   clamp, lerp, norm3, quatYaw, quatPitch, quatRoll, quatMul, quatAxis, quatUpTo, quatXTo, rotY, SUN, strut,
 } from './kit.js';
 
@@ -128,6 +140,22 @@ function moveOut(out, move) {
   out[key] = b;
   return b;
 }
+// The same, but a splat that names its own motion class keeps it (a building's chimney smoke stays
+// MOVE.VAPOUR, its lamp stays a light): for tagging a whole building at once.
+function tagOut(out, move) {
+  const key = 'tg' + move;
+  if (out[key]) return out[key];
+  const b = (x, y, z, sx, sy, sz, r, g, bb, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, k = KIND.OTHER, mv = 0) => out(x, y, z, sx, sy, sz, r, g, bb, o, qx, qy, qz, qw, k, mv || move);
+  b.due = out.due; b.density = out.density; b.detailK = out.detailK; b.ctx = out.ctx; b.left = out.left;
+  b.q = (x, y, z, sx, sy, sz, c, o, q, kind) => b(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, kind);
+  out[key] = b;
+  return b;
+}
+// A building's beat: one of the chorus's eight groups from its seed, so that on each beat a few
+// of the houses in view answer and their neighbours do not. (A chorus and not a grove: a grove
+// hops a third of a metre and lights never hop, so a house would jump off its own lit windows; a
+// chorus swells and rises everything of the house together, windows included.)
+const houseBeat = (seed) => chorus((seed >>> 5) & 7);
 // A thin straight member from a to b (x, y, z in splat space), r thick, with a kind and a motion class.
 function bar(out, ax, ay, az, bx, by, bz, r, c, n = 2, kind = KIND.OTHER, move = 0, o = 1) {
   const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.hypot(dx, dy, dz) || 1e-6;
@@ -944,17 +972,20 @@ function* drawPlan(ctx, out, plan, budget) {
     B -= t.n; wLeft -= t.w;
   }
   for (const t of plan) {
-    yield* t.fn(ctx, out, t.x, t.d, { ...t.opts, n: t.n });
+    yield* t.fn(ctx, t.move ? moveOut(out, t.move) : out, t.x, t.d, { ...t.opts, n: t.n });
     if (out.due()) yield;
   }
 }
+// The tree's beat (see the header): birches on groups 0 and 2, firs on 1 and 3; which of its pair
+// from opts.flip (0/1) where the caller can alternate neighbours, else from a hash of its place.
 function planTree(ctx, out, wx, d, rng, opts) {
   const isB = opts.birch && rng() < opts.birch;
+  const flip = opts.flip != null ? opts.flip : worldHash(ctx, 1907, Math.floor(wx * 2), Math.floor(d * 2)) < 0.5 ? 0 : 1;
   let H, Wd;
   if (isB) { H = (opts.H || 12) * (0.6 + 0.35 * rng()); Wd = H * 0.5; } else { H = (opts.H || 14) * (0.75 + 0.4 * rng()); Wd = H * (0.32 + 0.1 * rng()); }
   if (opts.young) H *= opts.young;
   const nMax = Math.max(1, Math.round(treeN(out, d, H, Wd) * (opts.detail || 1) * (isB ? 0.5 : 1)));
-  return { fn: isB ? birchBare : fir, x: wx - ctx.x0, d, w: (H * Wd) / (d * d), nMax, opts: { rng, height: H, width: Wd, y: opts.y, kind: opts.kind } };
+  return { fn: isB ? birchBare : fir, x: wx - ctx.x0, d, w: (H * Wd) / (d * d), nMax, move: grove((isB ? 0 : 1) + 2 * flip), opts: { rng, height: H, width: Wd, y: opts.y, kind: opts.kind } };
 }
 const isForest = (W, wx, d) => surface(W, wx, d).t === T.FOREST;
 // The forest seen from outside: trees on a world grid; those at an edge facing the camera at full
@@ -970,14 +1001,15 @@ function forestPlan(ctx, out, W, plan, dLo, dHi, sp, opts = {}) {
       const s = surface(W, wx, d);
       if (s.t !== T.FOREST) continue;
       const y = s.y - 0.15, Hc = canopyH(W, wx, d);
+      const flip = (gx + gk) & 1;     // a checkerboard: each tree's neighbours take the other group
       if (!isForest(W, wx, d - sp * 1.2)) {
-        plan.push(planTree(ctx, out, wx, d, r, { H: Hc, birch: 0.15, y, detail: opts.detail }));
-        if (r() < (opts.under != null ? opts.under : 0.5)) plan.push(planTree(ctx, out, wx + (r() - 0.5) * sp, d - sp * (0.3 + 0.4 * r()), r, { H: Hc, birch: 0.3, young: 0.2 + 0.3 * r(), y, detail: opts.detail }));
+        plan.push(planTree(ctx, out, wx, d, r, { H: Hc, birch: 0.15, y, detail: opts.detail, flip }));
+        if (r() < (opts.under != null ? opts.under : 0.5)) plan.push(planTree(ctx, out, wx + (r() - 0.5) * sp, d - sp * (0.3 + 0.4 * r()), r, { H: Hc, birch: 0.3, young: 0.2 + 0.3 * r(), y, detail: opts.detail, flip: 1 - flip }));
         continue;
       }
-      if (!isForest(W, wx, d - sp * 2.6) || !isForest(W, wx - sp * 1.5, d) || !isForest(W, wx + sp * 1.5, d)) { plan.push(planTree(ctx, out, wx, d, r, { H: Hc, y, detail: 0.35 * (opts.detail || 1) })); continue; }
+      if (!isForest(W, wx, d - sp * 2.6) || !isForest(W, wx - sp * 1.5, d) || !isForest(W, wx + sp * 1.5, d)) { plan.push(planTree(ctx, out, wx, d, r, { H: Hc, y, detail: 0.35 * (opts.detail || 1), flip })); continue; }
       if (r() < (opts.inner != null ? opts.inner : 0.1)) {
-        const t = planTree(ctx, out, wx, d, r, { H: Hc * 1.1, y });
+        const t = planTree(ctx, out, wx, d, r, { H: Hc * 1.1, y, flip });
         t.nMax = Math.min(t.nMax, 6);
         plan.push(t);
       }
@@ -998,7 +1030,7 @@ function fieldTrees(ctx, out, W, plan, dLo, dHi, cell) {
       if (!inD(d, dLo, dHi)) continue;
       const s = surface(W, wx, d);
       if (s.t !== T.SNOW) continue;
-      const t = planTree(ctx, out, wx, d, r, { H: 13, birch, y: s.y - 0.15 });
+      const t = planTree(ctx, out, wx, d, r, { H: 13, birch, y: s.y - 0.15, flip: (i + k) & 1 });
       plan.push(t);
       if (inX(ctx, wx, t.opts.height * 2.4)) shadowStripe(out, W, ctx, wx, d, t.opts.height * 2.4, t.opts.width * 0.8);
     }
@@ -1329,7 +1361,7 @@ function* xmasTree(ctx, out, W, wx, d, rng, o = {}) {
   const H = (o.H || 13), Wd = H * 0.42;
   const y = W.H(wx, d) - 0.2;
   const x = wx - ctx.x0;
-  yield* fir(ctx, out, x, d, { rng, height: H, width: Wd, y, snow: 0.4, n: Math.min(2400, Math.round(treeN(out, d, H, Wd) * 1.4)) });
+  yield* fir(ctx, o.move ? moveOut(out, o.move) : out, x, d, { rng, height: H, width: Wd, y, snow: 0.4, n: Math.min(2400, Math.round(treeN(out, d, H, Wd) * 1.4)) });
   const nb = Math.round(clamp(140 * Math.sqrt(out.density), 40, 220));
   const br = Math.max(0.07, 0.0011 * d);
   for (let i = 0; i < nb; i++) {
@@ -1367,7 +1399,7 @@ function* villages(ctx, out, W, dLo, dHi, opts = {}) {
     if (!v || v.dc + v.Rd < dLo - 40 || v.dc - v.Rd > dHi + 40) continue;
     for (const hs of v.houses) {
       if (!inD(hs.d, dLo, dHi) || !inX(ctx, hs.wx, 20)) continue;
-      yield* building(ctx, out, W, hs, { s: Math.max(0.12, detail(out, hs.d, 1.05 * (opts.coarse || 1))) });
+      yield* building(ctx, tagOut(out, houseBeat(hs.seed)), W, hs, { s: Math.max(0.12, detail(out, hs.d, 1.05 * (opts.coarse || 1))) });
       if (hs.snowman && opts.small) {
         const r = makeRng(hashInts(hs.seed, 21));
         const sx = hs.wx + (r() - 0.5) * hs.w, sd = hs.d - hs.dep / 2 - 4 - 3 * r();
@@ -1380,11 +1412,11 @@ function* villages(ctx, out, W, dLo, dHi, opts = {}) {
       plan.push(planTree(ctx, out, t.wx, t.d, r, { H: t.birch ? 12 : 13, birch: t.birch ? 1 : 0, y: W.H(t.wx, t.d) - 0.15 }));
     }
     const ch = v.church;
-    if (inD(ch.d, dLo, dHi) && inX(ctx, ch.wx, 40)) yield* church(ctx, out, W, ch, {});
+    if (inD(ch.d, dLo, dHi) && inX(ctx, ch.wx, 40)) yield* church(ctx, tagOut(out, houseBeat(ch.seed)), W, ch, {});
     const sq = v.sq;
     if (inD(sq.d, dLo, dHi) && inX(ctx, sq.wx, 30)) {
       const r = makeRng(hashInts(v.seed, 31));
-      yield* xmasTree(ctx, out, W, sq.wx, sq.d, r, { H: 12 + 3 * r() });
+      yield* xmasTree(ctx, out, W, sq.wx, sq.d, r, { H: 12 + 3 * r(), move: grove(1 + 2 * (v.seed & 1)) });
       // poles round the square, strings of lights from the tree top out to them, and between them
       const np = 5, R = 15;
       const ty = W.H(sq.wx, sq.d) + 11;
@@ -1436,7 +1468,7 @@ function* farms(ctx, out, W, dLo, dHi, opts = {}) {
     const fl = lift ? floatLift(W, f, lift) : 0;
     for (const hs of f.bldgs) {
       if (fl > 0) yield* snowHole(ctx, out, W, hs);
-      yield* building(ctx, out, W, hs, { lift: fl, kind: fl > 0 ? KIND.SURREAL : undefined });
+      yield* building(ctx, tagOut(out, houseBeat(hs.seed)), W, hs, { lift: fl, kind: fl > 0 ? KIND.SURREAL : undefined });
       if (fl > 0) yield* hangingIce(ctx, out, W, hs, fl);
     }
     if (opts.small) {
@@ -2243,8 +2275,10 @@ function* bridges(ctx, out, W, dLo, dHi) {
   }
 }
 // A clump of reeds: pale, thin stalks with a cap of snow here and there.
-function* reeds(ctx, out, W, wx, d, r) {
+// (each clump one of the eight chorus groups, from its place: small things answering in turns)
+function* reeds(ctx, out0, W, wx, d, r) {
   const y = W.H(wx, d), x = wx - ctx.x0;
+  const out = moveOut(out0, chorus(Math.floor(worldHash(ctx, 1909, Math.floor(wx), Math.floor(d)) * 8)));
   const n = 6 + Math.floor(r() * 6), rr = Math.max(0.025, thin(d, 0.6));
   for (let i = 0; i < n; i++) {
     const ox = (r() - 0.5) * 1.2, od = (r() - 0.5) * 0.8, h = 1.2 + 1.0 * r(), lx = (r() - 0.5) * 0.4;
@@ -2252,7 +2286,7 @@ function* reeds(ctx, out, W, wx, d, r) {
     bar(out, x + ox, y, -(d + od), x + ox + lx, y + h, -(d + od), rr, c, 2, KIND.HEDGE);
     if (r() < 0.4) out(x + ox + lx, y + h, -(d + od), rr * 2, 0.12, rr * 2, 0.42, 0.32, 0.2, 1, 0, 0, 0, 1, KIND.HEDGE);
   }
-  if (out.due()) yield;
+  if (out0.due()) yield;
 }
 // Reeds along the near shores of the lakes and the river.
 function* shoreReeds(ctx, out, W, dLo, dHi) {
@@ -2293,13 +2327,15 @@ function* hedges(ctx, out, W, dLo, dHi) {
       const s = surface(W, wx, d);
       if (s.t !== T.SNOW) continue;
       const h = 0.8 + 0.9 * noise1(wx / 9, W.ws + 610 + k);
+      // on the beat by 40 m piece, one and then the next (groups 0 and 2)
+      const ho = moveOut(out, grove(2 * ((Math.floor(wx / 40) + k) & 1)));
       // twiggy strokes, mostly upright, frosted at the top
       for (let j = 0; j < 3; j++) {
         const v = (j + r()) / 3;
         const top = v > 0.75;
         const c = top ? snowTone(-0.2, 0.9, 0.35, 0.95) : jitter(mul3(C.hedge, 0.75 + 0.4 * v), r, 0.15);
         const q = quatXTo((r() - 0.5) * 0.6, 1, (r() - 0.5) * 0.4);
-        out(x + (r() - 0.5) * st, s.y + h * v * 0.85 + 0.1, -(d + (r() - 0.5) * 0.6), top ? Math.max(0.15, st * 0.5) : h * 0.3, top ? 0.1 : Math.max(0.06, st * 0.3), top ? Math.max(0.15, st * 0.5) : Math.max(0.06, st * 0.3), c[0], c[1], c[2], top ? 1 : 0.85, top ? 0 : q[0], top ? 0 : q[1], top ? 0 : q[2], top ? 1 : q[3], KIND.HEDGE);
+        ho(x + (r() - 0.5) * st, s.y + h * v * 0.85 + 0.1, -(d + (r() - 0.5) * 0.6), top ? Math.max(0.15, st * 0.5) : h * 0.3, top ? 0.1 : Math.max(0.06, st * 0.3), top ? Math.max(0.15, st * 0.5) : Math.max(0.06, st * 0.3), c[0], c[1], c[2], top ? 1 : 0.85, top ? 0 : q[0], top ? 0 : q[1], top ? 0 : q[2], top ? 1 : q[3], KIND.HEDGE);
       }
       if (out.due()) yield;
     }
@@ -2446,7 +2482,7 @@ function* trackside(ctx0, emit) {
     const s = surface(W, wx, d);
     if (s.t !== T.SNOW && s.t !== T.FOREST) continue;
     const H = 1.5 + Math.min(6, (d - 9) * 0.35 * (0.4 + r()));
-    plan.push(planTree(ctx, out, wx, d, r, { H, birch: 0.3, y: s.y - 0.1 }));
+    plan.push(planTree(ctx, out, wx, d, r, { H, birch: 0.3, y: s.y - 0.1, flip: i & 1 }));
   }
   yield* sleighs(ctx, out, W, 20, ctx.zFar);
   yield* farms(ctx, out, W, ctx.zNear, ctx.zFar, { small: true });
@@ -2559,7 +2595,7 @@ function* giantFirs(ctx, out, W, dLo, dHi, cell, amount) {
     const s = surface(W, wx, d);
     if (s.t === T.ICE || s.t === T.POND || s.t === T.LANE) continue;
     const H = (d * 0.22 + 55) * (1 + 1.2 * r()) * amount;
-    yield* fir(ctx, out, wx - ctx.x0, d, { rng: r, height: H, width: H * 0.3, y: s.y - 1, n: Math.round(clamp(700 * Math.sqrt(out.density) * (200 / d), 60, 1400)), kind: KIND.SURREAL });
+    yield* fir(ctx, moveOut(out, grove(1 + 2 * (i & 1))), wx - ctx.x0, d, { rng: r, height: H, width: H * 0.3, y: s.y - 1, n: Math.round(clamp(700 * Math.sqrt(out.density) * (200 / d), 60, 1400)), kind: KIND.SURREAL });
   }
 }
 // Scale: enormous snowflakes hanging still in the air, drawn like a crystal and not a lantern: crisp

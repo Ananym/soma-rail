@@ -19,7 +19,7 @@ import {
   KIND, MOVE, makeOut, worldSeed, worldRng, worldHash, cellsAround, groundY, fillGround, blob, stick, wires, rock,
   house, monolith, lamp, detail, jitter, mul3, mix3, shade, smooth, clamp, lerp, quatYaw, quatRoll, quatUpTo, norm3,
   strut, quatXTo, blade,
-  facetRock,
+  facetRock, grove, chorus,
 } from './kit.js';
 
 
@@ -168,6 +168,9 @@ function* cracks(ctx, out, o) {
         const B = F(i + di, j + dj);
         const mx = (A[0] + B[0]) / 2, md = (A[1] + B[1]) / 2;
         if (md < dLo - S || md > dHi + S || out.n >= out.limit) continue;
+        // none across a place standing low on the flat: a crack is lifted off the ground to show
+        // over the fill, and in front of a salt cone or a jeep it would be drawn across its foot
+        if (o.zones && o.zones.some((z) => mx > z.xa && mx < z.xb && md > z.da - 14 && md < z.db)) continue;
         const ax = A[0] - B[0], ad = A[1] - B[1], L = Math.hypot(ax, ad) || 1;
         const ex = -ad / L, ed = ax / L;                    // unit vector along the bisector
         const q = quatYaw(Math.atan2(ed, ex));
@@ -261,14 +264,27 @@ function ell(out, x, y, z, a, b, c, ux, uy, uz, col, kind, o = 1) {
   out(x, y, z, a, b, c, col[0], col[1], col[2], o, q[0], q[1], q[2], q[3], kind);
 }
 // An `out` that tags every splat with a motion class (kit.js MOVE): strut() and out.q have no slot.
+// A class given explicitly by the caller wins (so a vehicle wrapped STILL, a flag or a plume inside a
+// place wrapped in a grove keeps its own), and ground splats (shadows, tracks, brine, dykes) are
+// never tagged: the land does not answer the beat.
 function withMove(out, move) {
-  const m = (x, y, z, sx, sy, sz, r, g, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER) => out(x, y, z, sx, sy, sz, r, g, b, o, qx, qy, qz, qw, kind, move);
-  m.q = (x, y, z, sx, sy, sz, c, o, q, k) => out(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, k, move);
+  const m = (x, y, z, sx, sy, sz, r, g, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, mv = 0) => out(x, y, z, sx, sy, sz, r, g, b, o, qx, qy, qz, qw, kind, mv || (kind === KIND.GROUND ? 0 : move));
+  m.q = (x, y, z, sx, sy, sz, c, o, q, k) => out(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, k, k === KIND.GROUND ? 0 : move);
   m.due = out.due; m.left = out.left; m.density = out.density; m.detailK = out.detailK; m.ctx = out.ctx;
   Object.defineProperty(m, 'n', { get: () => out.n });
   Object.defineProperty(m, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
   return m;
 }
+// The beat, split (see the biome object at the end of the file). Grove groups come in two pairs
+// that are never lit together (0 and 2, 1 and 3): every kind of thing takes a pair and each one of
+// it takes one of the two from its place in the world, so that neighbours alternate. Both pairs are
+// in every view (the scrub uses both, by colour), so no two beats running look alike.
+//   hw(wx, d, salt)  a 32-bit hash of a world position
+//   gPair(pair, h)   grove group pair + 0 or 2 from bit 0 of h
+//   cGroup(h)        one of the eight chorus groups (small things in rows and scatters)
+const hw = (wx, d, salt) => hashInts(salt, Math.floor(wx * 4), Math.floor(d * 4));
+const gPair = (pair, h) => grove((pair & 1) + 2 * (h & 1));
+const cGroup = (h) => chorus((h >>> 3) & 7);
 // How the three faces a passing train sees are lit: the west end (-x) in sun, the front a little
 // less, the east end in shade (as kit house()), so a box reads as a box from either side.
 function wallTone(nx, nz) { return 0.62 + 0.38 * Math.max(0, -nx) + 0.22 * Math.max(0, nz) - 0.06 * Math.max(0, nx); }
@@ -393,7 +409,8 @@ function shadowDisc(ctx, out, x, d, rx, rz, rng, k = 0.62, ang = 0) {
 const SHRUBS = [[0.4, 0.4, 0.28], [0.5, 0.49, 0.39], [0.52, 0.46, 0.34], [0.36, 0.37, 0.26], [0.58, 0.55, 0.46], [0.46, 0.4, 0.3]];
 
 // A low dry bush with a shadow on the ground (shadows fall away from the sun: +x and back).
-function* shrub(ctx, out, x, d, w, h, rng, nSp, col) {
+// mv: its grove tag (every splat of the bush but its shadow).
+function* shrub(ctx, out, x, d, w, h, rng, nSp, col, mv = 0) {
   const y0 = groundY(ctx, x, d);
   const sh = mul3(flatColor(ctx, ctx.x0 + x, d, rng, { noCells: true }), 0.7);
   out(x + w * 0.4, y0 + lift(d) * 0.5, -(d + w * 0.15), w * 0.75, 0.005, w * 0.5, sh[0], sh[1], sh[2], 0.7, 0, 0, 0, 1, KIND.GROUND);
@@ -401,13 +418,14 @@ function* shrub(ctx, out, x, d, w, h, rng, nSp, col) {
     const a = rng() * 6.28, rr = nSp > 1 ? Math.sqrt(rng()) * w * 0.3 : 0;
     const c = shade(jitter(col, rng, 0.1), 0, 0.8, 0.5, 0.6, 0.5);
     const s = nSp > 1 ? w * 0.36 : w * 0.5;
-    out(x + Math.cos(a) * rr, y0 + h * (0.35 + 0.3 * rng()) * (nSp > 1 ? 1 : 0.8), -(d + Math.sin(a) * rr * 0.6), s, h * 0.42, s * 0.85, c[0], c[1], c[2], 0.97, 0, 0, 0, 1, KIND.HEDGE);
+    out(x + Math.cos(a) * rr, y0 + h * (0.35 + 0.3 * rng()) * (nSp > 1 ? 1 : 0.8), -(d + Math.sin(a) * rr * 0.6), s, h * 0.42, s * 0.85, c[0], c[1], c[2], 0.97, 0, 0, 0, 1, KIND.HEDGE, mv);
   }
   if (out.due()) yield;
 }
 
 // A tumbleweed: a dense ball of twigs, a dark core and a ring of paler splats round it.
-function* tumbleweed(ctx, out, x, d, r, rng) {
+function* tumbleweed(ctx, out0, x, d, r, rng) {
+  const out = withMove(out0, cGroup(hw(ctx.x0 + x, d, 41)));    // a small thing: a chorus group
   const y0 = groundY(ctx, x, d), c = [0.6, 0.5, 0.34];
   out(x, y0 + r * 0.9, -d, r * 0.75, r * 0.68, r * 0.75, c[0] * 0.6, c[1] * 0.6, c[2] * 0.6, 1, 0, 0, 0, 1, KIND.OTHER);
   const n = 16;
@@ -654,7 +672,7 @@ function* siding(ctx, out, x, d, len, rng) {
   while (cx < len - 12) {
     if (rng() < 0.75) {
       const wall = [[0.5, 0.26, 0.2], [0.46, 0.4, 0.34], [0.42, 0.3, 0.22], [0.56, 0.5, 0.4]][Math.floor(rng() * 4)];
-      yield* boxWagon(out, x + cx + 6, y0 + 0.24, d, jitter(wall, rng, 0.06), rng, s);
+      yield* boxWagon(withMove(out, gPair(0, Math.floor(cx / 13.5))), x + cx + 6, y0 + 0.24, d, jitter(wall, rng, 0.06), rng, s);   // wagons in turns
     }
     cx += 13.5;
   }
@@ -1051,6 +1069,11 @@ const BEASTS = {
   horse: { a: 0.78, by: 1.28, rb: 0.34, rw: 0.3, n0: [0.6, 1.45], n1: [1.0, 1.95], hl: 0.34, lr: 0.06, tail: [-0.86, 1.42, -0.98, 0.7], mane: true },
   pronghorn: { a: 0.56, by: 0.95, rb: 0.24, rw: 0.2, n0: [0.46, 1.05], n1: [0.62, 1.42], hl: 0.22, lr: 0.04, tail: null, horns: true, rump: true },
 };
+// a llama stands tall on a long upright neck with long ears; a vicuna is smaller, fawn above and
+// white below (rump: the pale belly and rump patch)
+BEASTS.llama = { a: 0.62, by: 1.12, rb: 0.3, rw: 0.26, n0: [0.5, 1.25], n1: [0.64, 2.05], hl: 0.24, lr: 0.05, tail: [-0.66, 1.25, -0.74, 1.0], ears: true };
+BEASTS.vicuna = { a: 0.5, by: 0.92, rb: 0.22, rw: 0.19, n0: [0.4, 1.02], n1: [0.55, 1.62], hl: 0.2, lr: 0.035, tail: null, ears: true, rump: true };
+const LLAMAS = [[0.78, 0.76, 0.72], [0.55, 0.36, 0.22], [0.22, 0.17, 0.14], [0.7, 0.58, 0.42], [0.42, 0.3, 0.22]];
 const HORSES = [[0.4, 0.23, 0.13], [0.54, 0.3, 0.16], [0.12, 0.1, 0.09], [0.6, 0.58, 0.55], [0.66, 0.5, 0.32]];
 
 function beast(out, x, y0, d, fx, fd, spec, col, rng, o = {}) {
@@ -1147,6 +1170,7 @@ const GLASS = [0.16, 0.18, 0.2];
 // A car or pickup, side on: a lower body, a glasshouse with dark windows, four wheels.
 //   o: { pickup, wreck (rust, no glass, sunk on its rims), col }
 function* car(out, x, y0, d, dir, r, s, o = {}) {
+  out = withMove(out, MOVE.STILL);   // rigid: nothing on the beat
   const kind = KIND.OTHER, col = o.col || PAINT[Math.floor(r() * PAINT.length)];
   const L = o.pickup ? 5.2 : 4.6, W = 1.85, sink = o.wreck ? 0.25 : 0;
   const yb = y0 + 0.32 - sink;
@@ -1165,6 +1189,7 @@ function* car(out, x, y0, d, dir, r, s, o = {}) {
 
 // A small lorry: a cab and a box body. dir: the way it faces along x.
 function* truck(out, x, y0, d, dir, r, s, col = [0.72, 0.71, 0.68], cab = PAINT[Math.floor(r() * 3)]) {
+  out = withMove(out, MOVE.STILL);
   const kind = KIND.OTHER;
   yield* box(out, x - dir * 1.0, y0 + 1.0, d, 1, 0, 5.2, 2.3, 2.5, col, s, kind, r);
   yield* box(out, x + dir * 2.4, y0 + 0.75, d, 1, 0, 1.7, 2.2, 2.0, cab, s, kind, r, {
@@ -1182,7 +1207,7 @@ const lit = (ctx) => ctx.hour != null && (ctx.hour >= 18.4 || ctx.hour < 6);
 const SALT_W = [0.8, 0.79, 0.76];
 
 // Salt works: rows of conical salt piles, a conveyor stacker feeding them and a front loader.
-function* saltworks(ctx, out, p, r) {
+function* saltworks(ctx, out, p, r, bo = out) {
   const x = p.x - ctx.x0, d = p.d, s = sOf(out, d, 0.8);
   const rows = r() < 0.6 ? 2 : 1, n = 4 + Math.floor(r() * 4);
   const R0 = 4.5 + 2 * r(), H0 = 3 + 1.6 * r(), gap = R0 * 2.25;
@@ -1194,7 +1219,8 @@ function* saltworks(ctx, out, p, r) {
       if (skip) continue;
       const R = R0 * kR, H = H0 * kR;
       shadowDisc(ctx, out, px + R * 0.35, dd + R * 0.25, R * 1.15, R * 0.8, r, 0.66);
-      yield* cone(out, px, groundY(ctx, px, dd) - 0.1, -dd, R, H, SALT_W, s, KIND.BUILDING, r, { foot: 0.16, footCol: [0.58, 0.54, 0.47] });
+      // the piles are a chorus, each its own group along the row (k + 3 * row), so a few lift at a time
+      yield* cone(withMove(out, chorus(k + 3 * row)), px, groundY(ctx, px, dd) - 0.1, -dd, R, H, SALT_W, s, KIND.BUILDING, r, { foot: 0.16, footCol: [0.58, 0.54, 0.47] });
     }
   }
   // the stacker: a truss from a hopper on the ground up over the first pile, on an A-frame
@@ -1202,17 +1228,17 @@ function* saltworks(ctx, out, p, r) {
   const end = x - ((n - 1) / 2) * gap, yg = groundY(ctx, end, d);
   const T = [end + 0.6, yg + H0 + 1.5, -d], B = [end - gap * 1.5, yg + 1.1, -(d - 0.5)];
   const at = (t, dy, dz) => [lerp(B[0], T[0], t), lerp(B[1], T[1], t) + dy, lerp(B[2], T[2], t) + dz];
-  for (const dz of [-0.45, 0.45]) for (const dy of [0, -0.7]) strut(out, ...at(0, dy, dz), ...at(1, dy, dz), rr, steel, 6, 1, KIND.BUILDING);
+  for (const dz of [-0.45, 0.45]) for (const dy of [0, -0.7]) strut(bo, ...at(0, dy, dz), ...at(1, dy, dz), rr, steel, 6, 1, KIND.BUILDING);
   for (let k = 0; k <= 8; k++) {
     const t = k / 8;
-    for (const dz of [-0.45, 0.45]) strut(out, ...at(t, 0, dz), ...at(t, -0.7, dz), rr * 0.7, steel, 1, 1, KIND.BUILDING);
-    strut(out, ...at(t, 0, -0.45), ...at(t, 0, 0.45), rr * 0.7, steel, 1, 1, KIND.BUILDING);
-    if (k < 8) strut(out, ...at(t, 0, 0.45), ...at(t + 1 / 8, -0.7, 0.45), rr * 0.6, steel, 1, 1, KIND.BUILDING);
+    for (const dz of [-0.45, 0.45]) strut(bo, ...at(t, 0, dz), ...at(t, -0.7, dz), rr * 0.7, steel, 1, 1, KIND.BUILDING);
+    strut(bo, ...at(t, 0, -0.45), ...at(t, 0, 0.45), rr * 0.7, steel, 1, 1, KIND.BUILDING);
+    if (k < 8) strut(bo, ...at(t, 0, 0.45), ...at(t + 1 / 8, -0.7, 0.45), rr * 0.6, steel, 1, 1, KIND.BUILDING);
   }
-  strut(out, ...at(0, 0.12, 0), ...at(1, 0.12, 0), limb(0.12, d), [0.24, 0.22, 0.2], 4, 1, KIND.BUILDING);   // the belt
+  strut(bo, ...at(0, 0.12, 0), ...at(1, 0.12, 0), limb(0.12, d), [0.24, 0.22, 0.2], 4, 1, KIND.BUILDING);   // the belt
   const leg = at(0.62, -0.7, 0);
-  for (const dz of [-1.4, 1.4]) strut(out, leg[0], yg, leg[2] + dz, ...leg, rr * 1.2, steel, 3, 1, KIND.BUILDING);
-  yield* box(out, B[0] - 0.5, yg, d - 0.5, 1, 0, 2.2, 2.2, 1.3, [0.46, 0.36, 0.24], s * 0.7, KIND.BUILDING, r);   // hopper
+  for (const dz of [-1.4, 1.4]) strut(bo, leg[0], yg, leg[2] + dz, ...leg, rr * 1.2, steel, 3, 1, KIND.BUILDING);
+  yield* box(bo, B[0] - 0.5, yg, d - 0.5, 1, 0, 2.2, 2.2, 1.3, [0.46, 0.36, 0.24], s * 0.7, KIND.BUILDING, r);   // hopper
   if (out.due()) yield;
   // a front loader working the piles, its bucket heaped with salt
   const lx = x + ((n - 1) / 2) * gap * (r() < 0.5 ? 1 : 0.2) + 4, ld = d - R0 - 4, dir = r() < 0.5 ? 1 : -1;
@@ -1308,25 +1334,29 @@ function* locos(ctx, out, p, r) {
   const yr = y0 + 0.26, dir = r() < 0.5 ? 1 : -1;
   let cx = dir > 0 ? xa + len - 8 : xa + 8;
   const step = (L) => { const c = cx - dir * L / 2; cx -= dir * (L + 1.2); return c; };
+  // the dead train answers in turns: each engine, tender and wagon one of a pair of groves, the next
+  // one the other, so the rusting line ripples on the beat
+  let vk = (p.seed >>> 7) & 1;
+  const vo = () => withMove(out, gPair(1, vk++));
   const nLoco = r() < 0.35 ? 2 : 1;
   for (let k = 0; k < nLoco; k++) {
     const col = RUSTS[Math.floor(r() * RUSTS.length)];
-    yield* steamLoco(out, step(10.5), yr, d, dir, col, r, s);
-    yield* tender(out, step(6), yr, d, col, r, s);
+    yield* steamLoco(vo(), step(10.5), yr, d, dir, col, r, s);
+    yield* tender(vo(), step(6), yr, d, col, r, s);
     if (k === 0) cx -= dir * (6 + 10 * r());
   }
   const nw = 2 + Math.floor(r() * 4);
   for (let k = 0; k < nw && Math.abs(cx - x) < len / 2 - 6; k++) {
     const t = r(), col = RUSTS[Math.floor(r() * RUSTS.length)];
-    if (t < 0.4) yield* boxWagon(out, step(8.5), yr, d, col, r, s);
-    else if (t < 0.7) yield* oreWagon(out, step(7), yr, d, col, r, s);
-    else yield* tankWagon(out, step(8), yr, d, col, r, s);
+    if (t < 0.4) yield* boxWagon(vo(), step(8.5), yr, d, col, r, s);
+    else if (t < 0.7) yield* oreWagon(vo(), step(7), yr, d, col, r, s);
+    else yield* tankWagon(vo(), step(8), yr, d, col, r, s);
     if (r() < 0.3) cx -= dir * (4 + 8 * r());
   }
   // a wagon tipped onto its side beyond the track
   if (r() < 0.6) {
     const tx = x + (r() - 0.5) * len * 0.6;
-    yield* box(out, tx, y0 - 0.1, d + 4.2, 1, 0, 8.5, 2.4, 2.7, RUSTS[Math.floor(r() * RUSTS.length)], s, KIND.OTHER, r, { colorAt: (f, u, v, c) => (f === 4 ? mul3(c, 0.8) : c) });
+    yield* box(vo(), tx, y0 - 0.1, d + 4.2, 1, 0, 8.5, 2.4, 2.7, RUSTS[Math.floor(r() * RUSTS.length)], s, KIND.OTHER, r, { colorAt: (f, u, v, c) => (f === 4 ? mul3(c, 0.8) : c) });
   }
 }
 function bogie(out, x, yr, d, k, s) {
@@ -1470,7 +1500,7 @@ function flagOn(out, x, y0, z, H, col, d, ww = 1.0, hh = 0.62) {
 
 // A land-speed record camp: the streamliner on its stand, a support lorry, a canopy, crew, a line
 // of timing poles along the course and a line of flags stretching away across the flat.
-function* speedcamp(ctx, out, p, r, beat) {
+function* speedcamp(ctx, out, p, r, beat, bo = out) {
   const x = p.x - ctx.x0, d = p.d, y0 = groundY(ctx, x, d), s = sOf(out, d, 0.7);
   const livery = [[0.78, 0.16, 0.1], [0.14, 0.3, 0.7], [0.8, 0.66, 0.08], [0.78, 0.78, 0.76]][Math.floor(r() * 4)];
   const dir = r() < 0.5 ? 1 : -1;
@@ -1482,12 +1512,13 @@ function* speedcamp(ctx, out, p, r, beat) {
     out(px, groundY(ctx, px, cd) + 0.12, -cd, 1.9, 0.01, 0.35, 0.16, 0.15, 0.15, 1, 0, 0, 0, 1, KIND.GROUND);
   }
   for (let u = -cl / 2; u <= cl / 2; u += 100) {
-    const px = x + u, pd = cd - 3, gy = groundY(ctx, px, pd);
-    strut(out, px, gy, -pd, px, gy + 4, -pd, limb(0.06, d), [0.75, 0.74, 0.7], 2, 1, KIND.OTHER);
-    out(px, gy + 4.2, -pd, 0.35, 0.3, 0.3, 0.7, 0.14, 0.1, 1, 0, 0, 0, 1, KIND.OTHER);
+    const px = x + u, pd = cd - 3, gy = groundY(ctx, px, pd), tp = withMove(out, chorus(Math.floor((p.x + u) / 100)));   // timing poles: a chorus
+    strut(tp, px, gy, -pd, px, gy + 4, -pd, limb(0.06, d), [0.75, 0.74, 0.7], 2, 1, KIND.OTHER);
+    tp(px, gy + 4.2, -pd, 0.35, 0.3, 0.3, 0.7, 0.14, 0.1, 1, 0, 0, 0, 1, KIND.OTHER);
   }
-  // the streamliner: a long slim body tapering to a needle nose and a tail fin
-  const L = 10 + 2 * r(), cy = y0 + 0.95, nSeg = 12;
+  // the streamliner: a long slim body tapering to a needle nose and a tail fin (rigid: STILL)
+  const L = 10 + 2 * r(), cy = y0 + 0.95, nSeg = 12, out0 = out;
+  out = withMove(out, MOVE.STILL);
   shadowDisc(ctx, out, x + 0.5, d + 0.5, L * 0.5, 1.0, r, 0.6);
   for (let k = 0; k < nSeg; k++) {
     const t = (k + 0.5) / nSeg, rad = 0.62 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.8)), 0.55) + 0.05;
@@ -1504,8 +1535,8 @@ function* speedcamp(ctx, out, p, r, beat) {
   // support lorry and a canopy with crew under it
   yield* truck(out, x - dir * (L * 0.5 + 9), y0, d + 5, dir, r, s);
   const tx = x + dir * (L * 0.5 + 7), td = d + 3;
-  for (const a of [-1.6, 1.6]) for (const b of [-1.6, 1.6]) strut(out, tx + a, y0, -(td + b), tx + a, y0 + 2.5, -(td + b), limb(0.05, d), [0.7, 0.7, 0.7], 2, 1, KIND.OTHER);
-  yield* box(out, tx, y0 + 2.5, td, 1, 0, 3.6, 3.6, 0.35, livery, s * 0.6, KIND.OTHER, r);
+  for (const a of [-1.6, 1.6]) for (const b of [-1.6, 1.6]) strut(bo, tx + a, y0, -(td + b), tx + a, y0 + 2.5, -(td + b), limb(0.05, d), [0.7, 0.7, 0.7], 2, 1, KIND.OTHER);
+  yield* box(bo, tx, y0 + 2.5, td, 1, 0, 3.6, 3.6, 0.35, livery, s * 0.6, KIND.OTHER, r);   // the crew's shade answers
   const np = 3 + Math.floor(r() * 3);
   for (let k = 0; k < np; k++) {
     const a = r();
@@ -1516,23 +1547,29 @@ function* speedcamp(ctx, out, p, r, beat) {
   for (let k = 0, fd = d - 25; fd < 275; k++, fd += 14) {
     if (fd < 40) continue;
     const gy = groundY(ctx, fx, fd);
-    flagOn(out, fx + (r() - 0.5) * 0.6, gy, -fd, 3.4, fc[k % 2 ? 1 : 0], fd);
+    flagOn(out0, fx + (r() - 0.5) * 0.6, gy, -fd, 3.4, fc[k % 2 ? 1 : 0], fd);
   }
 }
 
 // A herd: pronghorn, wild horses, or a coyote trio; grazing, standing, a few walking.
 function* herd(ctx, out, p, r, beat) {
   const x = p.x - ctx.x0, d = p.d, t = r();
-  const sp = t < 0.45 ? 'pronghorn' : 'horse';
+  // the high flat's own animals as well: llamas (with their herder now and then) and vicunas
+  const sp = t < 0.22 ? 'pronghorn' : t < 0.42 ? 'horse' : t < 0.72 ? 'llama' : 'vicuna';
   const n = 5 + Math.floor(r() * 8);
   const dir = r() < 0.5 ? 1 : -1, spread = sp === 'horse' ? 24 : 18;
   for (let k = 0; k < n; k++) {
     const a = r() * 6.283, rr = Math.sqrt(r());
     const px = x + Math.cos(a) * rr * spread, pd = d + Math.sin(a) * rr * spread * 0.4;
     const turn = (r() - 0.5) * 0.7, fx = Math.cos(turn) * (r() < 0.85 ? dir : -dir), fd = Math.sin(turn);
-    const col = sp === 'pronghorn' ? jitter([0.66, 0.46, 0.28], r, 0.07) : jitter(HORSES[Math.floor(r() * HORSES.length)], r, 0.06);
-    beast(beat, px, groundY(ctx, px, pd) - 0.03, pd, fx, fd, BEASTS[sp], col, r, { graze: r() < 0.45, socks: sp === 'horse' && r() < 0.3, dark: sp === 'pronghorn' ? [0.2, 0.15, 0.12] : null });
+    const col = sp === 'pronghorn' ? jitter([0.66, 0.46, 0.28], r, 0.07) : sp === 'llama' ? jitter(LLAMAS[Math.floor(r() * LLAMAS.length)], r, 0.05)
+      : sp === 'vicuna' ? jitter([0.7, 0.5, 0.3], r, 0.04) : jitter(HORSES[Math.floor(r() * HORSES.length)], r, 0.06);
+    beast(beat, px, groundY(ctx, px, pd) - 0.03, pd, fx, fd, BEASTS[sp], col, r, { graze: r() < 0.45, socks: sp === 'horse' && r() < 0.3, dark: sp === 'pronghorn' ? [0.2, 0.15, 0.12] : sp === 'llama' ? mul3(col, 0.6) : null });
     if (out.due()) yield;
+  }
+  if (sp === 'llama' && r() < 0.6) {
+    const px = x - dir * (spread + 3), pd = d - 2;
+    person(beat, px, groundY(ctx, px, pd), pd, dir, 0, r, { shirt: [0.62, 0.16, 0.2], hat: [0.3, 0.22, 0.16], pack: [0.2, 0.45, 0.55] });
   }
 }
 
@@ -1635,7 +1672,10 @@ function* cactusIsland(ctx, out, p, r) {
     rocks.push({ x: x + u, d: d + (r() - 0.3) * Wd * 0.25, rx: Wd * (0.14 + 0.08 * r()), ry: h, rz: Wd * (0.14 + 0.1 * r()) });
   }
   const col = jitter([0.5, 0.38, 0.3], r, 0.08);
-  for (const b of rocks) yield* boulder(out, b.x, groundY(ctx, b.x, b.d) - b.ry * 0.25, b.d, b.rx, b.ry, b.rz, jitter(col, r, 0.08), s, r);
+  // the island's boulders take one pair of groves, alternating along it; its cacti the other pair,
+  // each from its place, so on every beat some rock and some cacti lift, never the whole island
+  let bk = 0;
+  for (const b of rocks) yield* boulder(withMove(out, gPair(0, bk++)), b.x, groundY(ctx, b.x, b.d) - b.ry * 0.25, b.d, b.rx, b.ry, b.rz, jitter(col, r, 0.08), s, r);
   shadowDisc(ctx, out, x + Wd * 0.2, d + Wd * 0.1, Wd * 0.62, Wd * 0.25, r, 0.6);
   const nc = 9 + Math.floor(r() * 12);
   for (let k = 0; k < nc; k++) {
@@ -1643,11 +1683,11 @@ function* cactusIsland(ctx, out, p, r) {
     const a = r() * 6.283, rr = Math.sqrt(r()) * 0.75;
     const cx = b.x + Math.cos(a) * rr * b.rx, cd = b.d - Math.abs(Math.sin(a)) * rr * b.rz * 0.5;
     const top = groundY(ctx, b.x, b.d) - b.ry * 0.25 + b.ry * Math.sqrt(Math.max(0, 1 - rr * rr)) - 0.3;
-    cactus(out, cx, top, cd, 3.5 + 6 * r(), r);
+    cactus(withMove(out, gPair(1, hw(ctx.x0 + cx, cd, 71))), cx, top, cd, 3.5 + 6 * r(), r);
   }
   for (let k = 0; k < 5; k++) {
     const cx = x + (r() - 0.5) * Wd * 1.5, cd = d - Wd * 0.25 - 4 * r();
-    cactus(out, cx, groundY(ctx, cx, cd) - 0.1, cd, 2.5 + 4 * r(), r);
+    cactus(withMove(out, gPair(1, hw(ctx.x0 + cx, cd, 71))), cx, groundY(ctx, cx, cd) - 0.1, cd, 2.5 + 4 * r(), r);
   }
   if (out.due()) yield;
 }
@@ -1766,6 +1806,7 @@ function* geysers(ctx, out, p, r) {
 // Campers: a travel trailer with a striped awning, two folding chairs, the pickup that pulls it,
 // one person sitting out and another standing.
 function* camper(ctx, out, p, r, beat) {
+  out = withMove(out, MOVE.STILL);   // trailer, awning and chairs: rigid (the people answer through beat)
   const x = p.x - ctx.x0, d = p.d, y0 = groundY(ctx, x, d), s = sOf(out, d, 0.7), kind = KIND.OTHER;
   const stripe = [[0.2, 0.45, 0.5], [0.62, 0.3, 0.14], [0.45, 0.2, 0.2], [0.2, 0.3, 0.5]][Math.floor(r() * 4)];
   const body = [0.78, 0.76, 0.7], L = 6.5 + r(), W = 2.4, H = 2.4;
@@ -1804,6 +1845,7 @@ function* camper(ctx, out, p, r, beat) {
 
 // A jeep on a dirt track, raising a long plume of dust behind it.
 function* jeep(ctx, out, p, r) {
+  out = withMove(out, MOVE.STILL);   // the tracks are ground and the dust is VAPOUR: both keep their own
   const x = p.x - ctx.x0, d = p.d, y0 = groundY(ctx, x, d), s = sOf(out, d, 0.7), kind = KIND.OTHER;
   const dir = r() < 0.5 ? 1 : -1, ang = (r() - 0.5) * 0.12;
   // the track: two ruts across the flat
@@ -1840,7 +1882,7 @@ function* jeep(ctx, out, p, r) {
 
 // An abandoned airstrip: a graded strip with whitewashed tyre markers, a wind sock, the shell of a
 // light aircraft and a tin shed.
-function* airstrip(ctx, out, p, r) {
+function* airstrip(ctx, out, p, r, bo = out) {
   const x = p.x - ctx.x0, d = p.d, s = sOf(out, d, 0.7), kind = KIND.OTHER;
   const Ls = 700, dw = 26, dens = Math.min(1, Math.sqrt(out.density));
   const sp = Math.max(1.2, 0.02 * d) / dens;
@@ -1857,7 +1899,7 @@ function* airstrip(ctx, out, p, r) {
     for (const v of [-0.5, dw + 0.5]) {
       const px = x + u, pd = d + v;
       if (px < -2 || px > ctx.length + 2) continue;
-      ell(out, px, groundY(ctx, px, pd) + 0.3, -pd, 0.55, 0.3, 0.55, 1, 0, 0, [0.8, 0.8, 0.78], kind);
+      ell(withMove(out, chorus(Math.floor((p.x + u) / 50) + (v > 0 ? 4 : 0))), px, groundY(ctx, px, pd) + 0.3, -pd, 0.55, 0.3, 0.55, 1, 0, 0, [0.8, 0.8, 0.78], kind);   // whitewashed tyres: a chorus
     }
   }
   // the wind sock: a pole and a tapering striped sleeve standing out in the wind
@@ -1867,7 +1909,9 @@ function* airstrip(ctx, out, p, r) {
     const c = k % 2 ? [0.78, 0.78, 0.76] : [0.8, 0.36, 0.1], rad = 0.42 * (1 - k * 0.12);
     out(wx + 0.35 + k * 0.62, gy + 5.75 - k * 0.12, -wd, 0.34, rad, rad, c[0], c[1], c[2], 1, 0, 0, 0, 1, kind, MOVE.FLAG);
   }
-  // the aircraft: a high-wing single, nose turned a little toward the line
+  // the aircraft: a high-wing single, nose turned a little toward the line (rigid: STILL)
+  const ao = out;
+  out = withMove(out, MOVE.STILL);
   const px = x + (r() - 0.5) * 120, pd = d + 6 + 8 * r(), py = groundY(ctx, px, pd);
   const ha = 0.5 + 0.5 * r(), fx = Math.cos(ha), fd = -Math.sin(ha), F = frame(px, py, pd, fx, fd);
   const pc = [0.78, 0.77, 0.74], trim = [[0.6, 0.15, 0.1], [0.15, 0.25, 0.5]][Math.floor(r() * 2)];
@@ -1888,13 +1932,15 @@ function* airstrip(ctx, out, p, r) {
   for (const side of [-1, 1]) wheel(out, ...F(1.4, 0.32, side * 0.9), 0.32, fd, fx, kind);
   // a tin shed at the end of the strip
   const sx = x + (r() < 0.5 ? -1 : 1) * (Ls / 2 - 20), sd = d - 4;
-  yield* box(out, sx, groundY(ctx, sx, sd) - 0.1, sd - 4, 1, 0, 10, 8, 3.6, [0.56, 0.54, 0.5], s, KIND.BUILDING, r, {
+  void ao;
+  yield* box(bo, sx, groundY(ctx, sx, sd) - 0.1, sd - 4, 1, 0, 10, 8, 3.6, [0.56, 0.54, 0.5], s, KIND.BUILDING, r, {
     top: [0.5, 0.36, 0.28], colorAt: (f, u, v, c) => (f === 0 && u > 2.5 && u < 7.5 && v < 3.2 ? [0.14, 0.13, 0.12] : (Math.floor(u / 0.7) % 2 ? mul3(c, 0.92) : c)),
   });
 }
 
 // A boat stranded far from any water, leaning on its keel: hull, wheelhouse, a mast.
 function* boat(ctx, out, p, r) {
+  out = withMove(out, MOVE.STILL);
   const x = p.x - ctx.x0, d = p.d, y0 = groundY(ctx, x, d), s = sOf(out, d, 0.6), kind = KIND.OTHER;
   const L = 10 + 4 * r(), B = 3.2 + 0.6 * r(), Dp = 2.0, dir = r() < 0.5 ? 1 : -1, roll = 0.18 * (r() < 0.5 ? 1 : -1);
   const hull = [[0.2, 0.32, 0.5], [0.62, 0.18, 0.12], [0.74, 0.72, 0.66], [0.22, 0.4, 0.32]][Math.floor(r() * 4)];
@@ -1960,18 +2006,18 @@ function* tufa(ctx, out, p, r) {
   for (let k = 0; k < n; k++) {
     const tx = x + (r() - 0.5) * 70 * big, td = d + (r() - 0.5) * 16 * big, y0 = groundY(ctx, tx, td) - 0.3;
     const H = (3 + 8 * r() * r()) * big, w = (1.2 + 1.4 * r()) * big;
-    const lumps = Math.max(2, Math.round(H / (w * 0.9)));
+    const lumps = Math.max(2, Math.round(H / (w * 0.9))), to = withMove(out, gPair((p.seed >>> 4) + (k >> 1), k));   // towers in turns
     for (let j = 0; j < lumps; j++) {
       const t = (j + 0.5) / lumps, rw = w * (1 - 0.45 * t) * (0.85 + 0.3 * r());
-      yield* boulder(out, tx + (r() - 0.5) * w * 0.4, y0 + t * H, td, rw, (H / lumps) * 0.75, rw * 0.9, jitter(col, r, 0.06), s, r, KIND.ROCK, j > 0);
+      yield* boulder(to, tx + (r() - 0.5) * w * 0.4, y0 + t * H, td, rw, (H / lumps) * 0.75, rw * 0.9, jitter(col, r, 0.06), s, r, KIND.ROCK, j > 0);
     }
   }
 }
 
 // A dust devil: a tall twisting column of dust, widening upward and fading out (MOVE.VAPOUR).
 function* dustDevil(ctx, out, p, r) {
-  const x = p.x - ctx.x0, d = p.d, y0 = groundY(ctx, x, d), H = 35 + 50 * r();
-  const dust = [0.74, 0.66, 0.54], np = Math.round(120 * Math.min(1, 0.4 + 0.6 * Math.sqrt(out.density)));
+  const x = p.x - ctx.x0, d = p.d, y0 = groundY(ctx, x, d), H = (35 + 50 * r()) * (p.big || 1);
+  const dust = p.salt ? [0.8, 0.77, 0.72] : [0.74, 0.66, 0.54], np = Math.round(120 * Math.min(1, 0.4 + 0.6 * Math.sqrt(out.density)));
   for (let i = 0; i < np; i++) {
     const t = Math.pow((i + r()) / np, 1.2), y = y0 + t * H, R = 0.8 + t * t * H * 0.12;
     const a = t * 18 + (i % 3) * 2.094 + r() * 0.6, bend = Math.sin(t * 2.5) * H * 0.08;
@@ -1992,7 +2038,9 @@ function* solarFarm(ctx, out, p, r) {
   const tilt = 0.75, slant = 5, pitch = 10;
   const q = quatBasis(1, 0, 0, 0, Math.sin(tilt), -Math.cos(tilt));
   const panelC = [0.13, 0.17, 0.28], sky = [0.36, 0.44, 0.58];
+  const out0 = out;
   for (let j = 0; j < rows; j++) {
+    out = withMove(out0, gPair(1, j));          // the rows of panels answer in turns
     const pd = d0 + j * pitch, s = Math.max(0.8, detail(out, pd, 0.9));
     const nu = Math.ceil(Lx / (s * 1.4)), nv = Math.max(2, Math.ceil(slant / (s * 1.3)));
     for (let i = 0; i < nu; i++) {
@@ -2010,7 +2058,7 @@ function* solarFarm(ctx, out, p, r) {
   const s = Math.max(0.8, detail(out, d0, 0.9));
   for (let k = 0; k < 3; k++) {
     const hx = x - Lx / 2 + (k + 0.5) * Lx / 3, hd = d0 - 8;
-    yield* box(out, hx, groundY(ctx, hx, hd), hd, 1, 0, 6, 3, 3, [0.74, 0.74, 0.72], s, KIND.BUILDING, r);
+    yield* box(withMove(out0, gPair(0, k)), hx, groundY(ctx, hx, hd), hd, 1, 0, 6, 3, 3, [0.74, 0.74, 0.72], s, KIND.BUILDING, r);
   }
 }
 
@@ -2066,6 +2114,243 @@ function turbine(out, x, y0, d, H, rot) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The high salt flat: harvested cones, flags, salt-block cairns and hotels, the tour convoys
+// ---------------------------------------------------------------------------------------------
+// These give the bare white flat something nameable that answers every beat. All of it stands 45 to
+// 200 m out and is drawn larger than life (cones about 1.5 times, blocks and cairns 1.5 to 2 times),
+// or it does not read against salt of nearly its own colour.
+
+// Harvested salt: rows of small white cones heaped to dry, a wet grey ring at each foot and a
+// shadow, with a lorry being loaded and two or three diggers. Each cone is a chorus group, the
+// groups stepping 3 along a row and 5 from row to row, so on each beat a scatter of cones lifts all
+// over the field (never a run of neighbours) and the next beat a different scatter.
+function* coneField(ctx, out, p, r) {
+  const x = p.x - ctx.x0, d0 = p.d;
+  const rows = 3 + Math.floor(r() * 4), gx = 4.2 + 1.6 * r(), gd = 5.5 + 2.5 * r();
+  const half = p.ext - 6, n = Math.max(4, Math.floor((2 * half) / gx));
+  const wet = [0.56, 0.56, 0.55];
+  for (let row = 0; row < rows; row++) {
+    const dd = d0 + row * gd, s = Math.max(0.26, sOf(out, dd, 1.0)), stag = row % 2 ? gx * 0.5 : 0;
+    for (let k = 0; k < n; k++) {
+      const hk = hashInts(p.seed, row, k), u = (hk & 255) / 255, v = ((hk >>> 8) & 255) / 255;
+      if (u < 0.08) continue;                                     // a gap where one has been carted away
+      const px = x - half + k * gx + stag + (v - 0.5) * 0.8;
+      if (px < -3 || px > ctx.length + 3) continue;
+      const kR = 0.85 + 0.3 * v, R = 1.25 * kR, H = 1.35 * kR, y0 = groundY(ctx, px, dd);
+      shadowDisc(ctx, out, px + R * 0.3, dd + R * 0.3, R * 1.3, R * 0.75, r, 0.6);
+      yield* cone(withMove(out, chorus(k * 3 + row * 5)), px, y0 - 0.05, -dd, R, H, jitter(SALT_W, r, 0.015), s, KIND.OTHER, r, { foot: 0.22, footCol: wet, amb: 0.6, sun: 0.5 });
+    }
+  }
+  // the lorry being loaded at one end, and the diggers with their shovels
+  const lx = x + (r() < 0.5 ? -1 : 1) * (half + 9), ld = d0 + gd * 0.5, sL = sOf(out, ld, 0.7);
+  yield* truck(out, lx, groundY(ctx, lx, ld), ld, r() < 0.5 ? 1 : -1, r, sL, [0.56, 0.36, 0.22], [0.2, 0.32, 0.5]);
+  const beat = withMove(out, MOVE.FLASH), nw = 2 + Math.floor(r() * 2);
+  for (let k = 0; k < nw; k++) {
+    const px = lx + (lx > x ? -1 : 1) * (5 + 6 * k + 2 * r()), pd = d0 - 2.5 + gd * r();
+    const py = groundY(ctx, px, pd), f = r() < 0.5 ? 1 : -1;
+    person(beat, px, py, pd, f, 0, r, { hat: [0.72, 0.6, 0.38], shirt: [[0.78, 0.48, 0.1], [0.2, 0.3, 0.5], [0.6, 0.18, 0.14]][k % 3] });
+    strut(beat, px + f * 0.35, py + 0.05, -(pd - 0.3), px + f * 0.15, py + 1.5, -(pd - 0.3), limb(0.035, pd), [0.4, 0.33, 0.25], 2, 1, KIND.OTHER);   // the shovel
+  }
+}
+
+// A flag on a pole in two stripes (most of the flags left at the flat's monuments are national
+// flags): the cloth flutters (MOVE.FLAG) and is drawn about twice life size.
+// The cloth is a grid of small overlapping splats (four along, two down each stripe), not one splat
+// a stripe: a single splat shows as a soft lens with no corners.
+function flag2(out, x, y0, z, H, c1, c2, d, ww = 1.6, hh = 1.0) {
+  strut(out, x, y0, z, x, y0 + H, z, limb(0.07, d), [0.62, 0.62, 0.6], 3, 1, KIND.OTHER);
+  const cw = ww / 4, ch = hh / 4;
+  for (let j = 0; j < 4; j++) {
+    const c = j < 2 ? c1 : c2;
+    for (let i = 0; i < 4; i++) out(x + (i + 0.5) * cw, y0 + H - (j + 0.5) * ch, z, cw * 0.62, ch * 0.62, 0.03, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER, MOVE.FLAG);
+  }
+}
+const FLAGS = [[[0.72, 0.12, 0.1], [0.78, 0.78, 0.76]], [[0.1, 0.24, 0.55], [0.78, 0.7, 0.1]], [[0.12, 0.45, 0.22], [0.78, 0.78, 0.76]],
+  [[0.78, 0.66, 0.1], [0.12, 0.45, 0.22]], [[0.78, 0.78, 0.76], [0.1, 0.3, 0.62]], [[0.1, 0.1, 0.1], [0.72, 0.12, 0.1]], [[0.4, 0.62, 0.78], [0.78, 0.78, 0.76]],
+  [[0.72, 0.12, 0.1], [0.12, 0.45, 0.22]], [[0.78, 0.42, 0.08], [0.78, 0.78, 0.76]]];
+
+// A block of salt cut from the crust: a box with a darker cut face below and a lit top.
+function* saltBlock(out, x, yb, d, ex, ed, L, Wd, Hh, col, s, r) {
+  yield* box(out, x, yb, d, ex, ed, L, Wd, Hh, col, s, KIND.BUILDING, r, { top: mul3(col, 1.05), colorAt: (f, u, v, c) => (v < Hh * 0.18 ? mul3(c, 0.86) : c) });
+}
+// A cairn of salt blocks: three to five courses, each narrower and turned a little from the one
+// below, sometimes a small flag on top. One grove group for the whole cairn (the caller's `out`).
+function* cairn(ctx, out, x, d, r, flag) {
+  const nc = 3 + Math.floor(r() * 3), s = Math.max(0.2, sOf(out, d, 0.8));
+  let y = groundY(ctx, x, d) - 0.1, w = 2.4 + 0.6 * r();
+  shadowDisc(ctx, out, x + w * 0.35, d + w * 0.3, w * 1.1, w * 0.6, r, 0.6);
+  for (let k = 0; k < nc; k++) {
+    const a = (r() - 0.5) * 0.5, h = 0.7 + 0.25 * r(), col = jitter(mix3(SALT_W, [0.7, 0.66, 0.6], (k % 2) * 0.35), r, 0.02);
+    yield* saltBlock(out, x + (r() - 0.5) * 0.2, y, d, Math.cos(a), Math.sin(a), w, w * 0.8, h, col, s, r);
+    y += h; w *= 0.74;
+  }
+  if (flag) { const fc = FLAGS[Math.floor(r() * FLAGS.length)]; flag2(out, x, y - 0.1, -d, 3.2, fc[0], fc[1], d, 1.3, 0.8); }
+}
+// A line of cairns marking a way across the flat, one every 22 to 40 m. Neighbours alternate within
+// one pair of groves, and every third cairn takes the other pair, so a beat never lights the line
+// all together or all dark.
+function* cairnLine(ctx, out, p, r) {
+  const n = 4 + Math.floor(r() * 5), gap = 22 + 18 * r(), slope = (r() - 0.5) * 0.35;
+  for (let k = 0; k < n; k++) {
+    const u = (k - (n - 1) / 2) * gap, px = p.x + u, pd = Math.max(42, p.d + u * slope);
+    const cr = makeRng(hashInts(p.seed, 7, k));
+    if (px - ctx.x0 < -6 || px - ctx.x0 > ctx.length + 6) continue;
+    yield* cairn(ctx, withMove(out, gPair(k % 3 === 2 ? 1 : 0, k)), px - ctx.x0, pd, cr, cr() < 0.35);
+  }
+}
+
+// The flag monument: a ring of flagpoles round a stepped plinth of salt blocks, two or three tour
+// jeeps parked by it and their passengers taking pictures. The plinth answers the beat (its own
+// grove), the flags fly (FLAG), the people brighten (FLASH), the jeeps are STILL.
+function* flagCircle(ctx, out, p, r, beat, bo) {
+  const x = p.x - ctx.x0, R = 11 + 4 * r(), cd = p.d + R, s = sOf(out, cd, 0.8);
+  const nf = 14 + Math.floor(r() * 8), a0 = r() * 6.283;
+  for (let k = 0; k < nf; k++) {
+    const a = a0 + (k / nf) * 6.283, px = x + Math.cos(a) * R, pd = cd + Math.sin(a) * R * 0.9;
+    const fc = FLAGS[hashInts(p.seed, 3, k) % FLAGS.length];
+    flag2(out, px, groundY(ctx, px, pd) - 0.1, -pd, 6.5 + 0.8 * ((k * 7) % 3), fc[0], fc[1], pd);
+  }
+  // the plinth: two steps and a block standing on end
+  let y = groundY(ctx, x, cd) - 0.1;
+  for (const [w, h] of [[6.5, 0.8], [4.6, 0.9], [2.0, 2.6]]) { yield* saltBlock(bo, x, y, cd, 1, 0, w, w * (h > 2 ? 0.7 : 0.9), h, jitter(SALT_W, r, 0.02), s, r); y += h; }
+  shadowDisc(ctx, out, x + 3, cd + 2, 5, 3, r, 0.62);
+  const nj = 2 + Math.floor(r() * 2), side = r() < 0.5 ? -1 : 1;
+  for (let k = 0; k < nj; k++) yield* fourByFour(out, x + side * (R + 8 + k * 7), groundY(ctx, x, cd - R - 2), cd - R + 1 + 2 * r(), side, r, sOf(out, cd - R, 0.7));
+  const np = 4 + Math.floor(r() * 5);
+  for (let k = 0; k < np; k++) {
+    const px = x + (r() - 0.5) * R * 2.4, pd = cd - R - 3 - 5 * r();
+    person(beat, px, groundY(ctx, px, pd), pd, r() < 0.5 ? 1 : -1, (r() - 0.5) * 0.6, r, { hat: r() < 0.5 ? [0.75, 0.72, 0.62] : null });
+  }
+}
+
+// A tour jeep of the high flats: a white four-by-four with a tarpaulin-covered load on its roof
+// rack and a spare wheel on the tailgate. Rigid: MOVE.STILL.
+function* fourByFour(out, x, y0, d, dir, r, s, o = {}) {
+  out = withMove(out, MOVE.STILL);
+  const kind = KIND.OTHER, col = o.col || [[0.78, 0.78, 0.76], [0.78, 0.78, 0.76], [0.64, 0.64, 0.62], [0.52, 0.16, 0.12], [0.22, 0.3, 0.44]][Math.floor(r() * 5)];
+  const L = 4.9, W = 1.95, yb = y0 + 0.48;
+  yield* box(out, x, yb, d, 1, 0, L, W, 0.85, col, s, kind, r, { colorAt: (f, u, v, c) => (v < 0.12 ? mul3(c, 0.55) : c) });
+  yield* box(out, x - dir * 0.35, yb + 0.85, d, 1, 0, 3.1, W * 0.92, 0.72, col, s * 0.8, kind, r, {
+    top: mul3(col, 0.9), colorAt: (f, u, v, c) => (f < 4 && v > 0.1 && v < 0.58 && (f > 1 || (u > 0.15 && u < 2.95 && Math.abs(u - 1.55) > 0.1)) ? GLASS : c),
+  });
+  const tarp = [[0.18, 0.32, 0.58], [0.7, 0.3, 0.12], [0.22, 0.44, 0.28], [0.62, 0.18, 0.18], [0.7, 0.6, 0.15]][Math.floor(r() * 5)];
+  yield* box(out, x - dir * 0.35, yb + 1.6, d, 1, 0, 2.7, 1.6, 0.5, tarp, s * 0.7, kind, r, { top: mul3(tarp, 1.1) });
+  for (const wx of [-1.55, 1.5]) for (const side of [-1, 1]) wheel(out, x + wx, y0 + 0.42, -(d + side * (W / 2 + 0.02)), 0.42, 0, side < 0 ? 1 : -1, kind);
+  wheel(out, x - dir * (L / 2 + 0.12), yb + 0.45, -d, 0.4, dir, 0, kind);
+}
+
+// A tour stop: four or five jeeps pulled up in a loose line where their tracks meet, and their
+// passengers out on the salt posing for pictures. The tracks fan away across the flat in pairs of
+// ruts, so the eye follows them from far out to the convoy.
+function* tourStop(ctx, out, p, r, beat) {
+  const x = p.x - ctx.x0, d = p.d, nj = 3 + Math.floor(r() * 3), dir = r() < 0.5 ? 1 : -1;
+  for (let t = 0; t < nj; t++) {
+    // each jeep's track: from far out on the flat, curving in to where it stopped
+    const jx = x + (t - (nj - 1) / 2) * (7 + 3 * r()), jd = d + (r() - 0.5) * 4;
+    const ang = 0.08 + 0.25 * r(), bend = (r() - 0.5) * 0.002;
+    for (let u = 3; u < 420; u += 2.2) {
+      const px = jx - dir * u, pd = jd + u * ang + u * u * bend;
+      if (pd > 300 || pd < 32) break;
+      if (px < -2 || px > ctx.length + 2) continue;
+      const c = mul3(flatColor(ctx, ctx.x0 + px, pd, r, { noCells: true }), 0.8), q = quatYaw(-dir * Math.atan(ang + 2 * u * bend));
+      for (const o of [-0.8, 0.8]) out(px, groundY(ctx, px, pd + o) + Math.min(0.3, lift(pd) * 0.45), -(pd + o), 1.4, 0.01, Math.max(0.2, 0.002 * pd), c[0], c[1], c[2], 0.9, q[0], q[1], q[2], q[3], KIND.GROUND);
+      if (out.due()) yield;
+    }
+    yield* fourByFour(out, jx, groundY(ctx, jx, jd), jd, dir, r, sOf(out, d, 0.7));
+  }
+  const np = 6 + Math.floor(r() * 7);
+  for (let k = 0; k < np; k++) {
+    const px = x + (r() - 0.5) * nj * 10, pd = d - 4 - 6 * r(), py = groundY(ctx, px, pd);
+    person(beat, px, py, pd, r() < 0.5 ? 1 : -1, (r() - 0.5) * 0.8, r, { pose: r() < 0.25 ? 'walk' : 'stand', stride: r(), hat: r() < 0.4 ? [[0.75, 0.72, 0.62], [0.6, 0.2, 0.15], [0.2, 0.3, 0.5]][k % 3] : null });
+  }
+}
+
+// A hotel built of salt: a long low block of cut salt bricks (a tone a brick, drawn large so the
+// coursing reads), a darker plinth, small deep windows, a door, flags along the front and jeeps
+// parked outside. The building is the place's grove; the flags fly; the jeeps are still.
+function* saltHotel(ctx, out, p, r, beat, bo) {
+  const x = p.x - ctx.x0, d = p.d, y0 = groundY(ctx, x, d) - 0.1, s = sOf(out, d, 0.7);
+  const W = 26 + 14 * r(), dep = 10, H = 4.2, bw = 1.3, bh = 0.62;
+  const brick = (u, v, c) => {
+    const row = Math.floor(v / bh), col = Math.floor((u + (row % 2) * bw * 0.5) / bw);
+    return mul3(c, 0.9 + 0.16 * ((hashInts(p.seed, row, col) & 255) / 255));
+  };
+  const win = [0.22, 0.2, 0.18];
+  yield* box(bo, x, y0, d, 1, 0, W, dep, H, SALT_W, s, KIND.BUILDING, r, {
+    top: [0.7, 0.68, 0.64],
+    colorAt: (f, u, v, c) => {
+      if (v < 0.5) return mul3(c, 0.72);                                            // the plinth
+      if (f === 0) {
+        const m = u % 4.2;
+        if (Math.abs(u - W / 2) < 0.9 && v < 2.5) return [0.34, 0.24, 0.16];        // the door
+        if (m > 1.6 && m < 2.6 && v > 1.4 && v < 2.6) return win;
+      }
+      return brick(u, v, c);
+    },
+  });
+  // a parapet of single blocks along the roof edge, every other one missing
+  for (let u = 0.6; u < W; u += 2.6) yield* saltBlock(bo, x - W / 2 + u, y0 + H, d - dep / 2 + 0.4, 1, 0, 1.2, 0.7, 0.6, SALT_W, s * 0.7, r);
+  const nf = 4 + Math.floor(r() * 5);
+  for (let k = 0; k < nf; k++) {
+    const fx = x - W / 2 + (k + 0.5) * (W / nf), fd = d - dep / 2 - 6, fc = FLAGS[Math.floor(r() * FLAGS.length)];
+    flag2(out, fx, groundY(ctx, fx, fd) - 0.1, -fd, 6, fc[0], fc[1], fd);
+  }
+  const nj = 1 + Math.floor(r() * 3);
+  for (let k = 0; k < nj; k++) { const jx = x + (r() - 0.5) * W, jd = d - dep / 2 - 10 - 3 * r(); yield* fourByFour(out, jx, groundY(ctx, jx, jd), jd, r() < 0.5 ? 1 : -1, r, sOf(out, jd, 0.7)); }
+  const np = 2 + Math.floor(r() * 4);
+  for (let k = 0; k < np; k++) { const px = x + (r() - 0.5) * W, pd = d - dep / 2 - 3 - 4 * r(); person(beat, px, groundY(ctx, px, pd), pd, r() < 0.5 ? 1 : -1, 0, r, {}); }
+}
+
+// The old telegraph line out on the flat, 70 to 120 m from the track in stretches: crooked poles
+// every 60 m with two sagging wires. A pole and the next are a pair of groves (never lit together),
+// the stretch after takes the other pair, so in view two or three poles out of five hop and glow on
+// each beat. Placed from world x, so poles and wires line up across chunks.
+const OLDP = 60;
+const oldLineAt = (ws, k) => noise1((k * OLDP) / 7000, ws + 311) > 0.47;
+const oldLineD = (ws, k) => { const st = Math.floor((k * OLDP) / 2400); return 72 + 48 * (hashInts(ws, 312, st) / 4294967296); };
+function* oldPoleLine(ctx, out) {
+  const ws = worldSeed(ctx);
+  const k0 = Math.floor((ctx.x0 - 8) / OLDP), k1 = Math.floor((ctx.x0 + ctx.length + 8) / OLDP);
+  for (let k = k0; k <= k1; k++) {
+    if (!oldLineAt(ws, k)) continue;
+    const d = oldLineD(ws, k), x = k * OLDP - ctx.x0, h = hashInts(ws, 313, k) / 4294967296;
+    const H = 6.6 + 0.8 * h, lean = (h - 0.5) * 0.12, st = Math.floor((k * OLDP) / 2400);
+    yield* telegraphPole(ctx, withMove(out, gPair(st, k)), x, d, { height: H, lean, arms: h < 0.2 ? 1 : 2, rng: worldRng(ctx, 314, k), tilt: h > 0.8 ? 0.25 : 0.04, color: [0.36, 0.29, 0.22] });
+    // the wires to the next pole, if it stands at the same distance: chains of short struts
+    if (oldLineAt(ws, k + 1) && Math.abs(oldLineD(ws, k + 1) - d) < 0.5) {
+      const rr = Math.max(0.018, 0.00045 * d), seg = 10, ay = groundY(ctx, x, d) - 0.3 + H - 0.25;
+      for (const dd of [-0.6, 0.6]) {
+        for (let sgi = 0; sgi < seg; sgi++) {
+          const a = sgi / seg, b = (sgi + 1) / seg, sag = (t) => -1.1 * 4 * t * (1 - t);
+          strut(out, x + lean * H + OLDP * a, ay + sag(a), -(d + dd), x + lean * H + OLDP * b, ay + sag(b), -(d + dd), rr, [0.18, 0.17, 0.16], 1, 1, KIND.WIRE);
+        }
+      }
+    }
+  }
+}
+
+// Salt dust smoking off the flat in a few windy stretches: low drifts of pale haze a metre or two
+// high, each a run of long soft puffs along the wind (MOVE.VAPOUR). Sparse, so it reads as weather
+// standing on the flat rather than a fog; the engine's storms do the rest.
+function* saltDust(ctx, out, n) {
+  const ws = worldSeed(ctx), rng = ctx.rng;
+  for (const { i, wx0 } of cellsAround(ctx, 120, 50)) {
+    const g = noise1(wx0 / 2600, ws + 321);
+    if (g < 0.6) continue;
+    const r = worldRng(ctx, 322, i), nd = 1 + Math.floor(r() * 3 * smooth(0.6, 0.8, g));
+    for (let k = 0; k < nd; k++) {
+      const d = 40 + 220 * Math.pow(r(), 1.3), x = wx0 + r() * 120 - ctx.x0, y0 = groundY(ctx, x, d), len = 12 + 30 * r();
+      for (let j = 0; j < n; j++) {
+        const t = j / n, px = x + t * len, rad = 1.2 + 2.2 * t + r();
+        out(px, y0 + 0.3 + rad * 0.35 + t * 0.8, -(d + (r() - 0.5) * 3), rad * 2.4, rad * 0.45, rad, 0.8, 0.79, 0.76, 0.2 * (1 - 0.6 * t), 0, 0, 0, 1, KIND.OTHER, MOVE.VAPOUR);
+      }
+    }
+    if (out.due()) yield;
+  }
+  void rng;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Where things stand: one cached list of places per world cell, chosen by stretch
 // ---------------------------------------------------------------------------------------------
 // The line runs through four kinds of country, each lasting a few kilometres and chosen by a slow
@@ -2101,12 +2386,18 @@ const NEAR_KINDS = [
   ['rock',         0,    0.5, 1,   0,       50,  230,    6],
   ['speedcamp',    0,    0,   0,   3,       70,  120,  300],
   ['airstrip',     0,    0.5, 0,   2.5,     60,   90,  350],
+  ['flags',        0.8,  0.6, 0.3, 1.5,     55,  110,   30],
+  ['tourstop',     0.6,  0.8, 1,   1.5,     50,  100,   30],
+  ['hotel',        0.8,  1,   0,   0.8,     70,  140,   35],
 ];
-const MINOR = ['herd', 'vultures', 'walkers', 'dustdevil', 'rock', 'oldCar', 'jeep', 'camper'];
+const MINOR = ['herd', 'vultures', 'walkers', 'dustdevil', 'rock', 'oldCar', 'jeep', 'camper', 'tourstop', 'flamingos'];
+// The harvested cones and the cairn lines are not places of their own but come with the country,
+// in the part of each cell the main place leaves free: [works, road, wild, record] chances.
+const CONES_P = [0.85, 0.4, 0.45, 0.6], CAIRNS_P = [0.35, 0.45, 0.6, 0.5];
 const MID_KINDS = [
   ['solar',        2,    1.2, 0,   0.6,    340,  650,  330],
   ['relay',        1,    1,   0.6, 0.4,    420, 1000,   60],
-  ['cactus',       0,    0,   2,   0.2,    360,  800,   90],
+  ['cactus',       0.5,  0.6, 2.5, 1,      360, 1000,   90],
   ['tufa',         0,    0,   1.5, 0.6,    350,  700,  240],
   ['geysers',      1,    0,   1,   0,      380,  800,  110],
   ['dustdevil',    0,    0.3, 0.8, 1,      400,  900,   40],
@@ -2183,6 +2474,16 @@ function nearPlacesIn(W, i) {
       if (roadNear(W, mx, md, 20) == null) P.push({ kind: m[0], x: mx, d: md, seed: hashInts(ws, 1204, i), band: 'near', ext: m[7] });
     }
   }
+  // a field of harvested cones and a line of cairns, wherever they keep clear of what is there
+  const free = (x, d, ext, dd) => P.every((q) => Math.abs(q.x - x) > q.ext + ext + 15 || Math.abs(q.d - d) > dd) && roadNear(W, x, d, 24) == null;
+  if (r() < CONES_P[th]) {
+    const ext = 45 + 55 * r(), x = wx0 + ext + r() * (PC - 2 * ext), d = 45 + 110 * Math.pow(r(), 1.3);
+    if (free(x, d, ext, 60)) P.push({ kind: 'cones', x, d, seed: hashInts(ws, 1205, i), band: 'near', ext });
+  }
+  if (r() < CAIRNS_P[th]) {
+    const x = wx0 + 120 + r() * (PC - 240), d = 50 + 90 * r();
+    if (free(x, d, 90, 35)) P.push({ kind: 'cairns', x, d, seed: hashInts(ws, 1206, i), band: 'near', ext: 170 });
+  }
   if (W.near.size > 4000) W.near.clear();
   W.near.set(i, P);
   return P;
@@ -2197,6 +2498,15 @@ function midPlacesIn(W, i) {
     const K = pick(MID_KINDS, th, r(), null);
     if (K) P.push({ kind: K[0], x: wx0 + 400 + r() * (MC - 800), d: K[5] + r() * (K[6] - K[5]), seed: hashInts(ws, 1303, i), band: 'mid', ext: K[7] });
   }
+  // a second place in the half of the cell the first leaves, so islands stand at several depths
+  const a = r(), u = r(), xf = r(), df = r();
+  if (a < 0.5) {
+    const K = pick(MID_KINDS, th, u, P.length ? P[0].kind : null);
+    const x = P.length && P[0].x < wx0 + MC / 2 ? wx0 + MC * (0.6 + 0.3 * xf) : wx0 + MC * (0.1 + 0.3 * xf);
+    if (K) P.push({ kind: K[0], x, d: K[5] + df * (K[6] - K[5]), seed: hashInts(ws, 1304, i), band: 'mid', ext: K[7] });
+  }
+  // a dust devil far out on the salt now and then: a pale column a hundred metres and more tall
+  if (r() < 0.4) P.push({ kind: 'dustdevil', x: wx0 + r() * MC, d: 900 + 1700 * r(), seed: hashInts(ws, 1305, i), band: 'mid', ext: 60, big: 1.8, salt: true });
   if (W.mid.size > 2000) W.mid.clear();
   W.mid.set(i, P);
   return P;
@@ -2210,42 +2520,53 @@ const TURB = 340;
 function windFarm(ws) { const h = hashInts(ws, 1501) / 4294967296; return { d: 3600 + 1400 * h, H: 84 + 16 * h }; }
 const turbineAt = (ws, k) => noise1((k * TURB) / 21000, ws + 1502) > 0.7 && hashInts(ws, 1503, k) % 5 !== 0;
 
+// How each place answers the beat. `bo` is the place's own grove group (pair from its seed, one of
+// the pair from its place along the line), for its buildings, towers and sheds; parts that take
+// turns within a place (wagons, piles, cacti, towers) are tagged where they are drawn. Vehicles
+// and machines are MOVE.STILL inside car(), truck() and the rest; people and animals go to `beat`
+// (MOVE.FLASH); flags, plumes and dust keep their own classes (withMove lets them).
 function* drawPlace(ctx, out, p) {
   const r = makeRng(p.seed), beat = withMove(out, MOVE.FLASH), on = lit(ctx), x = p.x - ctx.x0;
+  const pair = (p.seed >>> 5) & 1, bo = withMove(out, gPair(pair, Math.floor(p.x / 97)));
   switch (p.kind) {
-    case 'saltworks': yield* saltworks(ctx, out, p, r); break;
-    case 'ponds': yield* ponds(ctx, out, p, r); break;
-    case 'pumpjacks': yield* pumpjacks(ctx, out, p, r); break;
+    case 'saltworks': yield* saltworks(ctx, out, p, r, bo); break;
+    case 'ponds': yield* ponds(ctx, bo, p, r); break;
+    case 'pumpjacks': yield* pumpjacks(ctx, bo, p, r); break;
     case 'locos': yield* locos(ctx, out, p, r); break;
-    case 'relay': yield* relayMast(ctx, out, p, r, on); break;
+    case 'relay': yield* relayMast(ctx, bo, p, r, on); break;
     case 'siding': yield* siding(ctx, out, x, p.d, 70 + 90 * r(), r); break;
-    case 'waterTower': yield* waterTower(ctx, out, x, p.d, r); break;
-    case 'shack': yield* shack(ctx, out, x, p.d, r, on); break;
+    case 'waterTower': yield* waterTower(ctx, bo, x, p.d, r); break;
+    case 'shack': yield* shack(ctx, bo, x, p.d, r, on); break;
     case 'geysers': yield* geysers(ctx, out, p, r); break;
-    case 'motel': yield* motel(ctx, out, p, r, on); break;
-    case 'station': yield* station(ctx, out, p, r, on); break;
+    case 'motel': yield* motel(ctx, bo, p, r, on); break;
+    case 'station': yield* station(ctx, bo, p, r, on); break;
     case 'camper': yield* camper(ctx, out, p, r, beat); break;
     case 'jeep': yield* jeep(ctx, out, p, r); break;
     case 'oldCar': yield* oldCar(ctx, out, x, p.d, r); break;
-    case 'windmill': yield* windmill(ctx, out, x, p.d, r); break;
+    case 'windmill': yield* windmill(ctx, bo, x, p.d, r); break;
     case 'walkers': yield* walkers(ctx, out, p, r, beat); break;
-    case 'vultures': yield* vultures(ctx, out, p, r, beat); break;
+    case 'vultures': yield* vultures(ctx, bo, p, r, beat); break;
     case 'herd': yield* herd(ctx, out, p, r, beat); break;
     case 'flamingos': yield* flamingos(ctx, out, p, r, beat); break;
     case 'cactus': yield* cactusIsland(ctx, out, p, r); break;
     case 'tufa': yield* tufa(ctx, out, p, r); break;
     case 'boat': yield* boat(ctx, out, p, r); break;
     case 'dustdevil': yield* dustDevil(ctx, out, p, r); break;
-    case 'rock': { const rr = 1.5 + 2.5 * r(); yield* boulder(out, x, groundY(ctx, x, p.d) + rr * 0.15, p.d, rr * 1.2, rr * 0.7, rr, jitter([0.48, 0.38, 0.3], r, 0.12), sOf(out, p.d, 0.9), r); shadowDisc(ctx, out, x + rr * 0.5, p.d + rr * 0.3, rr * 1.4, rr * 0.7, r); break; }
-    case 'speedcamp': yield* speedcamp(ctx, out, p, r, beat); break;
-    case 'airstrip': yield* airstrip(ctx, out, p, r); break;
+    case 'rock': { const rr = 1.5 + 2.5 * r(); yield* boulder(bo, x, groundY(ctx, x, p.d) + rr * 0.15, p.d, rr * 1.2, rr * 0.7, rr, jitter([0.48, 0.38, 0.3], r, 0.12), sOf(out, p.d, 0.9), r); shadowDisc(ctx, out, x + rr * 0.5, p.d + rr * 0.3, rr * 1.4, rr * 0.7, r); break; }
+    case 'speedcamp': yield* speedcamp(ctx, out, p, r, beat, bo); break;
+    case 'airstrip': yield* airstrip(ctx, out, p, r, bo); break;
     case 'solar': yield* solarFarm(ctx, out, p, r); break;
+    case 'cones': yield* coneField(ctx, out, p, r); break;
+    case 'flags': yield* flagCircle(ctx, out, p, r, beat, bo); break;
+    case 'tourstop': yield* tourStop(ctx, out, p, r, beat); break;
+    case 'hotel': yield* saltHotel(ctx, out, p, r, beat, bo); break;
+    case 'cairns': yield* cairnLine(ctx, out, p, r); break;
     default: break;
   }
 }
 // Low things on the flat (ponds, herds, the airstrip...) would vanish behind the scrub: the scrub is
 // thinned over them and in front of them, so they show from the train.
-const CLEAR = { ponds: [-6, 75], airstrip: [-12, 34], flamingos: [-14, 10], herd: [-18, 14], walkers: [-12, 6], camper: [-12, 8], speedcamp: [-16, 24], jeep: [-10, 8], locos: [-10, 9], oldCar: [-8, 4], boat: [-8, 6], saltworks: [-10, 30], station: [-8, 6], motel: [-10, 6], pumpjacks: [-20, 20], vultures: [-10, 4], geysers: [-15, 15], tufa: [-10, 20] };
+const CLEAR = { cones: [-8, 45], flags: [-16, 34], tourstop: [-14, 8], hotel: [-24, 8], cairns: [-12, 12], ponds: [-6, 75], airstrip: [-12, 34], flamingos: [-14, 10], herd: [-18, 14], walkers: [-12, 6], camper: [-12, 8], speedcamp: [-16, 24], jeep: [-10, 8], locos: [-10, 9], oldCar: [-8, 4], boat: [-8, 6], saltworks: [-10, 30], station: [-8, 6], motel: [-10, 6], pumpjacks: [-20, 20], vultures: [-10, 4], geysers: [-15, 15], tufa: [-10, 20] };
 function clearZones(ctx) {
   const W = world(ctx), Z = [];
   for (const { i } of cellsAround(ctx, PC, NEAR_EXT + PC)) {
@@ -2285,7 +2606,7 @@ function* powerLine(ctx, out) {
   for (let k = k0; k <= k1; k++) {
     if (!pylonAt(ws, k)) continue;
     const x = k * PYL - ctx.x0, y0 = groundY(ctx, x, L.d) - 0.3;
-    const pts = pylon(out, x, y0, L.d, L.H, null);
+    const pts = pylon(withMove(out, gPair(1, k)), x, y0, L.d, L.H, null);   // pylons in turns, one and the next
     // conductors to the next pylon, sagging: chains of short struts
     if (pylonAt(ws, k + 1)) {
       const x2 = x + PYL, rr = Math.max(0.1, 0.0005 * L.d), seg = 16;
@@ -2305,7 +2626,7 @@ function* windTurbines(ctx, out) {
   for (let k = k0; k <= k1; k++) {
     if (!turbineAt(ws, k)) continue;
     const h = hashInts(ws, 1504, k) / 4294967296, wx = k * TURB + (h - 0.5) * 60, d = F.d + (h - 0.5) * 300;
-    turbine(out, wx - ctx.x0, groundY(ctx, wx - ctx.x0, d) - 1, d, F.H * (0.95 + 0.1 * h), h * 6.283);
+    turbine(withMove(out, gPair(0, k)), wx - ctx.x0, groundY(ctx, wx - ctx.x0, d) - 1, d, F.H * (0.95 + 0.1 * h), h * 6.283);   // towers in turns (the blades keep turning)
     if (out.due()) yield;
   }
 }
@@ -2328,12 +2649,13 @@ function* trackside(ctx, emit) {
   // mile markers, sleepers, signs
   for (const { i, wx0 } of cellsAround(ctx, 1609, 5)) {
     const x = wx0 + 805 - ctx.x0;
-    if (x > -5 && x < ctx.length + 5) yield* mileMarker(ctx, out, x, 8.2);
+    if (x > -5 && x < ctx.length + 5) yield* mileMarker(ctx, withMove(out, gPair(0, i)), x, 8.2);
   }
+  // the stacks and signs answer in turns: a stack takes one pair, a sign the other
   for (const { i, wx0 } of cellsAround(ctx, 90, 6)) {
     const r = worldRng(ctx, 21, i);
-    if (r() < 0.2) yield* sleeperStack(ctx, out, wx0 + r() * 90 - ctx.x0, 9 + 7 * r(), r);
-    else if (r() < 0.06) yield* rustSign(ctx, out, wx0 + r() * 90 - ctx.x0, 8.5 + 2 * r(), r);
+    if (r() < 0.2) yield* sleeperStack(ctx, withMove(out, gPair(1, i)), wx0 + r() * 90 - ctx.x0, 9 + 7 * r(), r);
+    else if (r() < 0.06) yield* rustSign(ctx, withMove(out, gPair(0, i)), wx0 + r() * 90 - ctx.x0, 8.5 + 2 * r(), r);
   }
   // scrub and tumbleweed, in stretches
   for (const { i, wx0 } of cellsAround(ctx, 8, 4)) {
@@ -2342,7 +2664,7 @@ function* trackside(ctx, emit) {
     if (r() > 0.1 + 0.6 * dens) continue;
     const d = 8 + 22 * Math.pow(r(), 1.4), wx = wx0 + r() * 8;
     if (r() < 0.12) yield* tumbleweed(ctx, out, wx - ctx.x0, d, 0.4 + 0.3 * r(), r);
-    else yield* shrub(ctx, out, wx - ctx.x0, d, 0.9 + 1.3 * r(), 0.5 + 0.6 * r(), r, 6, SHRUBS[Math.floor(r() * SHRUBS.length)]);
+    else { const w = 0.9 + 1.3 * r(), h = 0.5 + 0.6 * r(), ci = Math.floor(r() * SHRUBS.length); yield* shrub(ctx, out, wx - ctx.x0, d, w, h, r, 6, SHRUBS[ci], gPair(ci, i)); }
   }
   // crust cracks
   out.limit = N * 0.75;
@@ -2374,15 +2696,18 @@ function* near(ctx, emit) {
   // roads and fences
   yield* roads(ctx, out, ctx.zNear, ctx.zFar);
   yield* roadFences(ctx, out, ctx.zNear, ctx.zFar);
-  // the places: salt works, motels, herds, wrecks and the rest, one or two at a time (see world())
+  // the places: salt works, motels, herds, wrecks and the rest, one or two at a time (see world()),
+  // with the harvested cones and cairn lines between them
   yield* places(ctx, out, 'near');
+  // the old telegraph line out on the flat, in stretches
+  yield* oldPoleLine(ctx, out);
   // level 1 (logic): the same water tower again and again, a little more wrong each time
   if (dz.logic > 0) {
     const P = 520;
     for (const { i, wx0 } of cellsAround(ctx, P, 20)) {
       if (noise1(wx0 / 3000, wsd + 123) > 0.2 + dz.logic * 1.5) continue;
       const wrong = (((i % 5) + 5) % 5) / 4;
-      yield* waterTower(ctx, out, wx0 + P * 0.5 - ctx.x0, 78, worldRng(ctx, 778), wrong * Math.min(1, dz.logic * 2.5), 1 + 0.06 * wrong);
+      yield* waterTower(ctx, withMove(out, gPair(1, i)), wx0 + P * 0.5 - ctx.x0, 78, worldRng(ctx, 778), wrong * Math.min(1, dz.logic * 2.5), 1 + 0.06 * wrong);
     }
   }
   // isolated rocks
@@ -2392,11 +2717,12 @@ function* near(ctx, emit) {
     const d = 35 * Math.pow(8.5, r());
     const x = wx0 + r() * 70 - ctx.x0;
     const rr = 0.5 + 1.4 * r();
-    yield* boulder(out, x, groundY(ctx, x, d) + rr * 0.15, d, rr, rr * 0.62, rr * 0.9, jitter([0.5, 0.4, 0.32], r, 0.15), Math.max(rr * 0.35, sOf(out, d, 1.1)), r);
+    yield* boulder(withMove(out, cGroup(i * 8 + 5)), x, groundY(ctx, x, d) + rr * 0.15, d, rr, rr * 0.62, rr * 0.9, jitter([0.5, 0.4, 0.32], r, 0.15), Math.max(rr * 0.35, sOf(out, d, 1.1)), r);   // stones: a chorus
   }
   // crust cracks: two tiers, thinning outward
+  const zones = clearZones(ctx);
   out.limit = N * 0.7 + N * 0.12;
-  yield* cracks(ctx, out, { S: TIER_S[1], salt: 901, dLo: 30, dHi: 175, stepK: 1.2 });
+  yield* cracks(ctx, out, { S: TIER_S[1], salt: 901, dLo: 30, dHi: 175, stepK: 1.2, zones });
   out.limit = N * 0.7 + N * 0.18;
   yield* cracks(ctx, out, { S: TIER_S[2], salt: 902, dLo: 150, dHi: 330, stepK: 1.5 });
   // scrub: creosote and sage, thinning with distance (density falls as d^-0.6), clustered by world noise
@@ -2404,16 +2730,20 @@ function* near(ctx, emit) {
   const rng = ctx.rng;
   out.limit = N * 0.88;
   const A = Math.pow(ctx.zNear, 0.4), B = Math.pow(ctx.zFar, 0.4);
-  const zones = clearZones(ctx);
   for (let k = 0; k < nS; k++) {
     const d = Math.pow(A + rng() * (B - A), 1 / 0.4);
     const x = rng() * ctx.length, wx = ctx.x0 + x;
     const cl = noise2(wx / 150, d / 150, wsd + 61);
     if (rng() > 0.25 + 1.5 * cl * cl) continue;
     if (zones.length && cleared(zones, wx, d, rng)) continue;
-    const sz = 0.7 + 1.5 * rng();
-    yield* shrub(ctx, out, x, d, sz, 0.35 + 0.5 * rng(), rng, d < 90 ? 6 : d < 170 ? 3 : 1, SHRUBS[Math.floor(rng() * SHRUBS.length)]);
+    const sz = 0.7 + 1.5 * rng(), sh = 0.35 + 0.5 * rng(), ci = Math.floor(rng() * SHRUBS.length);
+    // each colour of bush a pair of groves (even colours one pair, odd the other), each bush one of
+    // its pair from its place: the bushes of a patch answer half at a time, neighbours in turn
+    yield* shrub(ctx, out, x, d, sz, sh, rng, d < 90 ? 6 : d < 170 ? 3 : 1, SHRUBS[ci], gPair(ci, hw(wx, d, 61)));
   }
+  // salt dust smoking off the flat in the windy stretches
+  out.limit = N * 0.9;
+  yield* saltDust(ctx, out, Math.max(4, Math.round(9 * Math.sqrt(out.density))));
   yield* fillGround(ctx, out, { power: 1.4, cover: 3.2, slope: false, maxR: 0.03, color: (wx, d, rng) => flatColor(ctx, wx, d, rng) });
 }
 
@@ -2483,9 +2813,9 @@ function* mid(ctx, emit) {
     for (const { i, x } of cellsAround(ctx, P, 0)) {
       const wx = i * P, d = hd(wx) + 14;
       // a pole and its cross-arm as struts, thick enough to stay a line at well over a kilometre
-      const y0 = groundY(ctx, x, d), pr = 0.0006 * d;
-      strut(out, x, y0, -d, x, y0 + 10, -d, pr, [0.34, 0.28, 0.22], 2, 1, KIND.OTHER);
-      strut(out, x, y0 + 9.4, -(d - 1.6), x, y0 + 9.4, -(d + 1.6), pr * 0.8, [0.32, 0.26, 0.2], 1, 1, KIND.OTHER);
+      const y0 = groundY(ctx, x, d), pr = 0.0006 * d, po = withMove(out, chorus(i & 7));   // a chorus along the road
+      strut(po, x, y0, -d, x, y0 + 10, -d, pr, [0.34, 0.28, 0.22], 2, 1, KIND.OTHER);
+      strut(po, x, y0 + 9.4, -(d - 1.6), x, y0 + 9.4, -(d + 1.6), pr * 0.8, [0.32, 0.26, 0.2], 1, 1, KIND.OTHER);
     }
   }
   // scrub speckle on the flat: dark specks that give the mid ground texture
@@ -2497,7 +2827,8 @@ function* mid(ctx, emit) {
     if (rng() > 0.2 + 1.3 * cl * cl) continue;
     const s = 0.003 * d * (0.6 + 0.8 * rng());
     const c = mul3(flatColor(ctx, ctx.x0 + x, d, rng, { noCells: true }), 0.62 + 0.15 * rng());
-    out(x, groundY(ctx, x, d) + lift(d) * 0.3, -d, s * 1.6, s * 0.3, s, c[0], c[1], c[2], 0.9, 0, 0, 0, 1, KIND.GROUND);
+    // distant bushes, so a chorus: a third of them lift on each beat, a shimmer across the flat
+    out(x, groundY(ctx, x, d) + lift(d) * 0.3 + s * 0.2, -d, s * 1.6, s * 0.4, s, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.HEDGE, chorus(k & 7));
     if (out.due()) yield;
   }
   yield* fillGround(ctx, out, { power: 1.3, cover: 3, maxR: 0.03, slope: false, color: (wx, d, rng) => flatColor(ctx, wx, d, rng) });
@@ -2584,13 +2915,21 @@ export const saltflatBiome = {
   // buttes, dunes, poles) and the range; the terrain's own relief starts far away.
   terrain: { cutting: 0.8, roll: 1.2, rollScale: 900, rise: 0.004, hills: 30, hillScale: 4000, mountains: 1400, mountainScale: 9000, mountainStart: 5000 },
   hazeDist: 10500,
-  // On the beat the things on the flat answer, not the land: buildings, towers, masts and
-  // works (BUILDING) and the cacti and dead trees (TREE), plus, tagged MOVE.FLASH by hand, the
-  // people and animals (they brighten on the beat without swelling). Vehicles and pumps (the loader,
-  // the pumpjacks, the station's fuel pumps) are MOVE.STILL. The mesas, buttes and ranges
-  // (ROCK) and the pole line stay still; the floating mesas, the needle, the monolith and the
-  // mesa of impossible height are MOVE.SOLID (spared the dreamlike scatter, see mesa()).
-  beatKinds: [KIND.BUILDING, KIND.TREE],
+  // On the beat the things on the flat answer, not the land, and they answer in turns: nothing is
+  // left to beatKinds (an empty list, so no untagged splat swells in unison). Big things are
+  // groves (kit grove(), a pair of groups per kind, neighbours alternating: see gPair()): the scrub
+  // (both pairs, by colour), cacti and the boulders of their islands, buildings, the salt hotel,
+  // towers, pylons, wind turbine towers, the old telegraph line's poles, the wagons and engines of
+  // the dead train, cairns, signs and sleeper stacks, tufa towers. Small things in rows and
+  // scatters are a chorus (kit chorus()): the harvested salt cones and the works' piles, stones,
+  // tumbleweeds, timing poles, airstrip markers, the highway's poles and the far scrub speckle.
+  // People and animals are MOVE.FLASH (they brighten without swelling); vehicles and machines are
+  // MOVE.STILL; flags MOVE.FLAG; steam, dust devils and salt dust MOVE.VAPOUR. The mesas, buttes,
+  // ranges, dunes and the trackside pole line stay still; the floating mesas, the needle, the
+  // monolith and the mesa of impossible height are MOVE.SOLID (spared the dreamlike scatter).
+  beatKinds: [],
+  // a desert's beat is stronger: what answers is small against so much flat
+  beatGain: 1.5,
   generators: { trackside, near, mid, far },
 };
 

@@ -41,10 +41,15 @@
 // Uncut strips along field borders, the river bank and the road's verges flower richer and taller.
 // The plants keep clear of the cattle, the goats, the marmots and the haymakers (clearings).
 //
-// The beat: buildings and lights (beatKinds); vehicles and the cable car's cabins are rigid and tag their
+// The beat, in turns (never everything at once): every planted tree, near and mid band out to 1100 m,
+// on a grove group (kit.js grove(): spruce on one pair, larch and broadleaves on the other, neighbours
+// alternating, see "Trees on the beat"); every chalet, barn, church and covered bridge on a group of
+// its own from its place (groveOut, bldgGroup), and the hay racks alternating along their rows. Lights
+// keep the lights' pulse (beatKinds); vehicles and the cable car's cabins are rigid and tag their
 // own splats with MOVE.STILL (they do nothing on the beat); animals and people with MOVE.FLASH (they brighten, never
 // swell). The flower heads answer in colour groups (kit.js chorus(): one group per colour, a few
-// groups each beat, see CHORUS_OF). The mountains, the forest, stems and grass stay still. Flags
+// groups each beat, see CHORUS_OF). The mountains, the forest mass beyond 1100 m (the ground fill's
+// texture, a continuous mass), stems and grass stay still. Flags
 // and washing flutter (MOVE.FLAG), spray and chimney smoke billow (MOVE.VAPOUR), the eagle and the
 // choughs fly (MOVE.FLY).
 //
@@ -60,7 +65,7 @@ import {
   KIND, MOVE, makeOut, worldSeed, worldRng, cellsAround, detail, shade, jitter, mul3, mix3, smooth,
   clamp, lerp, quatYaw, quatRoll, quatMul, quatXTo, rotY, SUN,
   overheadLine, flightCell, flyBody, flyWing, FLIGHT, Q_ID, broadleaf, floatingIsland, chorus,
-  facetRock,
+  facetRock, grove,
 } from './kit.js';
 
 const PAL = {
@@ -234,6 +239,28 @@ function bar(out, ax, ay, az, bx, by, bz, r, c, n = 2, kind = KIND.OTHER, move =
     out(ax + dx * t, ay + dy * t, az + dz * t, Math.max(sl, r), r, r, c[0], c[1], c[2], o, q[0], q[1], q[2], q[3], kind, move);
   }
 }
+// An out that puts every splat that has no motion class of its own on grove group g (kit grove():
+// big things in turns): a whole tree, or a whole chalet with its balcony flowers and stones, hops
+// as one. What already moves (a flag, washing, smoke) keeps its class, and a light stays untagged so
+// it keeps the lights' own pulse (beatKinds). Cached per out and group (as pinewood.js withMove).
+const groveOuts = new WeakMap();
+function groveOut(out, g) {
+  let byG = groveOuts.get(out);
+  if (!byG) { byG = []; groveOuts.set(out, byG); }
+  if (byG[g]) return byG[g];
+  const mv = grove(g);
+  const m = (x, y, z, sx, sy, sz, r, gg, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, move = 0) =>
+    out(x, y, z, sx, sy, sz, r, gg, b, o, qx, qy, qz, qw, kind, move || kind === KIND.LIGHT ? move : mv);
+  m.q = (x, y, z, sx, sy, sz, c, o, q, k) => m(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, k);
+  m.due = out.due; m.left = out.left; m.density = out.density; m.detailK = out.detailK; m.ctx = out.ctx;
+  Object.defineProperty(m, 'n', { get: () => out.n });
+  Object.defineProperty(m, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
+  byG[g] = m;
+  return m;
+}
+// A building's group: any of the four, from its place, so of the chalets in view a third to a half
+// answer each beat and the next one along mostly does not.
+const bldgGroup = (wx, d) => hashInts(Math.round(wx), Math.round(d), 947) & 3;
 // How thick a thin thing must be drawn at distance d to stay a line.
 const thin = (d, k = 1) => Math.max(0.04, 0.0006 * d) * k;
 const limb = (r, d) => Math.max(r, 0.0007 * d);
@@ -1720,10 +1747,24 @@ function* drawPlan(ctx, out, plan, budget) {
     Bq -= t.n; wLeft -= t.w;
   }
   for (const t of plan) {
-    yield* t.fn(ctx, out, t.x, t.d, { ...t.opts, n: t.n });
+    yield* t.fn(ctx, t.g != null ? groveOut(out, t.g) : out, t.x, t.d, { ...t.opts, n: t.n });
     if (out.due()) yield;
   }
 }
+// Trees on the beat, tree by tree (kit grove()): every splat of a tree, trunk and crown, carries its
+// tree's one group. Each kind owns a PAIR of groups two apart (never lit on the same beat, one of
+// them on four beats in five) and its trees are split between the two halves, so a stand of one kind
+// shows swollen trees beside still ones on every beat (a wall of one kind swelling together showed
+// almost nothing: see pinewood.js):
+//   pair 1 (groups 1 and 3): spruce, the dark mass of the forest;
+//   pair 0 (groups 0 and 2): larch and the broadleaves (alder, willow, sycamore by the river and the
+//     farms), the paler trees that stand among and beside the spruces.
+// The half (`side`) comes from the tree's world grid cell in a forest (a checkerboard: neighbours in
+// a row and the row behind alternate; the young tree at an edge tree's foot takes the other half),
+// and from a hash of its place elsewhere, so a tree has the same group in every chunk and band.
+// Every planted tree answers, out to the far edge of the mid band's forest (1100 m): beyond it the
+// forest is the ground fill's texture, a continuous mass that keeps still.
+const treeGroup = (leaf, larch, side) => (leaf || larch ? 0 : 1) + 2 * (side & 1);
 function planTree(ctx, out, W, wx, d, rng, opts = {}) {
   const leaf = opts.leaf && rng() < opts.leaf;
   const larch = !leaf && (opts.larch != null ? rng() < opts.larch : noise2(wx / 260, d / 260, W.ws + 405) + 0.3 * (rng() - 0.5) > 0.66);
@@ -1732,8 +1773,9 @@ function planTree(ctx, out, W, wx, d, rng, opts = {}) {
   const Wd = leaf ? H * 0.8 : H * (larch ? 0.36 : 0.3);
   const nMax = Math.max(1, Math.round(treeN(out, d, H, Wd) * (opts.detail || 1) * (leaf ? 0.7 : 1)));
   const y = opts.y != null ? opts.y : W.H(wx, d) - 0.15;
+  const side = opts.side != null ? opts.side : hashInts(Math.round(wx * 2), Math.round(d * 2), 922);
   // (the tree is drawn from an rng of its own, so it comes out the same whichever chunk or band draws it and in whatever order)
-  return { fn: leaf ? leafTree : conifer, x: wx - ctx.x0, d, w: (H * Wd) / (d * d), nMax, opts: { rng: makeRng(hashInts(W.ws, 921, Math.round(wx * 8), Math.round(d * 8))), height: H, width: leaf ? undefined : Wd, y, kind: opts.kind, larch } };
+  return { fn: leaf ? leafTree : conifer, g: opts.kind != null ? null : treeGroup(leaf, larch, side), x: wx - ctx.x0, d, w: (H * Wd) / (d * d), nMax, opts: { rng: makeRng(hashInts(W.ws, 921, Math.round(wx * 8), Math.round(d * 8))), height: H, width: leaf ? undefined : Wd, y, kind: opts.kind, larch } };
 }
 function isForest(W, wx, d) {
   if (d < 100) return false;
@@ -1756,14 +1798,15 @@ function forestPlan(ctx, out, W, plan, dLo, dHi, sp, opts = {}) {
       if (d < dLo || d >= dHi) continue;
       if (!isForest(W, wx, d)) continue;
       const Hc = 17 + 9 * noise2(wx / 200, d / 200, W.ws + 403);
+      const side = (gx + gk) & 1;   // (a checkerboard of the grid: neighbours alternate on the beat)
       if (!isForest(W, wx, d - sp * 1.2)) {
-        plan.push(planTree(ctx, out, W, wx, d, r, { H: Hc, detail: opts.detail }));
-        if (r() < 0.4) plan.push(planTree(ctx, out, W, wx + (r() - 0.5) * sp, d - sp * (0.3 + 0.4 * r()), r, { H: Hc, young: 0.25 + 0.3 * r(), detail: opts.detail }));
+        plan.push(planTree(ctx, out, W, wx, d, r, { H: Hc, detail: opts.detail, side }));
+        if (r() < 0.4) plan.push(planTree(ctx, out, W, wx + (r() - 0.5) * sp, d - sp * (0.3 + 0.4 * r()), r, { H: Hc, young: 0.25 + 0.3 * r(), detail: opts.detail, side: side ^ 1 }));
         continue;
       }
-      if (!isForest(W, wx, d - sp * 2.6) || !isForest(W, wx - sp * 1.5, d) || !isForest(W, wx + sp * 1.5, d)) { plan.push(planTree(ctx, out, W, wx, d, r, { H: Hc, detail: 0.35 * (opts.detail || 1) })); continue; }
+      if (!isForest(W, wx, d - sp * 2.6) || !isForest(W, wx - sp * 1.5, d) || !isForest(W, wx + sp * 1.5, d)) { plan.push(planTree(ctx, out, W, wx, d, r, { H: Hc, detail: 0.35 * (opts.detail || 1), side })); continue; }
       if (r() < (opts.inner != null ? opts.inner : 0.1)) {
-        const t = planTree(ctx, out, W, wx, d, r, { H: Hc * 1.1 });
+        const t = planTree(ctx, out, W, wx, d, r, { H: Hc * 1.1, side });
         t.nMax = Math.min(t.nMax, 6);
         plan.push(t);
       }
@@ -1831,6 +1874,9 @@ function* chalet(ctx, out, W, hs, o = {}) {
   // off part-way by the band's limit is a loose scatter of boards)
   const s = o.s || Math.max(0.1, detail(out, d, 1.05), Math.sqrt(area / ((o.cap || 3200) * clamp(out.density, 0.3, 1))) * 0.72);
   if (out.n + area / (1.96 * s * s) * 1.2 + 80 > out.limit) return;
+  // on the beat in turns, the whole building on one group (the dreamlike level's copies, which carry
+  // a kind of their own, stay as they were)
+  if (o.kind == null) out = groveOut(out, o.group != null ? o.group : bldgGroup(hs.wx, hs.d));
   const kind = o.kind != null ? o.kind : KIND.BUILDING, kindO = o.kind != null ? o.kind : KIND.OTHER;
   const base = (o.y != null ? o.y : footing(W, hs.wx, d, w, dep, yaw)) + (o.lift || 0);
   const { P, V, ex, ez, fx, fz } = frame(ctx, hs.wx, base, d, yaw, o.roll || 0);
@@ -1987,8 +2033,11 @@ function* church(ctx, out, W, ch, o = {}) {
   const rng = makeRng(ch.seed);
   const k = o.k || 1, kind = o.kind != null ? o.kind : KIND.BUILDING;
   const yaw = ch.yaw + Math.PI / 2;
+  // (the nave and the tower on one beat group: the church answers as one building)
+  const grp = bldgGroup(ch.wx, ch.d);
+  if (o.kind == null) out = groveOut(out, grp);
   const nave = { wx: ch.wx + 6 * k, d: ch.d, seed: hashInts(ch.seed, 1), type: 'nave', w: 9, dep: 19, h: 7, pitch: 0.92, yaw, plaster: true, baseH: 0, shut: 0, bloom: 0 };
-  yield* chalet(ctx, out, W, nave, { k, kind: o.kind, night: o.night, cap: 2600 });
+  yield* chalet(ctx, out, W, nave, { k, kind: o.kind, night: o.night, cap: 2600, group: grp });
   // the tower at the west end of the nave
   const twx = ch.wx - 6.2 * k, td = ch.d;
   const tw = 5.2 * k, th = (o.towerH || 17) * k;
@@ -2063,6 +2112,7 @@ function* washing(ctx, out, W, wx, d, r, k = 1.2) {
 function* bridge(ctx, out, W, b, dLo, dHi) {
   const x = b.wx - ctx.x0, len = b.b - b.a, dm = (b.a + b.b) / 2;
   if (!inX(ctx, b.wx, 8) || dm < dLo || dm >= dHi) return;
+  out = groveOut(out, bldgGroup(b.wx, dm));   // (in turns with the village's houses, as one piece)
   const rng = makeRng(b.seed);
   const yw = W.H(b.wx, dm) + 0.02, yDeck = Math.max(W.H(b.wx, b.a - 1), W.H(b.wx, b.b + 1)) + 0.5;
   const s = Math.max(0.14, detail(out, dm, 1.1));
@@ -2603,9 +2653,11 @@ function* people(ctx, out, W, dLo, dHi) {
       const ax = wx + (j - n / 2) * 4.2 * Math.cos(yawRow), ad = d + (j - n / 2) * 4.2 * Math.sin(yawRow), hk = 0.85 + 0.3 * r(), j1 = r(), j2 = r(), j3 = r();
       if (!inD(ad, dLo, dHi) || !inX(ctx, ax, 2) || !openGround(W, ax, ad)) continue;
       const y = W.H(ax, ad), x = ax - ctx.x0, k = 1.35 * hk;
-      bar(out, x, y, -ad, x, y + 2.3 * k, -ad, Math.max(0.05, thin(ad)), C.timber, 3, KIND.OTHER);
-      for (const [h, rr, c, jj] of [[0.7, 0.8, 0.9, j1], [1.3, 0.65, 1.0, j2], [1.8, 0.42, 1.08, j3]]) { const hc = mul3(C.hay, c * (0.92 + 0.14 * jj)); out(x, y + h * k, -ad, rr * k, 0.5 * k, rr * 0.9 * k, hc[0], hc[1], hc[2], 1, 0, 0, 0, 1, KIND.OTHER); }
-      out(x + 0.1, y + 0.55 * k, -(ad - 0.5 * k), 0.6 * k, 0.4 * k, 0.3 * k, C.hay[0] * 0.72, C.hay[1] * 0.72, C.hay[2] * 0.66, 1, 0, 0, 0, 1, KIND.OTHER);
+      // (on the beat in turns along the row, rack by rack: a pair of groups two apart, alternating)
+      const ro = groveOut(out, ((i & 1) ^ 1) + 2 * (j & 1));
+      bar(ro, x, y, -ad, x, y + 2.3 * k, -ad, Math.max(0.05, thin(ad)), C.timber, 3, KIND.OTHER);
+      for (const [h, rr, c, jj] of [[0.7, 0.8, 0.9, j1], [1.3, 0.65, 1.0, j2], [1.8, 0.42, 1.08, j3]]) { const hc = mul3(C.hay, c * (0.92 + 0.14 * jj)); ro(x, y + h * k, -ad, rr * k, 0.5 * k, rr * 0.9 * k, hc[0], hc[1], hc[2], 1, 0, 0, 0, 1, KIND.OTHER); }
+      ro(x + 0.1, y + 0.55 * k, -(ad - 0.5 * k), 0.6 * k, 0.4 * k, 0.3 * k, C.hay[0] * 0.72, C.hay[1] * 0.72, C.hay[2] * 0.66, 1, 0, 0, 0, 1, KIND.OTHER);
     }
     const fx = wx + (r() - 0.5) * 10, fd = d - 4 - 3 * r(), fyaw = r() * Math.PI * 2, two = r() < 0.6, ph = r();
     if (inD(fd, dLo, dHi) && inX(ctx, fx, 3) && openGround(W, fx, fd)) {
@@ -3148,8 +3200,9 @@ export const alpsBiome = {
   shares: { trackside: 0.1, near: 0.43, mid: 0.27, far: 0.2 },
   // a daylight country: flowers and snow want sun
   slots: { dawn: 0.22, day: 0.56, dusk: 0.22, night: 0 },
-  // Buildings and lights answer the beat; vehicles and cabins tag their own splats with MOVE.STILL,
-  // animals and people with MOVE.FLASH, flower heads with a chorus group per colour.
+  // Lights answer the beat together, and so would any building left untagged (they all carry a grove
+  // group now, as the trees do); vehicles and cabins tag their own splats with MOVE.STILL, animals and
+  // people with MOVE.FLASH, flower heads with a chorus group per colour.
   beatKinds: [KIND.BUILDING, KIND.LIGHT],
   sky: { stars: 1.2, deep: 0.6, milkyWay: 0.6, clear: 0.5 },
   generators: { trackside, near, mid, far },

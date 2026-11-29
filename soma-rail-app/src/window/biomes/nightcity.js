@@ -3,9 +3,13 @@
 // The line runs on a low embankment through the inner city: a second track and the overhead line
 // beside us, signals, cabinets, a palisade fence or brick parapet, now and then a platform, and the
 // backs of sheds below the bank. Beyond: a street grid of terraces, flats and shops with lit
-// windows, rows of street lamps with pools of light on the road, parked cars, a river in places;
-// then the mass of the city rising block by block to towers, and a skyline far off with red
-// aircraft lamps under an orange glow. Over it all, the sky's traffic: airliners strung out on
+// windows, rows of street lamps with pools of light on the road, banners on the lamp posts, traffic
+// signals at the junctions, street trees, parked cars, lit billboards on a few roofs, a river in
+// places; then the mass of the city rising block by block to towers (coloured crown strips on some,
+// steam off some roofs, cranes over the building sites), and a skyline far off with red aircraft
+// lamps and coloured crowns under an orange glow. The streets have no moving traffic (no
+// MOVE.TRAFFIC lanes): the lit cars stand still. How the city answers the music: see withMove.
+// Over it all, the sky's traffic: airliners strung out on
 // approach, single ones crossing high up, a helicopter with its searchlight, an airship now and
 // then, searchlight beams from downtown (see "The sky over the city").
 //
@@ -31,7 +35,7 @@
 //             three in line, each copy a little more wrong
 import { hashInts, makeRng, noise1, noise2 } from '../rng.js';
 import {
-  KIND, MOVE, makeOut, worldSeed, worldRng, worldHash, cellsAround, groundY, fillGround, detail, shade, jitter,
+  KIND, MOVE, grove, makeOut, worldSeed, worldRng, worldHash, cellsAround, groundY, fillGround, detail, shade, jitter,
   mul3, mix3, smooth, clamp, lerp, broadleaf, blob, stick, overheadLine, quatPitch, quatXTo, strut,
 } from './kit.js';
 
@@ -51,17 +55,30 @@ const MAST_D = 6.3;
 // ---------------------------------------------------------------------------------------------
 // Light colours. Brightest channel always 1.0.
 // ---------------------------------------------------------------------------------------------
-const WARM = [[1.0, 0.78, 0.48], [1.0, 0.72, 0.42], [1.0, 0.84, 0.6], [1.0, 0.66, 0.36], [1.0, 0.8, 0.55]];
+//
+// The mid band turns the lights' hue (the biome's midHue, sparkPatch.js): each light about the grey
+// axis, by up to about 100 degrees, so a near-white light hardly changes and a saturated one changes
+// a lot. When three quarters of the lights were one warm orange (sodium and warm windows), the turn
+// took the whole city to lime green together. So the warm windows are paler than they were (they
+// lean lime a little and come back), and the city carries a share of strong colours spread round the
+// wheel, each a thing a city has at night: coloured blinds and mood lights in a tenth of the lit
+// windows, more shop neon and roof signs, coloured crown and corner strips on the towers, lit
+// billboards, banners on the lamp posts, traffic signals. Turned, pink goes orange, cyan goes
+// violet, violet goes rose, green goes teal: a wash through other colours, not one new colour.
+const WARM = [[1.0, 0.84, 0.62], [1.0, 0.79, 0.55], [1.0, 0.88, 0.7], [1.0, 0.75, 0.5], [1.0, 0.82, 0.6]];
 const COOL = [[0.82, 0.9, 1.0], [0.9, 0.94, 1.0], [0.62, 0.72, 1.0]];
+// blinds, curtains and LED mood lights: red, violet, aqua, amber, green, magenta, blue
+const TINTED = [[1.0, 0.3, 0.42], [0.62, 0.45, 1.0], [0.35, 0.88, 1.0], [1.0, 0.56, 0.22], [0.5, 1.0, 0.58], [1.0, 0.38, 0.86], [0.42, 0.6, 1.0]];
 const SODIUM = [1.0, 0.62, 0.26];
 const LED = [0.86, 0.92, 1.0];
-const NEON = [[1.0, 0.16, 0.55], [0.18, 0.86, 1.0], [1.0, 0.32, 0.12], [0.45, 1.0, 0.4], [0.72, 0.3, 1.0], [1.0, 0.9, 0.2]];
+const NEON = [[1.0, 0.16, 0.55], [0.18, 0.86, 1.0], [1.0, 0.32, 0.12], [0.45, 1.0, 0.4], [0.72, 0.3, 1.0], [1.0, 0.9, 0.2], [0.3, 0.45, 1.0], [1.0, 0.12, 0.22]];
 const RED = [1.0, 0.07, 0.04];
 const SIG = { red: [1.0, 0.1, 0.06], green: [0.2, 1.0, 0.55], amber: [1.0, 0.6, 0.1] };
 
 function winColor(u) {
-  if (u < 0.72) return WARM[Math.floor(u / 0.72 * WARM.length)];
-  return COOL[Math.floor((u - 0.72) / 0.28 * COOL.length) % COOL.length];
+  if (u < 0.55) return WARM[Math.floor(u / 0.55 * WARM.length)];
+  if (u < 0.89) return COOL[Math.floor((u - 0.55) / 0.34 * COOL.length) % COOL.length];
+  return TINTED[Math.floor((u - 0.89) / 0.11 * TINTED.length) % TINTED.length];
 }
 
 // Building materials (daytime colours; they darken with the tint at night).
@@ -107,6 +124,36 @@ function glowPoint(out, x, y, d, c, r, halo = 0.16, hk = 4.5, mv = 0) {
 function pool(out, x, y, d, R, c, o, mv = 0) {
   light(out, x, y + 0.06, d, R, R * 0.02, R * 0.8, c, o, mv);
 }
+// An out that tags every splat it is given without a class of its own with one motion class (as
+// autumn.js): grove(g) for a tree or a crane, MOVE.STILL for a rigid thing. Cached per out and class.
+const moveOuts = new WeakMap();
+function withMove(out, move) {
+  let byMove = moveOuts.get(out);
+  if (!byMove) { byMove = new Map(); moveOuts.set(out, byMove); }
+  let m = byMove.get(move);
+  if (m) return m;
+  m = (x, y, z, sx, sy, sz, r, g, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, mv = 0) => out(x, y, z, sx, sy, sz, r, g, b, o, qx, qy, qz, qw, kind, mv || move);
+  m.q = (x, y, z, sx, sy, sz, c, o, q, k) => m(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, k);
+  m.due = out.due; m.left = out.left; m.density = out.density; m.detailK = out.detailK; m.ctx = out.ctx; m.L = out.L;
+  Object.defineProperty(m, 'n', { get: () => out.n });
+  Object.defineProperty(m, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
+  byMove.set(move, m);
+  return m;
+}
+// The beat, for a city of lights (the biome sets lightsOnKick and an empty beatKinds):
+// - every light takes the kick together: the windows, the signs, the city as one;
+// - the lamps strung along the streets, the river and the platforms chase (MOVE.CHASE): a wave of
+//   light running along the line at the tempo, which the cross-street columns take as it passes;
+// - trees (street, park and bank) and the tower cranes answer the kick in turns (grove pairs two
+//   apart, neighbours alternating: street trees 0 / 2, park and bank trees 1 / 3, cranes any);
+// - steam from the roofs billows on its own clock (MOVE.VAPOUR), banners on the lamp posts
+//   flutter (MOVE.FLAG), and the sky's traffic drifts by;
+// - the mid band (vocals, melody) turns the lights' hue (midHue).
+// The buildings themselves keep still (beatKinds is empty, so nothing above eye level swells in
+// unison any more). Mid-band buildings in grove groups were tried and dropped: at the peak a
+// facade swelled and rose past its own lit windows (which as lights do not hop), so blocks read
+// as bulging and jumping, not as the city breathing; the glow a grove adds to a dark wall hardly
+// shows at night. Rigid things (cars, billboard frames, the craft in the sky) are MOVE.STILL.
 
 // ---------------------------------------------------------------------------------------------
 // Layout
@@ -123,7 +170,7 @@ function layout(ctx) {
   let D = 40;                 // the first street runs just beyond the trackside band
   while (D < 3600) {
     const w = D < 300 ? 8 + 3 * r() : 12 + 0.004 * D;
-    rows.push({ D, w, art: D > 120 && r() < (D < 300 ? 0.25 : 0.32), led: r() < 0.35, trees: r() < (rows.length ? 0.3 : 0.12) });
+    rows.push({ D, w, art: D > 120 && r() < (D < 300 ? 0.25 : 0.32), led: r() < 0.5, trees: r() < (rows.length ? 0.4 : 0.3) });
     D += D < 300 ? 44 + 30 * r() : (60 + 0.05 * D) * (0.7 + 0.6 * r());
   }
   L = { ws, rows, Ds: rows.map((q) => q.D) };
@@ -426,8 +473,13 @@ export function* car(ctx, out, x, d, color, dir = 1, lights = 0) {
 // A tower crane: lattice mast, jib along the track, red lamps at the top and the jib tip.
 // Built of thin kit struts with members on every face (as pinewood's pylon): it used to be a stack
 // of round blobs with a row of fat beads for the jib, a yellow fuzz from either side.
-export function* crane(ctx, out, x, d, H, jib, rng) {
+// g: the crane's grove group (every piece of steel answers the kick with it; the red lamps keep
+// the lights' own pulse). The pieces lift by a share of their own size, but 400 m out and more the
+// difference between the cab and a strut is under a pixel, so the crane stays whole.
+export function* crane(ctx, out, x, d, H, jib, rng, g = null) {
   const L = out.L || lightState(ctx, out);
+  const lamps = out;
+  if (g != null) out = withMove(out, grove(g));
   const y0 = groundY(ctx, x, d);
   const col = [0.62, 0.5, 0.2], dark = [0.3, 0.29, 0.27];
   const r = Math.max(0.07, 0.0005 * d), rb = r * 0.7;
@@ -471,8 +523,8 @@ export function* crane(ctx, out, x, d, H, jib, rng) {
   strut(out, x, yj + 6, z, X(-back), yj + th, z, rb, dark, 1, 1, K);
   if (L.lamps || L.night > 0.1) {
     const rc = Math.max(0.3, 0.0022 * d);
-    glowPoint(out, x, y0 + H + 6.5, d, RED, rc, 0.2);
-    glowPoint(out, x + dir * jib, y0 + H, d, RED, rc, 0.2);
+    glowPoint(lamps, x, y0 + H + 6.5, d, RED, rc, 0.2);
+    glowPoint(lamps, x + dir * jib, y0 + H, d, RED, rc, 0.2);
   }
   if (out.due()) yield;
 }
@@ -653,7 +705,7 @@ function* trackside(ctx, emit) {
     if (r() > 0.22 * smooth(0.45, 0.8, stretch(wx0, 300, 65))) continue;
     const x = wx0 + r() * 18 - ctx.x0, d = SHELF + 3 + r() * 6;
     if (platformAt(ctx, wx0)) continue;
-    yield* broadleaf(ctx, out, x, d, { height: 4 + 4 * r(), y: tsY(ctx, x, d, null) - 0.2, rng: r, color: [0.14, 0.2, 0.11], n: Math.round(80 * out.density) + 12 });
+    yield* broadleaf(ctx, withMove(out, grove(i & 1 ? 3 : 1)), x, d, { height: 4 + 4 * r(), y: tsY(ctx, x, d, null) - 0.2, rng: r, color: [0.14, 0.2, 0.11], n: Math.round(80 * out.density) + 12 });
   }
 
   // ground: ballast shelf (both tracks), the bank, then the yard / street at the foot
@@ -716,6 +768,7 @@ function* streetLights(ctx, out, L, dLo, dHi, far) {
       if (d < dLo || d >= dHi) continue;
       if (inRiver(L, wx0, d)) continue;
       yield* streetLamp(ctx, out, wx0 - ctx.x0, d, { color: c, dd: -side * 1.2, pool: !far, h: far ? 10 : 8 });
+      // (banners on the lamp posts were tried and taken out again: at 30 to 60 m on a real GPU they read as soft coloured blobs, not cloth)
     }
   }
   // cross streets: lamps every 30 m going away from the line
@@ -780,9 +833,12 @@ function* nearBlock(ctx, out, L, k, j, opts) {
       const h = storeys * 3.1 + (type === 'shops' ? 1.2 : 0);
       const dep = 10 + 8 * pr();
       const mat = pr() < 0.5 ? BRICK : pr() < 0.6 ? RENDER : CONCRETE;
-      const shop = type === 'shops' || pr() < 0.12 ? { color: NEON[Math.floor(pr() * NEON.length)] } : null;
+      const shop = type === 'shops' || pr() < 0.22 ? { color: NEON[Math.floor(pr() * NEON.length)] } : null;
       if (out.n > opts.cap && !acrossEnds(ctx, x, x + w)) { x += w; p++; continue; }
       yield* cityBlock(ctx, out, x + w / 2 - ctx.x0, da + 1 + dep / 2, { w: w - 0.6, dep, h, id: hashInts(bid, 5, p), wall: mat[Math.floor(pr() * mat.length)], shop, k: opts.k, pattern: opts.pattern });
+      // a lit billboard on the roof of one plot in ten of the first two rows, facing the line
+      const bb = hashInts(bid, 9, p);
+      if (k <= 1 && w > 13 && h < 24 && (bb & 1023) < 100) yield* billboard(ctx, out, x + w / 2 - ctx.x0, da + 2.6, groundY(ctx, x + w / 2 - ctx.x0, da + 1) + h, Math.min(w - 2, 14), bb);
       if (db - da > 34 && db < ctx.zFar && pr() < 0.7) {     // the back row beyond the band belongs to nobody
         const h2 = Math.round(storeys * (0.8 + 0.6 * pr())) * 3.1;
         yield* cityBlock(ctx, out, x + w / 2 - ctx.x0, db - dep / 2, { w: w - 0.6, dep, h: h2, id: hashInts(bid, 7, p), wall: mat[Math.floor(pr() * mat.length)], k: opts.k * 1.3, pattern: opts.pattern });
@@ -812,7 +868,9 @@ function* nearBlock(ctx, out, L, k, j, opts) {
     const nT = Math.round((xb - xa) * (db - da) / 260);
     for (let t = 0; t < nT; t++) {
       const tx = lerp(xa, xb, r()) - ctx.x0, td = lerp(da, db, r());
-      yield* broadleaf(ctx, out, tx, td, { height: 10 + 8 * r(), rng: r, color: [0.12, 0.19, 0.1] });
+      // groups 1 and 3, by a 9 m world cell along and across, so neighbours mostly differ
+      const g = 1 + 2 * ((Math.floor((tx + ctx.x0) / 9) + Math.floor(td / 9)) & 1);
+      yield* broadleaf(ctx, withMove(out, grove(g)), tx, td, { height: 10 + 8 * r(), rng: r, color: [0.12, 0.19, 0.1] });
     }
     for (let t = 0; t < 4; t++) yield* streetLamp(ctx, out, lerp(xa, xb, r()) - ctx.x0, lerp(da, db, r()), { h: 4, color: r() < 0.5 ? LED : [1.0, 0.85, 0.6], R: 4, chase: false });
   }
@@ -850,8 +908,113 @@ function* streetTrees(ctx, out, L, dLo, dHi) {
       if (r() < 0.25 || inRiver(L, wx0, q.D)) continue;
       const j = Math.round(wx0 / CW);
       if (Math.abs(wx0 - crossX(L, j)) < crossW(j) / 2 + 3) continue;
-      yield* broadleaf(ctx, out, wx0 - ctx.x0, q.D + q.w / 2 + 1.5, { height: 6 + 5 * r(), rng: r, color: [0.13, 0.2, 0.11] });
+      // neighbours alternate between groups 0 and 2 (every splat of a tree, trunk and crown, in one)
+      yield* broadleaf(ctx, withMove(out, grove(i & 1 ? 2 : 0)), wx0 - ctx.x0, q.D + q.w / 2 + 1.5, { height: 6 + 5 * r(), rng: r, color: [0.13, 0.2, 0.11] });
     }
+  }
+}
+
+// Banners on the lamp posts of the two streets nearest the line, in stretches (a district's own
+// colours, two to a stretch): a pair of tall cloth banners hung from brackets either side of the
+// post, lit by the lamp above. By night they are dim coloured lights (they take the beat and the
+// hue turn with the other lights); by day cloth. They flutter (MOVE.FLAG) on their own clock, the
+// mid band blowing harder. Drawn a third as large again as life (2.4 m) so they read at 35 to 50 m.
+const BANNER = [[1.0, 0.18, 0.36], [0.2, 0.55, 1.0], [1.0, 0.72, 0.12], [0.3, 1.0, 0.62], [0.78, 0.32, 1.0], [1.0, 0.42, 0.18]];
+function banners(ctx, out, L, x, d, i) {
+  const wx = ctx.x0 + x, st = Math.floor(wx / 1100);
+  const h = hashInts(L.ws, 641, st);
+  if ((h & 1023) > 560) return;                       // half the line or so
+  const night = out.L.lamps, y0 = groundY(ctx, x, d);
+  const c1 = BANNER[(h >>> 10) % BANNER.length], c2 = BANNER[((h >>> 10) + 1 + ((h >>> 14) % (BANNER.length - 1))) % BANNER.length];
+  for (const s of [-1, 1]) {
+    const c = (s > 0) === ((i & 1) === 0) ? c1 : c2, bx = x + s * 0.75;
+    for (const by of [6.55, 4.05]) strut(out, x, y0 + by, -d, bx + s * 0.5, y0 + by, -d, 0.035, [0.25, 0.26, 0.27], 1, 1, KIND.OTHER);   // the brackets, top and bottom
+    for (let cx = 0; cx < 3; cx++) {
+      for (let cy = 0; cy < 6; cy++) {
+        const px = bx + (cx - 1) * 0.3, py = y0 + 6.4 - (cy + 0.5) * 0.4;
+        const tone = cy === 5 || cy === 0 ? 0.8 : 1;        // a darker hem top and bottom
+        // the cloth (opaque, so the facade's windows do not show through it), and by night its glow
+        out(px, py, -(d + 0.02), 0.2, 0.27, 0.04, c[0] * 0.72 * tone, c[1] * 0.72 * tone, c[2] * 0.72 * tone, 1, 0, 0, 0, 1, KIND.OTHER, MOVE.FLAG);
+        if (night) out(px, py, -(d - 0.02), 0.2, 0.27, 0.04, c[0], c[1], c[2], 0.55 * tone, 0, 0, 0, 1, KIND.LIGHT, MOVE.FLAG);
+      }
+    }
+  }
+}
+
+// Traffic signals at the junctions near the line: a pole on two corners, each with a head facing
+// along the street and one along the cross street, showing what a junction shows: green one way and
+// red the other (or amber). Drawn half as large again as life.
+function* trafficSignals(ctx, out, L) {
+  const ja = Math.floor((ctx.x0 - 20) / CW), jb = Math.floor((ctx.x0 + ctx.length + 20) / CW) + 1;
+  const pole = [0.22, 0.23, 0.24], box = [0.1, 0.1, 0.11];
+  for (let j = ja; j <= jb; j++) {
+    const cx = crossX(L, j), cw = crossW(j);
+    for (let k = 0; k < L.rows.length && L.rows[k].D < 230; k++) {
+      const q = L.rows[k];
+      if (q.D < ctx.zNear - 5 || !crossIn(L, k, j) || inRiver(L, cx, q.D)) continue;
+      const h = hashInts(L.ws, 651, k, j);
+      if (j % 3 !== 0 && (h & 255) > 150) continue;     // avenues always, side streets in three of five
+      const phase = (h >>> 8) % 3;                         // 0: the street green, 1: amber, 2: red
+      for (const s of [-1, 1]) {
+        const x = cx - ctx.x0 + s * (cw / 2 + 1.2), d = q.D - s * (q.w / 2 + 1.2);
+        if (x < -2 || x > ctx.length + 2) continue;
+        const y0 = groundY(ctx, x, d), H = 5;
+        strut(out, x, y0, -d, x, y0 + H, -d, 0.09, pole, 4, 1, KIND.OTHER);
+        // the head facing along the street (seen side on, so it shows towards the window by its
+        // glow) and the head on the cross street, facing the line
+        for (const [hx, hd, street] of [[x - s * 0.5, d - 0.2, true], [x, d - 0.45, false]]) {
+          for (let t = 0; t < 3; t++) out(hx, y0 + H - 0.6 + t * 0.5, -hd, 0.26, 0.28, 0.2, box[0], box[1], box[2], 1, 0, 0, 0, 1, KIND.OTHER);
+          if (!out.L.signs) continue;
+          const asp = street ? phase : (phase === 2 ? 0 : 2);       // the cross street shows the other
+          const c = asp === 0 ? SIG.green : asp === 1 ? SIG.amber : SIG.red;
+          glowPoint(out, hx, y0 + H - 0.6 + (2 - asp) * 0.5, hd - 0.25, c, 0.17, 0.3, 5);
+        }
+      }
+      if (out.due()) yield;
+    }
+  }
+}
+
+// A billboard on a roof, facing the line: a steel frame on legs and a lit panel, its picture three
+// blocks of colour (a ground, a shape and a strip of lettering) from its id. Floodlights on arms
+// above it. By day the picture is paint. w: panel width; base: the roof's height.
+const BILL = [[1.0, 0.2, 0.3], [0.2, 0.6, 1.0], [1.0, 0.8, 0.15], [0.35, 1.0, 0.5], [0.7, 0.3, 1.0], [1.0, 0.45, 0.15], [0.15, 0.92, 1.0], [1.0, 0.97, 0.92]];
+function* billboard(ctx, out, x, d, base, w, id) {
+  const r = makeRng(hashInts(id, 13));
+  const H = 5, y0 = base + 1.4, steel = [0.24, 0.25, 0.26];
+  const lit = out.L.signs;
+  // legs and the back of the panel (rigid: STILL)
+  const so = withMove(out, MOVE.STILL);
+  for (const t of [-0.38, 0, 0.38]) {
+    strut(so, x + t * w, base - 0.2, -(d + 0.9), x + t * w, y0 + H * 0.6, -(d + 0.15), 0.08, steel, 2, 1, KIND.OTHER);
+    strut(so, x + t * w, base - 0.2, -(d + 0.1), x + t * w, y0, -(d + 0.1), 0.08, steel, 1, 1, KIND.OTHER);
+  }
+  const cs = Math.max(0.36, detail(out, d, 0.9)), nx = Math.max(4, Math.round(w / cs)), ny = Math.max(2, Math.round(H / cs));
+  const su = w / nx * 0.68, sv = H / ny * 0.68;
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) so(x - w / 2 + (i + 0.5) * w / nx, y0 + (j + 0.5) * H / ny, -(d + 0.12), su, sv, 0.06, steel[0] * 0.6, steel[1] * 0.6, steel[2] * 0.6, 1, 0, 0, 0, 1, KIND.OTHER);
+  if (out.due()) yield;
+  // the picture
+  // the ground is pale (a full-strength ground made the panel one slab of colour across the street)
+  const b0 = BILL[Math.floor(r() * BILL.length)];
+  let fg = BILL[Math.floor(r() * BILL.length)];
+  if (fg === b0) fg = BILL[(BILL.indexOf(b0) + 3) % BILL.length];
+  const bm = mix3(b0, [1, 1, 1], 0.55), bmx = Math.max(bm[0], bm[1], bm[2]), bg = [bm[0] / bmx, bm[1] / bmx, bm[2] / bmx];
+  const side = r() < 0.5 ? -1 : 1, sx0 = side * w * 0.27, sr = H * 0.34;      // the shape: a disc in one half
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < ny; j++) {
+      const u = (i + 0.5) / nx * w - w / 2, v = (j + 0.5) / ny * H;
+      let c = bg;
+      if (Math.hypot(u - sx0, v - H * 0.58) < sr) c = fg;
+      else if (v < H * 0.3 && u * side < w * 0.05 && u * side > -w * 0.45 && (i * 7 + j * 3) % 5) c = fg[0] + fg[1] + fg[2] > 2.7 ? b0 : fg;    // lettering, broken so it reads as words
+      if (lit) light(out, x + u, y0 + v, d - 0.02, su, sv, 0.05, c, c === bg ? 0.55 : 0.85);
+      else out(x + u, y0 + v, -(d - 0.02), su, sv, 0.05, c[0] * 0.75, c[1] * 0.75, c[2] * 0.75, 1, 0, 0, 0, 1, KIND.OTHER);
+    }
+    if (out.due()) yield;
+  }
+  // floodlights on arms above
+  for (const t of [-0.3, 0.3]) {
+    strut(so, x + t * w, y0 + H, -(d + 0.1), x + t * w, y0 + H + 0.6, -(d - 1.2), 0.05, steel, 1, 1, KIND.OTHER);
+    if (lit) glowPoint(out, x + t * w, y0 + H + 0.55, d - 1.3, [1.0, 0.97, 0.9], 0.12, 0.25, 4);
   }
 }
 
@@ -900,6 +1063,7 @@ function* near(ctx, emit) {
   yield* streetLights(ctx, out, L, ctx.zNear, ctx.zFar, false);
   yield* riverLights(ctx, out, L, true);
   yield* streetCars(ctx, out, L, ctx.zNear, ctx.zFar);
+  yield* trafficSignals(ctx, out, L);
   yield* repeatingShop(ctx, out, L, dz.logic || 0);
   // blocks, nearest rows first (they matter most); trees after
   const ja = Math.floor((ctx.x0 - 60) / CW) - 1, jb = Math.floor((ctx.x0 + ctx.length + 60) / CW) + 1;
@@ -957,13 +1121,44 @@ function* midBuildings(ctx, out, L, cap, pattern, dz) {
       const x = cx - ctx.x0, top = groundY(ctx, x, d) + h;
       // red aircraft warning lamps on the tall ones; signs on a few roofs
       if (tall && (out.L.night > 0.1)) glowPoint(out, x, top + 1.5, d - dep / 2, RED, Math.max(0.5, 0.0024 * d), 0.22);
-      if (!tall && r() < 0.07 && out.L.signs) {
+      if (!tall && r() < 0.2 && out.L.signs) {
         const nc = NEON[Math.floor(r() * NEON.length)];
         const sw = w * (0.4 + 0.4 * r()), ns = Math.max(3, Math.round(sw / Math.max(0.8, 0.004 * d)));
         for (let s = 0; s < ns; s++) light(out, x - sw / 2 + (s + 0.5) * sw / ns, top + 2.2, d - dep / 2, sw / ns * 0.45, Math.max(0.7, 0.002 * d), 0.1, nc, 0.95);
         light(out, x, top + 2.2, d - dep / 2 + 0.2, sw * 0.6, Math.max(2, 0.006 * d), 0.5, nc, 0.12);
       }
+      // crown and corner strips, steam (their own rng: the layout's draws above stay as they were)
+      yield* towerDress(ctx, out, x, d, w, dep, h, top, id, tall);
       if (out.due()) yield;
+    }
+  }
+}
+
+// A tower's dressing. Coloured LED strips along the top and, on some, up the front corners (the
+// lights that make a skyline more than warm windows: what the mid band's hue turn shows best on);
+// and on some roofs a plume of steam from the plant, billowing on its own clock (MOVE.VAPOUR). The
+// steam is a natural colour: by night the tint leaves it a dim grey, lighter than the sky behind.
+const CROWN = [[1.0, 0.16, 0.55], [0.18, 0.86, 1.0], [0.72, 0.3, 1.0], [0.3, 0.45, 1.0], [0.45, 1.0, 0.4], [1.0, 0.9, 0.2], [1.0, 1.0, 1.0], [1.0, 0.32, 0.12]];
+function* towerDress(ctx, out, x, d, w, dep, h, top, id, tall) {
+  const r = makeRng(hashInts(id, 77));
+  const Ls = out.L, df = d - dep / 2 - 0.15;
+  if (Ls.signs && r() < (tall ? 0.55 : h > 35 ? 0.1 : 0.03)) {
+    const c = CROWN[Math.floor(r() * CROWN.length)], th = Math.max(0.25, 0.0013 * d), su = Math.max(0.7, 0.004 * d);
+    const n = Math.max(3, Math.ceil(w / (1.3 * su)));
+    for (let i = 0; i < n; i++) light(out, x - w / 2 + (i + 0.5) * w / n, top - th * 1.2, df, w / n * 0.68, th, 0.1, c, 0.95);
+    if (r() < 0.3) {
+      // up both front corners, from a quarter of the way up
+      const y0 = top - h * 0.75, m = Math.max(3, Math.ceil(h * 0.75 / (1.3 * su)));
+      for (const s of [-1, 1]) for (let j = 0; j < m; j++) light(out, x + s * (w / 2 - 0.2), y0 + (j + 0.5) * (top - y0) / m, df, th, (top - y0) / m * 0.68, 0.1, c, 0.9);
+    }
+    light(out, x, top - th * 2, df + 0.3, w * 0.55, Math.max(1.5, 0.005 * d), 0.5, c, 0.08);     // the glow on the wall under it
+  }
+  if (r() < 0.16 && d < 2800) {
+    const R0 = Math.max(2.5, 0.0045 * d), lean = (r() < 0.5 ? -1 : 1) * (0.3 + 0.4 * r());
+    const px = x + (r() - 0.5) * w * 0.5, pd = d + (r() - 0.5) * dep * 0.4;
+    for (let k = 0; k < 6; k++) {
+      const R = R0 * (1 + 0.4 * k), c = 0.72 + 0.06 * r();
+      out(px + lean * R0 * k * 0.9, top + R0 * 0.8 + k * R0 * 1.1, -pd, R * 0.9, R * 0.75, R * 0.8, c, c * 0.97, c * 0.95, 0.5 * (1 - k / 7), 0, 0, 0, 1, KIND.OTHER, MOVE.VAPOUR);
     }
   }
 }
@@ -984,7 +1179,7 @@ function* mid(ctx, emit) {
     const r = worldRng(ctx, 711, i);
     if (r() > 0.4) continue;
     const d = 400 + r() * 2200;
-    yield* crane(ctx, out, wx0 + r() * 420 - ctx.x0, d, 45 + 35 * r(), 40 + 30 * r(), r);
+    yield* crane(ctx, out, wx0 + r() * 420 - ctx.x0, d, 45 + 35 * r(), 40 + 30 * r(), r, i & 3);
   }
   // the floating blocks before the buildings: drawn after them, the splat limit could cut one
   if ((dz.topology || 0) > 0) yield* floatingBlocks(ctx, out, L, dz.topology);
@@ -1054,6 +1249,11 @@ function* farTower(ctx, out, x, d, w, h, id, opts = {}) {
     if (out.due()) yield;
   }
   if (L.night > 0.1 && !opts.fade) glowPoint(out, x, y0 + h + 3, d - 2, RED, Math.max(3, 0.0028 * d), 0.25, 4);
+  // a third of the skyline's towers wear a coloured crown (see towerDress)
+  if (L.signs && capped && r() < 0.34) {
+    const c = CROWN[Math.floor(r() * CROWN.length)], n = Math.max(2, Math.round(w / (s * 1.2)));
+    for (let i = 0; i < n; i++) light(out, x - w / 2 + (i + 0.5) * w / n, y0 + hb - T * 0.2, d - 1.5, w / n * 0.66, Math.max(1.6, 0.0013 * d), 1, c, 0.9);
+  }
 }
 
 function* far(ctx, emit) {
@@ -1104,7 +1304,7 @@ function* far(ctx, emit) {
     if (((h >>> 22) & 1023) / 1024 > urban) continue;
     const y = groundY(ctx, x, d);
     const c = winColor(((h >>> 3) & 255) / 256);
-    const sodium = (h & 7) < 3;
+    const sodium = (h & 7) < 2;
     if (Ls.lit > 0.08 || Ls.lamps) {
       const rr = (0.0016 + 0.0012 * (((h >>> 14) & 255) / 256)) * d;
       light(out, x, y + 4 + 30 * (((h >>> 5) & 63) / 64) * (1 - smooth(4000, 9000, d)), d, rr, rr * 0.8, rr, sodium ? SODIUM : c, 0.55 + 0.4 * u);
@@ -1564,6 +1764,11 @@ export const nightcityBiome = {
   terrain: { cutting: CUTTING, roll: 2, rollScale: 500, rise: 0.012, hills: 25, hillScale: 2500, mountains: 250, mountainScale: 9000, mountainStart: 6000 },
   hazeDist: 6500,
   hours: [20, 2],
+  // The beat (see withMove): every light on the kick, and the mid band turning their hue. No kind
+  // swells in unison: what answers in turns is tagged (trees and cranes, grove()).
+  lightsOnKick: true,
+  midHue: 0.6,
+  beatKinds: [],
   generators: { trackside, near, mid, far },
 };
 

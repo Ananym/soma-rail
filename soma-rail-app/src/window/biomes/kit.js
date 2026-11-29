@@ -211,7 +211,11 @@ export function blade(out, hx, hy, z, len, angle, r0, r1, c, n = 3, kind = KIND.
 //           below. Give the pieces lift in proportion to their distance out
 //           from the body (through rootY: the piece's own height less the lift you want), none
 //           to the body and tail.
-export const FLIGHT = { BURST: 0, STEADY: 1, SOAR: 2 };
+//   FAST    parrots, macaws, swifts, kingfishers: wings that never stop (drawn UP, as BURST), and
+//           real speed. Going the train's way they do about 0.8 of its speed, so they hang in the
+//           window for seconds, sharp against the smeared land: everything of theirs must keep
+//           within 50 m of the track. Coming the other way they are gone in a blink.
+export const FLIGHT = { BURST: 0, STEADY: 1, SOAR: 2, FAST: 3 };
 export const FLY_CELL = 24;
 export function flightCell(wx) {
   const c = Math.round(wx / FLY_CELL);
@@ -253,6 +257,26 @@ export function swayStrut(out, ax, ay, az, bx, by, bz, r, c, n, rootY, kind = KI
     const t = (i + 0.5) / n, y = ay + dy * t;
     out(ax + dx * t, y, az + dz * t, sl, r, Math.max(0.02, y - rootY) / 50, Math.min(c[0], 0.82), Math.min(c[1], 0.82), Math.min(c[2], 0.82), 1, q[0], q[1], q[2], q[3], kind, MOVE.SWAY);
   }
+}
+// A vehicle's body on a lane of traffic (MOVE.TRAFFIC_n). The lamps of the vehicles are a line of
+// light splats along the lane (see TRAFFIC_n above); a body is more lines laid along the same lane,
+// one line for each part of a body, with a splat at every position the lamp line has one (the same
+// world x, the same spacing `st`, no gaps). The shader shows a body splat only where a vehicle
+// is, as that part of it, in that vehicle's own paint, and slides it so the body glides rigidly.
+//   part   BODY.LOWER  the body's lower half, the whole length of the vehicle (4.2 m; a lorry 13 m)
+//          BODY.CABIN  a car's glass, set a little behind its middle; a lorry's cab at its front
+//          BODY.BOX    a lorry's box, behind the cab: lay two or three lines of it, one above the
+//                      other, up to about 3.6 m; cars show nothing of it
+//          BODY.WHEEL  a wheel under each end
+//   y      the middle of the part above the road at that place; ry its half height
+//   st     the lamp line's spacing along the lane (the splat is 0.72 st long, as a lamp splat is)
+//   sameWay  true where the lane runs the train's way (the lamp line there is red)
+//   lane   0..2, the same n as the lamp line's TRAFFIC_n
+// The shader makes the splat 0.85 m deep. Keep the lines at the lamp line's distance (or within
+// half a metre of it), and lay them wherever the lamp line is laid: a body needs its lamps.
+export const BODY = { LOWER: 1, CABIN: 2, BOX: 3, WHEEL: 4 };
+export function trafficBody(out, x, y, z, st, ry, part, sameWay, lane, q = Q_ID) {
+  return out(x, y, z, st * 0.72, ry, part / 50, 0.2, sameWay ? 0.1 : 0.6, 1.0, 1, q[0], q[1], q[2], q[3], KIND.LIGHT, MOVE.TRAFFIC_0 + (lane % 3));
 }
 export function rotY(x, z, a) { const c = Math.cos(a), s = Math.sin(a); return [c * x + s * z, -s * x + c * z]; }
 

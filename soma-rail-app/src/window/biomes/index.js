@@ -11,6 +11,9 @@
 //             everything above eye level does, which suits flat country but not a biome whose
 //             high ground is the scenery (towers, dunes): there, name the things that should
 //             answer the music (trees, buildings, tents, boats). MOVE.BEAT tags single splats.
+//   beatGain  optional (default 1): scales every beat pulse in this biome (the deserts take 1.5)
+//   lightsOnKick  optional: true puts the lights on the kick (the big pulse) instead of the hats
+//   midHue    optional 0..1: the mid band (vocals, melody) turns the lights' hue (the night city)
 //   backdrop  optional: one great far thing that stays with the journey instead of scrolling past
 //             (Japan's single Fuji). { share, x0, length, zNear, zFar, pivot, generate(ctx, emit),
 //             pose(travelled, seed, tanHalfHfov) -> { x, yaw } }: generated once per world like a
@@ -20,7 +23,8 @@
 //             snow country takes less, or its snow turns the colour of sand)
 //   horizon   optional 0..0.6: lowers the horizon in the frame to give the sky more room
 //   sky       optional sky hint { stars, deep, milkyWay, clear, constellations, overcast }: brighter stars, a second field
-//             of faint ones, the Milky Way, fewer clouds (see sky.js update)
+//             of faint ones, the Milky Way, fewer clouds (see sky.js update); starsOnKick: 1 has every
+//             star answer the kick together instead of a third of them on each beat
 //
 // A generator is a JS generator function:   function* (ctx, emit)
 //   emit(x, y, z, sx, sy, sz, r, g, b, opacity, qx, qy, qz, qw, kind)
@@ -91,6 +95,9 @@ import { alpsBiome } from './alps.js';
 import { monsoonBiome } from './monsoon.js';
 import { tuscanyBiome } from './tuscany.js';
 import { autumnBiome } from './autumn.js';
+import { atlanticBiome } from './atlantic.js';
+import { estuaryBiome } from './estuary.js';
+import { bayouBiome } from './bayou.js';
 
 export const BIOMES = {
   downs: downsBiome,
@@ -108,6 +115,9 @@ export const BIOMES = {
   monsoon: monsoonBiome,
   tuscany: tuscanyBiome,
   autumn: autumnBiome,
+  atlantic: atlanticBiome,
+  estuary: estuaryBiome,
+  bayou: bayouBiome,
   placeholder: placeholderBiome,
 };
 

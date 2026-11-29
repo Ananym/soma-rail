@@ -1,78 +1,78 @@
-// "Fuji": Japan from the Tokaido line on a clear day. Flooded rice paddies in a neat grid, villages
-// of low houses under grey kawara tiles, a red torii at the foot of steps climbing into cedars, a
-// temple with a five-storey pagoda among pines, cherry trees along a river's levees, tea clipped
-// into rounded rows round the hills, bamboo, persimmons, an elevated high-speed line on concrete
-// piers, utility poles strung with wires, glowing vending machines. And behind it all, one great
-// snow-capped cone, far larger than anything else, holding its place for many kilometres while the
-// near country races past.
+// "Fuji": Japan from a local line, with one great snow-capped cone holding its place behind it all
+// for many kilometres while the near country races past.
 //
-// Structure (as karst.js and himalaya.js): one pure layout of WORLD x and distance, hashed from the
-// world seed and cached per world: the Fujis, the near hills, lakes, the river, the road, the paddy
-// grid, villages, shrines, temples, the viaduct, greenhouses, golf nets, platforms, farmers and
-// egrets. Every band reads from it and draws what falls inside it, so nothing jumps at a chunk seam
-// or a band border. Only the ground fills use the chunk's own rng.
+// The line runs through stretches of four kinds, each 1.4 to 4 km long, one into the next over a
+// few hundred metres (bnd(), kindOf(), secAt()), every kind coming round once in each run of four:
+//   VALLEY   a steep cedar valley: wooded hillsides rising from 60-160 m out to 100-300 m, dark sugi
+//            in tiers of separate spires with broadleaves and the season's maples or cherries among
+//            them, bamboo at the foot, a stream along the floor; side valleys cut back into the
+//            hills every 500 m or so (gapSite) and frame the mountain through their saddles (it is
+//            in view for about half of a valley); a red arched footbridge over a side stream, a
+//            farmhouse or two on a side valley's floor, a vermilion torii at the foot of a long flight
+//            of stone steps climbing straight up the face into the cedars to a shrine roof, mist
+//            drifting low in the side valleys
+//   TERRACE  stepped rice terraces climbing away from the line (rows of flat water or rice, each
+//            behind a grassy riser drawn as its own face), round tea hills striped with clipped rows
+//            along their contours and frost fans on poles, heavy-roofed farmhouses, tea pickers
+//   COAST    the sea on the window's side out to a real horizon: a rocky shore with foam, pine-topped
+//            rock islets and stacks, a torii standing in the water, a fishing harbour with its
+//            breakwater, a small lighthouse, moored boats and nets, boats out on the water
+//   TOWN     a small town: a station platform under a canopy, a level crossing with children waiting,
+//            tight streets of two-storey houses under tiled roofs with shop signs, lanterns and
+//            vending machines, utility poles and their tangle of wires, a temple and a pagoda over
+//            the roofs, cherry trees, rice fields at the edge
+// Behind every land section the country goes on as wooded ridges receding in the haze (backH), and
+// over it all stands Fuji.
+//
+// Structure (as autumn.js and tropics.js): one pure layout of WORLD x and distance, hashed from the
+// world seed and cached per world: the sections, the valley's foot and side valleys, the terrace rows,
+// the tea hills, shrines, bridges, the harbour, islets, the town's plots. Every band reads from it
+// and draws what falls inside it, so nothing jumps at a chunk seam or a band border. Only the ground
+// fills use the chunk's own rng.
 //
 // Terrain: this file has its own height function (heightAt) and hands it to the kit through a copy of
-// ctx (local() below), so props stand on the same ground the fills draw. It holds the near hills,
-// the lakes, the river's channel and levees, gentle swells in the mid band, foothills in the far band
-// and the Fujis themselves.
+// ctx (local()), so props stand on the same ground the fills draw. Steep ground is drawn without
+// holes in two ways: every fill disc lying on a slope is stretched along it by sqrt(1 + slope^2), so
+// it covers its share of the map however steep the face; and the wooded hillsides are clothed in
+// crowns on a world grid whose rows are split where the slope climbs faster than a crown is tall
+// (crowns()), so a face seen square on stays covered. Terrace risers (faces a metre high with no
+// area on the map) are drawn as faces (terraceRisers()).
 //
 // Fuji: there is one, and it does not scroll past. It is a backdrop that stays with the journey (the
-// engine's backdrop mesh), about 11 km out and 3.3-3.6 km high: see theFuji and backdropPose.
-// and 16-18 km across at the foot, so it stays in the window for some 20 km of travel and drifts back
-// slowly while the country slides past. It is drawn by every far chunk it reaches, piecewise, on a
-// lattice anchored to the mountain (rows up its profile spaced by how fast they climb the window,
-// columns round it), with jitter hashed from the lattice cell: each lattice point belongs to exactly
-// one chunk, so two chunks meet without a seam. The lattice spacing comes only from the band's splat
-// count, sized so the heaviest chunk spends about 62% of its budget on the mountain. Lit from its
-// surface normal against SUN; snow on the upper cone and down the gullies; cloud belts and cap
-// clouds billow (MOVE.VAPOUR). Near hills are kept low in front of a Fuji's best view and rise in
-// the stretches between, where they and the cloud hide it.
+// engine's backdrop mesh), about 11 km out and 3.3-3.6 km high: see theFuji and backdropPose. It is
+// drawn on a lattice anchored to the mountain (rows up its profile spaced by how fast they climb the
+// window, columns round it). Lit from its surface normal against SUN; snow on the upper cone and
+// down the gullies; cloud belts and cap clouds billow (MOVE.VAPOUR). The valley's near hills hide it
+// for a few seconds at a time; the side valleys' saddles frame it.
 //
-// The beat: the mountain stays still. Every tree swells on it (KIND.TREE: cherries, pines, cedars,
-// bamboo, persimmons, broadleaves, roadside, field and shrine trees; the hills' emergent broadleaves
-// and the plain's groves are KIND.HEDGE blobs tagged MOVE.BEAT by hand; tea rows and hedges stay
-// still). Houses, the pagoda, the torii, lanterns and the viaduct
-// (BUILDING) and lights answer it too; the greenhouse tunnels are rigid (MOVE.STILL); people and birds tag their own splats MOVE.FLASH (they brighten
-// without swelling); the carts, the portable shrine, the picnic boxes and the angler's bucket are
-// rigid and MOVE.STILL (nothing on the beat).
-//
-// Cyclists ride (MOVE.RIDE, see kit.js rideCell): each stands within a few metres of its 24 m ride
-// cell's middle, faces the cell's way and keeps to that way's side of its track (with the train on
-// the near side, against it on the far side), so the shader can carry it along the line past the
-// country. Only where the way runs straight and level for 72 m each side with nothing on it to
-// ride through (rideable(), laneRiders(), roadSlot()); elsewhere a cyclist stands still, and the one
-// waiting at the level crossing always does.
-//
-// People (see "People and animals" and the ...Life functions): the country is lived in. Planting
-// teams bent double in rows across the flooded paddies, farmers hoeing the vegetable plots; two farm
-// lanes between the paddies (raised tracks along two of the row boundaries) with cyclists,
-// schoolchildren under umbrellas, handcarts, kei trucks, dog walkers; picnics on coloured sheets,
-// strollers and anglers along the river's near levee under the cherries; at a shrine a maiden
-// sweeping, somebody bowing, banners and a festival procession carrying a portable shrine; monks
-// before a pagoda; tea pickers on the tea hills; passengers on a platform; a level crossing with
-// somebody waiting at its barriers; egrets, herons and cranes in the paddies. All are placed from
-// world hashes where the line can see them (openTo), drawn 1.7 to 2.5 times life size (figK; monks and
-// tea pickers, who stand furthest out, up to 2.9 times, and the birds 2 to 3 times) because
-// a life-size figure 80 m out is a speck, and emitted before each band's limit on props, so they
-// appear at every budget. By night some carry paper lanterns or lamps.
+// The beat (beatKinds holds only lights, so nothing answers in unison by default):
+//   - every tree splat, trunk and crown, is tagged with its tree's grove group: cedars and pines take
+//     0 or 2, broadleaves, maples, cherries and bamboo 1 or 3, the one or the other by the tree's
+//     place (a checkerboard on the crown grid, a hash for placed trees), so neighbours alternate and
+//     the two kinds never light on the same pair
+//   - houses, shrine halls, torii, the pagoda and the station take a grove group from their place too
+//   - tea rows answer as a chorus, row by row (chorus(row)), and so do the flowers along the lane, the
+//     streams and the shop doors
+//   - people and animals MOVE.FLASH; boats, kei trucks, carts, frost fans and the lighthouse MOVE.STILL;
+//     carp streamers, noren, nets and banners MOVE.FLAG; valley mist and chimney smoke MOVE.VAPOUR;
+//     cyclists MOVE.RIDE; birds on the wing MOVE.FLY; station and street lamps MOVE.CHASE
 //
 // Surreal dials (all 0 at level 0, so level 0 shows none of this):
 //   scale     a torii vast enough to frame Fuji's summit; the temple pagoda grown to fifty storeys
 //   topology  carp streamers the size of airships swimming through the sky; lanterns rising from the
-//             villages at dusk
+//             town at dusk; the sea torii and the islets floating clear of the water
 //   logic     a second, smaller Fuji beside the first, and small Fujis ringing the horizon
-//   matter    the cherry blossom lifting off the trees in a pale column
+//   matter    the cherry blossom lifting off the trees in pale columns
 import { hashInts, hashString, makeRng, noise1, noise2 } from '../rng.js';
 import { makeTerrain } from '../terrain.js';
 import {
   KIND, MOVE, makeOut, worldSeed, cellsAround, detail, shade, jitter, mul3, mix3, smooth, clamp, lerp,
-  norm3, quatYaw, quatUpTo, quatMul, quatXTo, quatAxis, overheadLine, blob, strut, conifer, treeSplats, SUN, rideCell,
+  norm3, quatYaw, quatUpTo, quatXTo, overheadLine, blob, strut, conifer, treeSplats, SUN, rideCell,
+  grove, chorus, facetRock, flightCell, flyBody, flyWing, FLIGHT, FLY_CELL,
 } from './kit.js';
-import { bamboo } from './karst.js';
 
 const PAL = {
-  ground: [0.3, 0.42, 0.24],      // paddy green: also the backdrop below the horizon
+  ground: [0.2, 0.3, 0.17],       // the backdrop below the horizon: between woods and fields
   foliage: [0.13, 0.22, 0.12],
   rock: [0.42, 0.41, 0.4],
   ballast: [0.44, 0.43, 0.41],
@@ -88,29 +88,42 @@ const C = {
   waterDull: [0.55, 0.6, 0.62],
   youngRice: [0.38, 0.56, 0.2],
   rice: [0.28, 0.46, 0.15],
+  riceGold: [0.62, 0.54, 0.24],
   soil: [0.4, 0.33, 0.25],
   veg: [0.24, 0.42, 0.16],
   bund: [0.3, 0.4, 0.17],
   bundLit: [0.37, 0.47, 0.2],
+  riser: [0.27, 0.38, 0.14],
   road: [0.36, 0.36, 0.37],
   roadLine: [0.78, 0.78, 0.74],
-  river: [0.5, 0.6, 0.64],
-  riverDeep: [0.4, 0.5, 0.54],
-  revet: [0.6, 0.6, 0.57],            // concrete facing of the levees
   path: [0.55, 0.52, 0.46],
-  lane: [0.62, 0.59, 0.52],            // the farm tracks between the paddies
-  lake: [0.52, 0.62, 0.7],
-  lakeDeep: [0.4, 0.52, 0.62],
-  sand: [0.55, 0.52, 0.44],
+  lane: [0.6, 0.58, 0.53],
+  stream: [0.36, 0.46, 0.46],
+  streamLit: [0.62, 0.68, 0.7],
+  floor: [0.05, 0.08, 0.05],         // the ground under the woods
+  woodFloor: [0.1, 0.15, 0.08],
   wood: [0.07, 0.13, 0.07],
   woodLit: [0.14, 0.22, 0.09],
   cedar: [0.08, 0.15, 0.1],
-  teaRow: [0.3, 0.5, 0.15],
-  teaLit: [0.44, 0.62, 0.2],
-  teaPath: [0.25, 0.22, 0.16],
+  teaRow: [0.2, 0.38, 0.1],
+  teaLit: [0.36, 0.54, 0.16],
+  teaPath: [0.2, 0.2, 0.12],
   yard: [0.5, 0.48, 0.44],
+  street: [0.42, 0.41, 0.4],
   garden: [0.26, 0.38, 0.17],
   gravel: [0.6, 0.58, 0.53],
+  // the sea and the shore
+  seaNear: [0.12, 0.3, 0.34],
+  seaMid: [0.2, 0.38, 0.46],
+  seaFar: [0.5, 0.6, 0.7],
+  swell: [0.08, 0.22, 0.28],
+  glint: [0.8, 0.8, 0.78],
+  foam: [0.78, 0.79, 0.78],
+  shoreRock: [0.3, 0.28, 0.26],
+  pebble: [0.5, 0.47, 0.42],
+  sand: [0.55, 0.52, 0.44],
+  wetRock: [0.17, 0.16, 0.16],
+  concreteSea: [0.6, 0.6, 0.57],
   // Fuji
   snow: [0.8, 0.8, 0.8],
   snowShade: [0.46, 0.55, 0.72],
@@ -121,14 +134,16 @@ const C = {
   aerial: [0.42, 0.5, 0.64],
   cloud: [0.8, 0.8, 0.8],
   cloudShade: [0.6, 0.63, 0.68],
-  // far plain
+  mist: [0.74, 0.76, 0.76],
+  // far land
   farField: [0.28, 0.38, 0.22],
   farField2: [0.36, 0.4, 0.27],
   farTown: [0.48, 0.47, 0.45],
-  farHill: [0.12, 0.19, 0.14],
+  farHill: [0.1, 0.17, 0.12],
   // built things
   tile: [0.25, 0.27, 0.31],            // kawara: grey, a little blue
   tileDark: [0.14, 0.15, 0.17],
+  thatch: [0.46, 0.38, 0.24],
   timber: [0.2, 0.14, 0.1],
   plaster: [0.76, 0.73, 0.65],
   concrete: [0.62, 0.62, 0.6],
@@ -141,11 +156,17 @@ const C = {
   bark: [0.2, 0.16, 0.14],
   persimmon: [0.8, 0.42, 0.08],
   pine: [0.1, 0.18, 0.12],
+  bambooLeaf: [0.25, 0.39, 0.15],
+  bambooLit: [0.37, 0.5, 0.2],
+  bambooCulm: [0.42, 0.5, 0.22],
 };
 const LIT = [1.0, 0.8, 0.5];         // a lit window: a light source (>= 0.97), ignores the tint
 const LAMP = [1.0, 0.86, 0.6];
 
 const TERRAIN = { cutting: 1.2 };   // the shape numbers are unused: the land comes from heightAt()
+const CAMY = 2.6;                   // the eye above the rail
+const SEA = -4;                     // sea level: the line runs on a bank a few metres above the shore
+const LANE_D = 24;                  // the farm lane and town street along the line, dead level
 
 // ---------------------------------------------------------------------------------------------
 // Small helpers
@@ -213,44 +234,802 @@ const inD = (d, lo, hi) => d >= lo && d < hi;
 // ---------------------------------------------------------------------------------------------
 // World layout (pure functions of world x and distance, cached per world seed)
 // ---------------------------------------------------------------------------------------------
+const TER0 = 31, TER1 = 175;          // the terraces climb from here to about here (metres out)
 const worlds = new Map();
 function world(ctx) {
   const ws = worldSeed(ctx);
   let W = worlds.get(ws);
   if (W) return W;
-  W = { ws, fujis: new Map(), hills: new Map(), lakes: new Map(), panels: new Map(), villages: new Map(), misc: new Map(), groups: new Map() };
+  W = { ws, fujis: new Map(), groups: new Map(), misc: new Map(), m: {}, sw: { wx: NaN, w: [0, 0, 0, 0], k: 0, s: 0, a: NaN, b: NaN, kp: 0, kn: 0 } };
   W.H = (wx, d) => heightAt(W, wx, d);
   W.terr = { height: W.H, stretch: ctx.terrain.stretch, shape: ctx.terrain.shape };
-  // paddy rows parallel to the track, cut into panels along it
-  const r = makeRng(hashInts(ws, 501));
+  // The terrace rows: the riser of row k stands D metres out (before the wave along the line,
+  // terrWave), its floor y metres above the bank. Each row a little wider and each step a little
+  // different, as hand-built terraces are.
   const rows = [];
-  let D = 9.5;
-  while (D < 3400) {
-    const gap = (10 + 0.1 * D) * (0.7 + 0.6 * r());
-    rows.push({ D, gap, W: (22 + 0.16 * D) * (0.7 + 0.6 * r()), off: r() * 100 });
-    D += gap;
+  let D = TER0, y = 0.55;
+  for (let k = 0; D < TER1; k++) {
+    rows.push({ D, y, k });
+    D += 6 + 0.045 * D + 3 * h01(ws, 601, k);
+    y += 0.75 + 0.4 * h01(ws, 602, k);
   }
-  W.rows = rows; W.Ds = new Float64Array(rows.map((q) => q.D));
-  // Farm lanes: two of the row boundaries, one 36-62 m out and one 70-112 m, carry a raised track
-  // between the paddies (picked by their own hashes: the row rng above keeps its draws).
-  const pick = (want, not) => {
-    let b = -1;
-    for (let k = 1; k < rows.length; k++) {
-      if (rows[k].D < 34 || rows[k].D > 125 || Math.abs(k - not) < 2) continue;
-      if (b < 0 || Math.abs(rows[k].D - want) < Math.abs(rows[b].D - want)) b = k;
-    }
-    return b;
-  };
-  const la = pick(40 + 20 * h01(ws, 531, 1), -9), lb = pick(80 + 28 * h01(ws, 531, 2), la);
-  if (la >= 0) rows[la].lane = true;
-  if (lb >= 0) rows[lb].lane = true;
+  W.trows = rows; W.tD = new Float64Array(rows.map((q) => q.D)); W.tEnd = D; W.tTop = rows[rows.length - 1].y;
   worlds.set(ws, W);
   if (worlds.size > 6) worlds.delete(worlds.keys().next().value);
   return W;
 }
 // A copy of ctx standing on this biome's terrain; every kit call must get this one.
 function local(ctx) { const W = world(ctx); return [{ ...ctx, terrain: W.terr }, W]; }
+// A cached world site (numeric index i) of one type.
+function site(W, type, i, make) {
+  const m = W.m[type] || (W.m[type] = new Map());
+  let v = m.get(i);
+  if (v === undefined) { v = make(); if (m.size > 20000) m.clear(); m.set(i, v); }
+  return v;
+}
 
+// --- sections: the line runs through stretches of four kinds -------------------------------------
+// Boundaries every SECL metres or so (each moved by up to SECJ / 2), so a section is 1.4 to 4 km.
+// The kinds are dealt in runs of four, a shuffled hand of all four each time (and the first of a
+// hand never repeats the last of the one before), so every kind comes round within about 11 km.
+// The land blends from one kind into the next over 2 * TW metres.
+const K = { VALLEY: 0, TERRACE: 1, COAST: 2, TOWN: 3 };
+const SECL = 2700, SECJ = 1300, TW = 220;
+function hand(W, b) {
+  return site(W, 'hand', b, () => {
+    const r = makeRng(hashInts(W.ws, 701, b)), p = [0, 1, 2, 3];
+    for (let i = 3; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = p[i]; p[i] = p[j]; p[j] = t; }
+    return p;
+  });
+}
+function kindOf(W, s) {
+  const b = Math.floor(s / 4), i = s - 4 * b, p = hand(W, b);
+  if (p[0] === hand(W, b - 1)[3] && i < 2) return p[1 - i];
+  return p[i];
+}
+function bnd(W, s) { return s * SECL + (h01(W.ws, 703, s) - 0.5) * SECJ; }
+// The section at world x and the weights of the four kinds there (a reused object: copy what you need
+// before the next call).
+function secAt(W, wx) {
+  const o = W.sw;
+  if (o.wx === wx) return o;
+  o.wx = wx;
+  // (the last section found is kept: nearly every call falls in it)
+  if (!(wx >= o.a && wx < o.b)) {
+    let s = Math.floor(wx / SECL);
+    if (wx < bnd(W, s)) s--; else if (wx >= bnd(W, s + 1)) s++;
+    o.s = s; o.a = bnd(W, s); o.b = bnd(W, s + 1); o.k = kindOf(W, s); o.kp = kindOf(W, s - 1); o.kn = kindOf(W, s + 1);
+  }
+  const a = o.a, b = o.b, k = o.k, w = o.w;
+  w[0] = w[1] = w[2] = w[3] = 0;
+  if (wx - a < TW) { const t = smooth(-TW, TW, wx - a); w[k] += t; w[o.kp] += 1 - t; }
+  else if (b - wx < TW) { const t = smooth(-TW, TW, b - wx); w[k] += t; w[o.kn] += 1 - t; }
+  else w[k] = 1;
+  return o;
+}
+// The weight of one kind at world x.
+function wOf(W, wx, kind) { return secAt(W, wx).w[kind]; }
+// The dominant kind at world x.
+function kindAt(W, wx) { const w = secAt(W, wx).w; let k = 0; for (let i = 1; i < 4; i++) if (w[i] > w[k]) k = i; return k; }
+// The kind that covers the ground at (wx, d): in a blend, patches of the one and the other (a mottle
+// from world noise), so the land changes over the blend's width and not along one straight seam.
+function kindDither(W, wx, d) {
+  const w = secAt(W, wx).w;
+  let t = noise2(wx / 28, d / 22, W.ws + 705) * 0.7 + 0.3 * noise2(wx / 7, d / 6, W.ws + 706), a = 0;
+  t = clamp((t - 0.5) * 1.6 + 0.5, 0.001, 0.999);
+  for (let k = 0; k < 4; k++) { a += w[k]; if (t < a) return k; }
+  return 3;
+}
+// Is the whole reach [wx - m, wx + m] of this kind (no blend)?
+function pure(W, wx, kind, m = 0) { return wOf(W, wx - m, kind) > 0.999 && wOf(W, wx + m, kind) > 0.999 && wOf(W, wx, kind) > 0.999; }
+
+// The season of a stretch: 0 spring (cherry in flower, paddies flooded), 1 summer, 2 autumn (maples).
+function seasonAt(W, wx) { const n = noise1(wx / 6500, W.ws + 61); return n < 0.43 ? 0 : n < 0.58 ? 1 : 2; }
+
+// --- the cedar valley ---------------------------------------------------------------------------
+// The foot of the hillside, 60-160 m out; the hillside climbs 100-300 m over the next 230-340 m.
+function valleyFoot(W, wx) { return 58 + 72 * noise1(wx / 560, W.ws + 21) + 26 * noise1(wx / 150, W.ws + 22); }
+// Side valleys: every 620 m or so a valley cuts back into the hills, a floor 40-80 m wide widening as
+// it goes, rising gently; through it the far ridges and the mountain show.
+const GAPC = 500;
+function gapSite(W, i) {
+  return site(W, 'gap', i, () => {
+    const r = makeRng(hashInts(W.ws, 621, i));
+    if (r() > 0.95) return null;
+    return { i, gx: (i + 0.3 + 0.4 * r()) * GAPC, wg: 46 + 42 * r(), bridge: r() < 0.6, seed: hashInts(W.ws, 622, i) };
+  });
+}
+function gapAt(W, wx, d, d0) {
+  const i0 = Math.floor(wx / GAPC);
+  let g = 0;
+  for (let i = i0 - 1; i <= i0 + 1; i++) {
+    const G = gapSite(W, i);
+    if (!G) continue;
+    const e = Math.abs(wx - G.gx) / (G.wg + 0.42 * Math.max(0, d - d0 + 20));
+    if (e < 1.25) g = Math.max(g, smooth(1.25, 0.55, e));
+  }
+  return g;
+}
+function valleyH(W, wx, d, d0) {
+  if (d < d0 - 2) return 0;
+  const run = 230 + 110 * noise1(wx / 700, W.ws + 23);
+  const Hv = Math.min(0.85 * run, 100 + 210 * noise1(wx / 1100, W.ws + 24));
+  const u = (d - d0) / run;
+  const p = u <= 0 ? 0 : u < 1 ? u * u * (3 - 2 * u) : Math.min(1.5, 1 + 0.3 * (u - 1));
+  // spurs and gullies down the face
+  const h = Hv * p * (0.78 + 0.44 * noise2(wx / 150, d / 120, W.ws + 25));
+  const g = gapAt(W, wx, d, d0);
+  if (g <= 0) return h;
+  const fl = 0.07 * Math.max(0, d - d0);
+  return h + (Math.min(h, fl) - h) * g;
+}
+// The stream along the valley floor, between the line and the foot of the hill, and its tributary
+// down the middle of each side valley.
+function streamD(W, wx, d0) { return 33 + 0.3 * (d0 - 58) + 5 * noise1(wx / 90, W.ws + 26); }
+function streamW(W, wx) { return 4 + 4 * noise1(wx / 300, W.ws + 27); }
+function sideX(G, d) { return G.gx + 9 * (noise1(d / 55, G.seed & 0xffff) - 0.5); }
+// How deep the streams cut here (0 outside them); STR.water is 1 on the water itself.
+const STR = { water: 0, side: null };
+function streamCut(W, wx, d, d0) {
+  STR.water = 0; STR.side = null;
+  const sd = streamD(W, wx, d0), sw = streamW(W, wx);
+  const s = Math.abs(d - sd) - sw / 2;
+  let c = 0;
+  if (s < 1.6) { c = s < 0 ? 0.45 : 0.45 * (1 - s / 1.6); if (s < 0) STR.water = 1; }
+  if (d > sd + sw / 2 - 1 && d < d0 + 700) {
+    const i0 = Math.floor(wx / GAPC);
+    for (let i = i0 - 1; i <= i0 + 1; i++) {
+      const G = gapSite(W, i);
+      if (!G || Math.abs(wx - G.gx) > 12) continue;
+      const hw = 1.3 + 0.004 * d, e = Math.abs(wx - sideX(G, d)) - hw;
+      if (e < 1.4) { const v = e < 0 ? 0.4 : 0.4 * (1 - e / 1.4); if (v > c) { c = v; STR.side = G; } if (e < 0) STR.water = 1; }
+    }
+  }
+  return c;
+}
+
+// --- the terraces and the tea hills ---------------------------------------------------------------
+function terrWave(W, wx) { return 8 * noise1(wx / 120, W.ws + 31) - 4; }
+function rowIdx(W, dd) {
+  const a = W.tD;
+  let lo = 0, hi = a.length - 1;
+  if (dd < a[0]) return 0;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (a[m] <= dd) lo = m; else hi = m - 1; }
+  return lo;
+}
+// Round tea hills, one chance every 440 m, 34-84 m high, their foot 75 m or more out.
+const THC = 440;
+function teaHill(W, i) {
+  return site(W, 'tea', i, () => {
+    const r = makeRng(hashInts(W.ws, 611, i));
+    if (r() < 0.12) return null;
+    const rx = 105 + 90 * r(), rd = 80 + 60 * r(), Hh = 34 + 50 * r();
+    const wx = (i + 0.25 + 0.5 * r()) * THC, dc = Math.max(150 + 110 * r(), rd + 78);
+    return { i, wx, dc, rx, rd, Hh, wood: r() < 0.4, seed: hashInts(W.ws, 612, i) };
+  });
+}
+function hillBump(h, wx, d) { const ex = (wx - h.wx) / h.rx, ed = (d - h.dc) / h.rd, k = 1 - ex * ex - ed * ed; return k <= 0 ? 0 : h.Hh * k * k * (3 - 2 * k); }
+// the height fraction on a hill -> how far out (0..1 of its radii) that contour lies
+function hillContour(f) { const k = 0.5 - Math.sin(Math.asin(clamp(1 - 2 * f, -1, 1)) / 3); return Math.sqrt(Math.max(0, 1 - k)); }
+const TB = { h: 0, hill: null };
+function teaBump(W, wx, d) {
+  TB.h = 0; TB.hill = null;
+  if (d < 70) return TB;
+  const i0 = Math.floor(wx / THC);
+  for (let i = i0 - 1; i <= i0 + 1; i++) {
+    const h = teaHill(W, i);
+    if (!h) continue;
+    const v = hillBump(h, wx, d);
+    if (v > TB.h) { TB.h = v; TB.hill = h; }
+  }
+  return TB;
+}
+// The terraced slope: flat floors, each behind a riser 0.7 m deep; under a tea hill the steps are
+// smoothed away into the hill.
+function terraceH(W, wx, d) {
+  const b = teaBump(W, wx, d).h;
+  const dd = d - terrWave(W, wx);
+  let st, sm;
+  if (dd < TER0) st = sm = 0;
+  else if (dd >= W.tEnd) st = sm = W.tTop + 0.07 * (dd - W.tEnd);
+  else {
+    const k = rowIdx(W, dd), q = W.trows[k], py = k > 0 ? W.trows[k - 1].y : 0;
+    st = lerp(py, q.y, smooth(q.D, q.D + 0.7, dd));
+    const nq = W.trows[k + 1];
+    sm = nq ? lerp(q.y, nq.y, (dd - q.D) / (nq.D - q.D)) : q.y + 0.07 * (dd - q.D);
+  }
+  return (b > 0 ? lerp(st, sm, smooth(0, 3, b)) : st) + b;
+}
+
+// --- the coast ----------------------------------------------------------------------------------
+// The shore 45-90 m out; beyond it the sea to the horizon. One fishing harbour in most coast
+// sections: there the shore is a straight quay and a breakwater shelters the boats.
+function harbourOf(W, s) {
+  return site(W, 'harb', s, () => {
+    if (kindOf(W, s) !== K.COAST) return null;
+    const r = makeRng(hashInts(W.ws, 711, s));
+    if (r() < 0.15) return null;
+    const a = bnd(W, s), b = bnd(W, s + 1);
+    const hx = a + (b - a) * (0.3 + 0.4 * r());
+    return { s, hx, qd: 42 + 6 * r(), db: 130 + 40 * r(), len: 200 + 80 * r(), seed: hashInts(W.ws, 712, s) };
+  });
+}
+function harbourNear(W, wx) {
+  const s0 = Math.floor(wx / SECL);
+  for (let s = s0 - 1; s <= s0 + 1; s++) { const h = harbourOf(W, s); if (h && Math.abs(wx - h.hx) < 260) return h; }
+  return null;
+}
+function shoreD(W, wx) {
+  let ds = 30 + 32 * noise1(wx / 480, W.ws + 41) + 8 * noise1(wx / 90, W.ws + 42);
+  const h = harbourNear(W, wx);
+  if (h) ds = lerp(ds, h.qd, smooth(250, 170, Math.abs(wx - h.hx)));
+  return ds;
+}
+// relative to the bank (-1.2): a rough rocky slope down to the water, then the sea bed
+function coastH(W, wx, d) {
+  const ds = shoreD(W, wx);
+  if (d < ds) return lerp(0.1, SEA + 1.6, smooth(ds - 20, ds, d)) + 0.5 * (noise2(wx / 9, d / 7, W.ws + 43) - 0.5) * smooth(ds - 26, ds - 4, d);
+  return SEA + 1.2 - 0.9 - 5 * smooth(ds, ds + 90, d);
+}
+
+// --- the land behind every land section: wooded ridges receding to the far band ------------------
+function backH(W, wx, d) {
+  if (d < 260) return 0;
+  const n = noise2(wx / 1500, d / 1200, W.ws + 51), rr = 1 - Math.abs(2 * n - 1);
+  const a = 0.25 + 0.75 * (0.62 * rr * rr + 0.38 * noise2(wx / 520, d / 480, W.ws + 52));
+  return a * Math.min(0.12 * d, 640) * smooth(260, 900, d);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Terrain
+//   0 .. 8 m      ballast and a small cutting
+//   LANE_D        a dead-level lane in every land section (cyclists ride it)
+//   valley        the hillside from 60-160 m, side valleys, streams
+//   terraces      steps from 31 m, tea hills from 75 m
+//   coast         the shore, then the sea to the horizon
+//   town          flat to 420 m
+//   beyond        ridges (backH) to the far band
+// ---------------------------------------------------------------------------------------------
+function heightAt(W, wx, d) {
+  const h = -1.2 * clamp((d - 2) / 6, 0, 1);
+  if (d < 8) return h;
+  const S = secAt(W, wx);
+  const w0 = S.w[0], w1 = S.w[1], w2 = S.w[2], w3 = S.w[3];
+  const bk = d > 260 && w2 < 1 ? backH(W, wx, d) : 0;
+  let rel = 0;
+  if (w0 > 0) { const d0 = valleyFoot(W, wx); rel += w0 * (Math.max(valleyH(W, wx, d, d0), bk) - streamCut(W, wx, d, d0)); }
+  if (w1 > 0) rel += w1 * Math.max(terraceH(W, wx, d), bk);
+  if (w3 > 0) rel += w3 * bk * smooth(420, 800, d);
+  if (w2 < 1 && d > 34) rel += (1 - w2) * (noise2(wx / 300, d / 300, W.ws + 11) - 0.5) * 1.6 * clamp((d - 34) / 60, 0, 1);
+  if (w2 > 0) rel += w2 * coastH(W, wx, d);
+  return h + rel;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Surfaces: what covers the ground at a world point. Returns a reused object.
+// ---------------------------------------------------------------------------------------------
+const T = { BANK: 0, LANE: 1, STREAM: 2, SEA: 3, SHORE: 4, FLOOR: 5, WOOD: 6, TERR: 7, TEA: 8, TOWN: 9, FIELD: 10, QUAY: 11, STEPS: 12 };
+const SURF = { t: 0, y: 0, k: 0, hh: 0, hill: null, row: -1, d0: 0, bk: 0 };
+const TOWN_D = 330;
+function surface(W, wx, d) {
+  const S = SURF;
+  const y = W.H(wx, d);
+  S.y = y; S.hill = null; S.row = -1; S.hh = 0; S.bk = 0;
+  if (d < 8) { S.t = T.BANK; S.k = kindAt(W, wx); return S; }
+  if (y < SEA - 0.02) { S.t = T.SEA; S.y = SEA; S.k = K.COAST; return S; }
+  const sc = secAt(W, wx), wc = sc.w[2];
+  const k = kindDither(W, wx, d);
+  S.k = k;
+  if (wc > 0.3) {
+    const h = harbourNear(W, wx), ds = shoreD(W, wx);
+    if (h && d > 10 && d < ds + 1 && Math.abs(wx - h.hx) < 200) { S.t = T.QUAY; return S; }
+    if (d > ds - 7 && y < SEA + 2.5) { S.t = T.SHORE; return S; }
+  }
+  if (wc < 0.5 && Math.abs(d - LANE_D) < 1.9) { S.t = T.LANE; return S; }
+  const bk = d > 260 ? backH(W, wx, d) : 0;
+  S.bk = bk;
+  if (k === K.VALLEY) {
+    const d0 = valleyFoot(W, wx);
+    S.d0 = d0;
+    streamCut(W, wx, d, d0);
+    if (STR.water) { S.t = T.STREAM; S.y = Math.min(y, W.H(wx, d) + 0.05); return S; }
+    S.hh = Math.max(valleyH(W, wx, d, d0), bk);
+    S.t = S.hh > 3 ? T.WOOD : T.FLOOR;
+    if (d > d0 - 6 && d < d0 + 280 && onStair(W, wx, d)) S.t = T.STEPS;
+    return S;
+  }
+  if (k === K.TERRACE) {
+    const tb = teaBump(W, wx, d);
+    if (tb.h > 1.2) { S.hill = tb.hill; S.hh = tb.h; S.t = tb.hill.wood && tb.h > tb.hill.Hh * 0.6 ? T.WOOD : T.TEA; return S; }
+    const dd = d - terrWave(W, wx);
+    if ((bk > 5 && dd > W.tEnd) || dd > W.tEnd + 110) { S.hh = Math.max(bk, y); S.t = T.WOOD; return S; }
+    if (dd >= TER0 && dd < W.tEnd) { S.t = T.TERR; S.row = rowIdx(W, dd); return S; }
+    S.t = dd < TER0 ? T.FLOOR : T.FIELD;
+    return S;
+  }
+  if (k === K.TOWN) {
+    if (bk * smooth(420, 800, d) > 5) { S.hh = bk; S.t = T.WOOD; return S; }
+    S.t = d < TOWN_D ? T.TOWN : T.FIELD;
+    return S;
+  }
+  // the coast's land: a grassy bank above the rocks, woods on the headlands
+  if (bk > 5 || y > 5) { S.hh = Math.max(bk, y); S.t = T.WOOD; return S; }
+  S.t = T.FLOOR;
+  return S;
+}
+
+// A terrace row's field at world x: rows are cut into fields 30-80 m long, each flooded, planted,
+// ripe or bare by the season.
+const RP = { WATER: 0, YOUNG: 1, RICE: 2, GOLD: 3, STUBBLE: 4, VEG: 5 };
+function terrField(W, k, wx) {
+  const L = 30 + 50 * h01(W.ws, 631, k), off = 97 * k;
+  const j = Math.floor((wx + off) / L);
+  return site(W, 'tf', k * 100003 + j, () => {
+    const r = makeRng(hashInts(W.ws, 632, k, j));
+    const se = seasonAt(W, j * L - off), u = r();
+    const t = u < 0.08 ? RP.VEG : se === 0 ? (u < 0.7 ? RP.WATER : RP.YOUNG) : se === 1 ? (u < 0.2 ? RP.WATER : u < 0.5 ? RP.YOUNG : RP.RICE) : (u < 0.55 ? RP.GOLD : u < 0.8 ? RP.STUBBLE : RP.RICE);
+    return { t, tone: 0.92 + 0.16 * r(), x0: j * L - off, L };
+  });
+}
+// The valley floor's small fields: 18-34 m along the line, 9-14 m deep, each flooded, green, ripe or
+// in vegetables by the season, with a bund round it.
+function floorField(W, wx, d, rng) {
+  const FL = 26, FD = 11.5;
+  const i = Math.floor(wx / FL), j = Math.floor((d - 30) / FD);
+  const h = hashInts(W.ws, 641, i, j), u = (h & 1023) / 1023, ex = wx - i * FL, ed = d - 30 - j * FD;
+  if (ex < 0.7 || ex > FL - 0.7 || ed < 0.5 || ed > FD - 0.5) return jitter(rng() < 0.5 ? C.bund : C.bundLit, rng, 0.1);
+  const se = seasonAt(W, wx);
+  const c = u < 0.12 ? (Math.sin(wx * 2.2) > 0 ? C.veg : C.soil) : se === 0 ? (u < 0.65 ? waterColor(W, wx, d, rng) : C.youngRice) : se === 1 ? (u < 0.25 ? C.youngRice : C.rice) : (u < 0.6 ? C.riceGold : u < 0.85 ? mix3(C.soil, C.riceGold, 0.35) : C.rice);
+  return jitter(c, rng, 0.06);
+}
+function waterColor(W, wx, d, rng) {
+  // a pale sky mirror, darker where it reflects the hills behind
+  const st = noise2(wx / 30, d / 6, W.ws + 525);
+  return jitter(mix3(C.water, C.waterDull, 0.25 + 0.4 * st), rng, 0.03);
+}
+// Sea: dark blue-green near the shore, paler toward the horizon as it takes the sky, with long swell
+// bands and a broken glitter along x (lines along the line survive the blur and read as water).
+function seaColor(W, wx, d, rng) {
+  const f = smooth(60, 2500, d);
+  let c = f < 0.5 ? mix3(C.seaNear, C.seaMid, f * 2) : mix3(C.seaMid, C.seaFar, (f - 0.5) * 2);
+  const sw = noise2(wx / (60 + 0.4 * d), d / (3 + 0.012 * d), W.ws + 541);
+  c = mix3(c, mul3(c, 0.72), smooth(0.55, 0.8, sw));
+  const gl = noise2(wx / (25 + 0.2 * d), d / (1.5 + 0.008 * d), W.ws + 542);
+  if (gl > 0.74) c = mix3(c, C.glint, (gl - 0.74) * 2.4 * (0.4 + 0.6 * f));
+  return jitter(c, rng, 0.03);
+}
+function surfColor(W, S, wx, d, rng) {
+  switch (S.t) {
+    case T.BANK: return jitter(S.k === K.COAST ? mix3(C.grass, C.grassDry, 0.5) : C.grass, rng, 0.15);
+    case T.LANE: return jitter(S.k === K.TOWN ? C.street : C.lane, rng, 0.05);
+    case T.STREAM: {
+      const st = noise2(wx / 20, d / 2, W.ws + 611);
+      return jitter(mix3(C.stream, C.streamLit, smooth(0.55, 0.85, st) * 0.8), rng, 0.04);
+    }
+    case T.SEA: return seaColor(W, wx, d, rng);
+    case T.SHORE: return jitter(noise2(wx / 6, d / 4, W.ws + 543) > 0.55 ? C.pebble : C.shoreRock, rng, 0.15);
+    case T.QUAY: return jitter(Math.abs(d - LANE_D - 6) < 3 ? C.street : C.concreteSea, rng, 0.06);
+    case T.WOOD: return jitter(mix3(C.floor, C.woodFloor, noise2(wx / 9, d / 9, W.ws + 614)), rng, 0.15);
+    case T.TEA: return jitter(C.teaPath, rng, 0.1);
+    case T.STEPS: return jitter(Math.floor(d / 0.8) % 2 ? mul3(C.stone, 1.3) : mul3(C.stone, 0.75), rng, 0.05);
+    case T.TOWN: {
+      // the cross street at the start of each block, running back from the line; yards, gravel and
+      // gardens between the houses
+      const bx = wx - Math.floor(wx / TBC) * TBC;
+      if (bx < 6.5) return jitter(Math.abs(bx - 3.25) > 2.9 ? C.roadLine : C.road, rng, 0.04);
+      const g = noise2(wx / 13, d / 9, W.ws + 811);
+      return jitter(g > 0.58 ? C.garden : g < 0.35 ? C.gravel : C.yard, rng, 0.08);
+    }
+    case T.TERR: {
+      const f = terrField(W, S.row, wx);
+      let c;
+      if (f.t === RP.WATER) c = waterColor(W, wx, d, rng);
+      else if (f.t === RP.YOUNG) c = rng() < 0.55 ? jitter(C.youngRice, rng, 0.12) : waterColor(W, wx, d, rng);
+      else if (f.t === RP.RICE) c = mul3(C.rice, 0.92 + 0.16 * noise2(wx / 3, d / 3, W.ws + 526));
+      else if (f.t === RP.GOLD) c = mul3(C.riceGold, 0.9 + 0.2 * noise2(wx / 3, d / 3, W.ws + 527));
+      else if (f.t === RP.STUBBLE) c = mix3(C.soil, C.riceGold, 0.35);
+      else c = Math.sin(wx * 2.2) > 0 ? C.veg : C.soil;
+      return jitter(mul3(c, f.tone), rng, 0.05);
+    }
+    case T.FIELD: {
+      const se = seasonAt(W, wx), n = noise2(wx / 45, d / 30, W.ws + 528);
+      const c = se === 0 ? (n < 0.5 ? waterColor(W, wx, d, rng) : C.youngRice) : se === 1 ? mix3(C.rice, C.youngRice, n) : mix3(C.riceGold, C.soil, smooth(0.5, 0.7, n));
+      return jitter(c, rng, 0.08);
+    }
+    case T.FLOOR: if (S.k === K.VALLEY || S.k === K.TERRACE) return floorField(W, wx, d, rng);
+      if (S.k === K.COAST) {
+        // the coast's bank: rough grass, dry patches, dark scrub and bare sand
+        const n = noise2(wx / 14, d / 9, W.ws + 545), m = noise2(wx / 4, d / 3, W.ws + 546);
+        return jitter(n > 0.62 ? mix3([0.14, 0.22, 0.1], [0.2, 0.28, 0.12], m) : n < 0.3 ? mix3(C.sand, C.grassDry, m) : mix3(C.grass, C.grassDry, m), rng, 0.1);
+      }
+    // falls through
+    default: {
+      const n = noise2(wx / 40, d / 25, W.ws + 529);
+      return jitter(mix3(C.grass, n > 0.6 ? C.youngRice : C.grassDry, 0.4 * n), rng, 0.1);
+    }
+  }
+}
+
+// The ground fill: one disc per sample lying in the surface and stretched along the slope by
+// sqrt(1 + slope^2), so it covers its share of the map however steep the face (a steep face gets
+// few samples by area, and an unstretched disc there leaves a hole showing the underlay).
+//   opts: n, dNear, dFar, power, cover, minR, maxR, tuft (d below which open ground is tufty)
+function* fillSurface(ctx, out, W, opts = {}) {
+  out.limit = Infinity;
+  const n = Math.floor(opts.n != null ? opts.n : out.left());
+  if (n <= 0) return;
+  const rng = ctx.rng;
+  const dn = opts.dNear != null ? opts.dNear : ctx.zNear, df = opts.dFar != null ? opts.dFar : ctx.zFar;
+  const L = ctx.length;
+  const p = opts.power != null ? opts.power : 1.5, cover = opts.cover || 3;
+  const minR = opts.minR || 0.0015, maxR = opts.maxR || 0.08;
+  const a1 = 1 - p;
+  const A = Math.pow(dn, a1), B = Math.pow(df, a1), Z = (B - A) / a1;
+  for (let i = 0; i < n; i++) {
+    const d = Math.pow(A + ((i + rng()) / n) * (B - A), 1 / a1);
+    const x = rng() * L, wx = ctx.x0 + x;
+    const S = surface(W, wx, d);
+    const dens = (n * Math.pow(d, -p) / Z) / L;
+    const r = clamp(Math.sqrt(cover / (Math.PI * dens)), minR * d, maxR * d);
+    let c = surfColor(W, S, wx, d, rng);
+    const t = S.t;
+    let water = t === T.SEA || t === T.STREAM;
+    if (t === T.TERR) { const f = terrField(W, S.row, wx); water = f.t === RP.WATER; }
+    if (water) {
+      // (long along the line: the glitter and the swell are lines along x)
+      out(x, S.y, -d, r * 1.6, r * 0.03, r * 0.7, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
+    } else if (t === T.FIELD || t === T.TOWN || t === T.LANE || t === T.QUAY || t === T.TERR || (t === T.FLOOR && S.k !== K.COAST)) {
+      // (level ground: a flat disc, no slope to find)
+      const ax = 0.85 + 0.3 * rng();
+      const tuft = opts.tuft && d < opts.tuft && t === T.FLOOR ? 1 - d / opts.tuft : 0;
+      const lift = t === T.FIELD || t === T.TERR ? 0.12 : 0;
+      out(x, S.y + 0.04 + lift + tuft * r * 0.4 * rng(), -d, r * ax, r * (0.12 + 0.3 * tuft), r * (2 - ax), c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
+    } else {
+      const e = Math.max(0.6, r * 0.8), y0 = S.y;
+      const hx = (W.H(wx + e, d) - y0) / e, hd = (W.H(wx, d + e) - y0) / e;
+      const nn = norm3(-hx, 1, hd);
+      c = shade(c, nn[0], nn[1], nn[2], 0.62, 0.5);
+      const q = quatUpTo(nn[0], nn[1], nn[2]);
+      const ax = 0.85 + 0.3 * rng();
+      const tuft = opts.tuft && d < opts.tuft && (t === T.BANK || t === T.FLOOR) ? 1 - d / opts.tuft : 0;
+      const sx = r * ax * Math.sqrt(1 + hx * hx), sz = r * (2 - ax) * Math.sqrt(1 + hd * hd);
+      const lift = t === T.FIELD || t === T.TERR ? 0.12 : 0;
+      out(x, y0 + 0.04 + lift + tuft * r * 0.4 * rng(), -d, sx, r * (0.12 + 0.3 * tuft), sz, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.GROUND);
+    }
+    if (out.due()) yield;
+  }
+}
+
+// Dense ground strip for the trackside.
+function* fillStrip(ctx, out, W, n, dn, df, color, lift = 0, round = 0.12) {
+  const rng = ctx.rng;
+  const area = ctx.length * (df - dn);
+  const r = Math.sqrt((4 * area) / (Math.PI * Math.max(1, n)));
+  for (let i = 0; i < n; i++) {
+    const x = rng() * ctx.length, d = dn + rng() * (df - dn);
+    const c = color(ctx.x0 + x, d, rng);
+    const y = W.H(ctx.x0 + x, d);
+    out(x, y + lift * rng() + 0.02, -d, r * (0.8 + 0.5 * rng()), r * round, r * 0.6, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
+    if (out.due()) yield;
+  }
+}
+
+// What stands behind a nearer skyline (as autumn.js): per column of 50 m, the highest elevation seen
+// so far going out, along the ray square to the line and along rays 36 degrees either side (the
+// window sees every point from all of them as the train goes by). hidden(x, d, y): is a point at
+// (chunk x, d, y) behind the land in front of it along all three?
+function skyline(ctx, W, dn, df) {
+  const memo = ctx._sky || (ctx._sky = new Map()), key = dn + ':' + df;
+  if (memo.has(key)) return memo.get(key);
+  const OX = 50, US = [-0.72, 0, 0.72], M = 0.72 * df, ds = [];
+  for (let dd = dn; dd < df; dd *= 1.08) ds.push(dd);
+  const nc = Math.ceil((ctx.length + 2 * M) / OX) + 1;
+  const tabs = US.map((u) => {
+    const cols = [];
+    for (let c = 0; c < nc; c++) {
+      const sx = ctx.x0 - M + c * OX, run = new Float32Array(ds.length);
+      let m = -1;
+      for (let k = 0; k < ds.length; k++) {
+        const h = W.H(sx + u * ds[k], ds[k]);
+        run[k] = m;
+        // (trees stand on the land: about 12 m of canopy over the woods)
+        m = Math.max(m, ((h > SEA + 0.5 ? h + (h > 6 ? 12 : 2) : SEA) - CAMY) / ds[k]);
+      }
+      cols.push(run);
+    }
+    return cols;
+  });
+  const lk = Math.log(1.08);
+  const fn = (x, d, y) => {
+    const k = clamp(Math.floor(Math.log(d / dn) / lk) - 1, 0, ds.length - 1), a = (y - CAMY) / d + 0.004;
+    for (let i = 0; i < US.length; i++) {
+      const run = tabs[i][clamp(Math.round((x - US[i] * d + M) / OX), 0, nc - 1)];
+      if (a >= run[k]) return false;
+    }
+    return true;
+  };
+  memo.set(key, fn);
+  return fn;
+}
+
+// ---------------------------------------------------------------------------------------------
+// THE WOODS AS CROWNS. Every wooded hillside is clothed in separate crowns on a world grid: rows
+// stepping out from the line, each row's cells as wide as a crown at that distance is to stay at
+// least a few pixels across (CROWN_MIN, d * kd). Where the slope climbs faster than a row is deep,
+// a cell takes two or three crowns one above the other, so a face seen square on stays covered.
+// Each crown is its kind's shape: a sugi cedar a narrow dark spire in tiers, a broadleaf a rounded
+// dome, bamboo a feathery leaning plume, a maple or a cherry a dome in the season's colour. Each
+// answers the beat in its tree's grove group: cedars and pines 0 or 2, the rest 1 or 3, the one or
+// the other by a checkerboard on the grid, so neighbours of a kind alternate.
+// ---------------------------------------------------------------------------------------------
+const SP = { CEDAR: 0, BROAD: 1, MAPLE: 2, CHERRY: 3, BAMBOO: 4, PINE: 5, GINKGO: 6 };
+const CROWN = {
+  [SP.CEDAR]: [[[0.11, 0.19, 0.13], [0.04, 0.09, 0.07]], [[0.13, 0.21, 0.12], [0.05, 0.1, 0.06]]],
+  [SP.BROAD]: [[[0.18, 0.28, 0.11], [0.08, 0.15, 0.07]], [[0.15, 0.25, 0.12], [0.06, 0.13, 0.07]], [[0.22, 0.31, 0.12], [0.1, 0.17, 0.07]]],
+  [SP.PINE]: [[[0.15, 0.23, 0.12], [0.06, 0.11, 0.07]]],
+  [SP.BAMBOO]: [[[0.44, 0.56, 0.2], [0.24, 0.36, 0.12]]],
+};
+const MAPLES = [
+  [[[0.4, 0.54, 0.16], [0.28, 0.4, 0.11]], [[0.6, 0.16, 0.12], [0.46, 0.1, 0.09]]],                         // spring: fresh green, or a red-leaved maple
+  [[[0.56, 0.12, 0.12], [0.42, 0.08, 0.09]], [[0.36, 0.48, 0.14], [0.24, 0.34, 0.1]]],                         // summer: a red-leaved maple, or green
+  [[[0.76, 0.2, 0.06], [0.5, 0.1, 0.04]], [[0.78, 0.42, 0.08], [0.52, 0.24, 0.05]], [[0.66, 0.12, 0.1], [0.44, 0.06, 0.06]], [[0.78, 0.56, 0.1], [0.54, 0.34, 0.06]], [[0.5, 0.36, 0.12], [0.32, 0.22, 0.08]]],
+];
+const CHERRIES = [[[0.8, 0.68, 0.74], [0.7, 0.54, 0.6]], [[0.8, 0.74, 0.77], [0.7, 0.6, 0.66]], [[0.78, 0.6, 0.68], [0.66, 0.46, 0.54]]];
+const GINKGO = [[[0.8, 0.7, 0.14], [0.68, 0.56, 0.1]]];
+function crownCols(sp, season, u) {
+  const list = sp === SP.MAPLE ? MAPLES[season] : sp === SP.CHERRY ? (season === 0 ? CHERRIES : CROWN[SP.BROAD]) : sp === SP.GINKGO ? (season === 2 ? GINKGO : CROWN[SP.BROAD]) : CROWN[sp];
+  return list[Math.floor(u * list.length) % list.length];
+}
+// The season's accents among the broadleaves: in spring the wild cherry, in autumn maples and
+// ginkgo, in summer a red-leaved maple here and there.
+// They stand in patches a few crowns across (a world noise), so a hillside shows stands of colour
+// and not single crowns peeping over the row in front like fruit, and a few on their own.
+function accent(W, wx, d, season, u) {
+  const p = noise2(wx / 42, d / 34, W.ws + 655);
+  if (season === 0) return p > 0.66 || u < 0.05 ? SP.CHERRY : p < 0.2 ? SP.MAPLE : -1;
+  if (season === 2) return p > 0.6 || u < 0.07 ? SP.MAPLE : p < 0.2 ? SP.GINKGO : -1;
+  return p > 0.72 || u < 0.03 ? SP.MAPLE : -1;
+}
+// What kind of tree stands on wooded ground here (-1 none). u, u2: the cell's own draws.
+function speciesAt(W, S, wx, d, u, u2) {
+  const se = seasonAt(W, wx);
+  if (S.t !== T.WOOD) return -1;
+  let cedarK = 0.5, bam = 0;
+  if (S.k === K.VALLEY) { bam = d < S.d0 + 24 && d < 300 ? smooth(0.45, 0.6, noise2(wx / 70, d / 40, W.ws + 651)) : 0; }
+  else if (S.k === K.TERRACE && S.hill) cedarK = 0.62;
+  if (S.k === K.VALLEY && d < S.d0 + 270 && shrineClear(W, wx, d)) return -1;
+  if (bam > 0.5 && u2 < 0.85) return d < 125 ? -1 : SP.BAMBOO;
+  const ced = noise2(wx / 190, d / 160, W.ws + 652) > cedarK;
+  const a = accent(W, wx, d, se, u);
+  if (ced) return a >= 0 && u < 0.12 ? a : SP.CEDAR;
+  return a >= 0 ? a : SP.BROAD;
+}
+const CROWN_MIN = 5.5;
+function crownH(sp, u) { return sp === SP.CEDAR ? 20 + 10 * u : sp === SP.BAMBOO ? 11 + 4 * u : sp === SP.PINE ? 9 + 5 * u : 11 + 6 * u; }
+// The grove group of a tree of kind sp whose checkerboard parity is par.
+const groupOf = (sp, par) => ((sp === SP.CEDAR || sp === SP.PINE) ? 0 : 1) + 2 * (par & 1);
+function* crowns(ctx, out, W, dLo, dHi, opts = {}) {
+  const kd0 = (opts.kd || 0.0062) / Math.sqrt(Math.max(0.25, Math.min(2, out.density)));
+  const maxN = opts.max != null ? opts.max : Infinity;
+  const hidden = skyline(ctx, W, Math.max(20, dLo * 0.5), dHi);
+  const x0 = ctx.x0, x1 = ctx.x0 + ctx.length;
+  let list = [], est = 0;
+  const lay = (kd, minS) => {
+    list = []; est = 0;
+    for (let d0 = dLo, j = 0; d0 < dHi; j++) {
+      const s = Math.max(minS, d0 * kd), ds = s * 0.82;
+      const row = Math.round(d0 * 10);
+      for (let cx = Math.floor((x0 - s) / s); cx * s < x1 + s; cx++) {
+        const r = makeRng(hashInts(W.ws, 141, row, cx));
+        const wxc = (cx + 0.5 + 0.55 * (r() - 0.5) + (j % 2) * 0.5) * s;
+        if (wxc < x0 - s || wxc >= x1 + s) continue;
+        const dc = d0 + ds * (0.5 + 0.5 * (r() - 0.5));
+        // (how many crowns this cell needs, one above the other, from how fast the ground climbs)
+        const ya = W.H(wxc, dc - ds * 0.5);
+        // (nothing of a crown can show here, or it is open ground: skip the cell before asking what
+        // grows in it)
+        if (ya < SEA + 0.5 || hidden(wxc - x0, dc, ya + 40)) continue;
+        const yb = W.H(wxc, dc + ds * 0.5);
+        if (yb < 2.5 && ya < 2.5 && dc > 60) continue;
+        const sl = (yb - ya) / ds, nsub = clamp(Math.ceil(sl / 0.75), 1, 3);
+        for (let k = 0; k < nsub; k++) {
+          const wx = nsub > 1 ? wxc + (k % 2 ? 0.35 : -0.15) * s : wxc;
+          if (wx < x0 || wx >= x1) { r(); r(); r(); continue; }
+          const d = nsub > 1 ? dc + ((k + 0.5) / nsub - 0.5) * ds : dc;
+          const u1 = r(), u2 = r(), u3 = r();
+          const sf = surface(W, wx, d);
+          const sp = opts.species ? opts.species(sf, wx, d, u1, u2) : speciesAt(W, sf, wx, d, u1, u2);
+          if (sp < 0) continue;
+          const H = crownH(sp, u3) * (opts.hk || 1);
+          const y = sf.y - 0.3;
+          if (CAMY - (y + H) > 0.6 * d || hidden(wx - x0, d, y + H)) continue;
+          const w = s * (0.82 + 0.18 * u3);
+          const P = 1158 * w / d;
+          const n = P < 7 ? 1 : P < 22 ? 3 : P < 55 ? 6 : 10;
+          // (the front rank: open ground in front of it)
+          const front = P > 14 && surface(W, wx, d - s * 1.1).t !== T.WOOD;
+          list.push([wx, d, y, H, w, P, n, sp, u1, u2, front, (cx + j + k) & 1, sf.k]);
+          est += n + (front ? 3 : 0);
+        }
+      }
+      d0 += ds;
+    }
+  };
+  const min0 = opts.min || CROWN_MIN;
+  lay(kd0, min0);
+  for (let t = 0, k = 1; t < 2 && est > maxN * 1.03; t++) { k *= Math.sqrt(est / maxN) * 1.03; lay(kd0 * k, min0 * k); }
+  const keep = est > maxN ? maxN / est : 1;
+  for (const [wx, d, y, H, w, P, n, sp, u1, u2, front, par] of list) {
+    if (keep < 1 && h01(Math.round(wx * 8), Math.round(d * 8), 77) > keep) continue;
+    const se = seasonAt(W, wx);
+    const cols = crownCols(sp, se, u2);
+    const lit = 0.88 + 0.24 * u1;
+    yield* crownOf(out, wx - ctx.x0, y, d, H, w, P, n, sp, mul3(cols[0], lit), mul3(cols[1], lit), grove(groupOf(sp, par)), front, u1);
+    if (out.due()) yield;
+  }
+}
+// One crown, drawn by its size on the screen P (pixels at 1080p) with n splats.
+function* crownOf(out, x, y, d, H, w, P, n, sp, top, low, mv, front, u) {
+  const z = -d, sl = -0.1 * w;     // (the lit side: toward the sun, -x)
+  const put = (px, py, sx, sy, c, sz = sx * 0.9) => out(px, py, z, sx, sy, sz, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE, mv);
+  if (front) {
+    // the dark under the canopy at the wood's edge, and a trunk or two
+    const dk = [0.04, 0.05, 0.035];
+    put(x, y + H * 0.22, w * 0.42, H * 0.2, dk, w * 0.3);
+    if (sp === SP.CEDAR || sp === SP.PINE) strutG(out, x + w * 0.05, y, z, x + w * 0.05, y + H * 0.45, z, Math.max(0.0007 * d, w * 0.05), [0.24, 0.15, 0.1], 2, mv);
+  }
+  if (sp === SP.CEDAR) {
+    // a sugi: a tall narrow spire in drooping tiers, dark, a lit edge on the sun's side
+    const tip = y + H, hk = Math.min(H * 0.78, w * 3.4);
+    if (n === 1) { put(x, tip - hk * 0.42, w * 0.26, hk * 0.36, mix3(low, top, 0.35)); return; }
+    if (n === 3) {
+      put(x, tip - hk * 0.58, w * 0.3, hk * 0.3, low);
+      put(x + sl * 0.5, tip - hk * 0.3, w * 0.17, hk * 0.22, mix3(low, top, 0.6));
+      put(x + sl * 1.2, tip - hk * 0.5, w * 0.08, hk * 0.2, top);
+      return;
+    }
+    const nt = n >= 10 ? 5 : 3;
+    for (let t = 0; t < nt; t++) {
+      const f = t / (nt - 1);
+      const ty = tip - hk * (0.88 - 0.72 * f), tw = w * (0.44 - 0.3 * f), th = (hk / nt) * 0.62;
+      put(x, ty, tw, th, mix3(low, top, 0.15 * f));
+      put(x + sl * (1.4 - f), ty + th * 0.35, tw * 0.5, th * 0.45, mix3(top, low, 0.25 * (1 - f)));
+    }
+    put(x, tip - hk * 0.05, w * 0.06, hk * 0.08, top);
+    return;
+  }
+  if (sp === SP.BAMBOO) {
+    // feathery plumes leaning out from the clump
+    const m = n === 1 ? 1 : n === 3 ? 3 : 5;
+    for (let i = 0; i < m; i++) {
+      // (the plume's long axis is its own x, turned up the lean)
+      const a = m === 1 ? 0 : (i / (m - 1) - 0.5) * 0.7, len = H * (0.4 + 0.08 * ((i * 7) % 3));
+      const q = quatXTo(Math.sin(a), Math.cos(a), 0);
+      const c = i % 2 ? top : mix3(top, low, 0.4);
+      out(x + Math.sin(a) * len * 0.5, y + H * 0.55 + Math.cos(a) * len * 0.35, z, len * 0.42, w * 0.17, w * 0.17, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.TREE, mv);
+    }
+    return;
+  }
+  // a broadleaf dome (maple, cherry, ginkgo and pine in their colours): a shaded body under a lit cap
+  const pine = sp === SP.PINE;
+  const hc = w * (pine ? 0.7 : 1.15), cy = y + H - hc * 0.5, wn = w * 0.88;
+  if (n === 1) { put(x, cy, wn * 0.27, hc * 0.3, mix3(low, top, 0.55)); return; }
+  put(x, cy - hc * 0.06, wn * 0.27, hc * 0.28, low);
+  put(x + sl, cy + hc * 0.2, wn * 0.18, hc * 0.15, top);
+  if (n >= 6) {
+    put(x - sl * 2, cy - hc * 0.08, wn * 0.17, hc * 0.17, mul3(low, 0.8));
+    put(x + sl * 2.3, cy + hc * 0.02, wn * 0.15, hc * 0.15, mix3(top, low, 0.3));
+    put(x - sl * 1.1, cy + hc * 0.26, wn * 0.13, hc * 0.1, mul3(top, 1.08));
+  }
+  if (n >= 10) {
+    // lumps round the edge, so a near crown has an outline and not a ball's
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * 6.283 + u * 6.283, rx = Math.cos(a) * wn * 0.28, ry = Math.sin(a) * hc * 0.24;
+      put(x + rx, cy + ry, wn * 0.12, hc * 0.12, ry > 0 ? top : low);
+    }
+    if (!pine && H > hc + 1) put(x, y + (H - hc) * 0.5, Math.max(0.0007 * d, w * 0.04), (H - hc) * 0.5, [0.18, 0.14, 0.11]);
+  }
+}
+// A thin straight member with a motion class (kit strut() has none), as a grove tree's trunk.
+function strutG(out, ax, ay, az, bx, by, bz, r, c, n, mv) { strutM(out, ax, ay, az, bx, by, bz, r, c, n, KIND.TREE, mv); }
+
+// An out that tags every splat that is not a light with one grove group (lights keep their own
+// class): for trees drawn by the old helpers (cherry(), pine(), conifer(), bamboo()) and buildings.
+function groveOut(out, g) { return tagOut(out, grove(g)); }
+// An out that tags every splat that is not a light with the motion class mv.
+function tagOut(out, mv) {
+  const cache = out.tagOuts || (out.tagOuts = {});
+  const g = mv;
+  if (cache[g]) return cache[g];
+  const b = (x, y, z, sx, sy, sz, r, gg, bb, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, k = KIND.OTHER, m = 0) => out(x, y, z, sx, sy, sz, r, gg, bb, o, qx, qy, qz, qw, k, k === KIND.LIGHT ? m : mv);
+  b.due = out.due; b.density = out.density; b.detailK = out.detailK; b.ctx = out.ctx; b.left = out.left;
+  b.q = (x, y, z, sx, sy, sz, c, o, q, kind) => b(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, kind);
+  cache[g] = b;
+  return b;
+}
+// A placed tree's grove group, from its kind and a hash of its place.
+const placedGroup = (cedar, wx, d) => (cedar ? 0 : 1) + 2 * (hashInts(Math.round(wx), Math.round(d), 91) & 1);
+
+// A clump of bamboo (as karst.js draws it): arching culms with feathery sprays hanging from them.
+//   opts: { rng, height, width, y, kind, color, n, culms }
+function* bamboo(ctx, out, x, d, opts = {}) {
+  const rng = opts.rng || ctx.rng;
+  const H = opts.height || 9, Wd = opts.width || H * 0.5;
+  const y0 = opts.y != null ? opts.y : W0H(ctx, x, d) - 0.1;
+  const kind = opts.kind != null ? opts.kind : KIND.TREE;
+  const n = Math.max(6, Math.round(opts.n || treeSplats(out, d, Wd + H * 0.4) * 1.2));
+  const culms = opts.culms || clamp(Math.round(10 + H * 1.4 * rng()), 6, 28);
+  const leaf = opts.color || C.bambooLeaf;
+  const fine = Math.max(0.06, detail(out, d, 0.9));
+  const nCore = Math.round(n * 0.06);
+  yield* blob(ctx, out, x, y0 + H * 0.45, d, Wd * 0.18, H * 0.28, Wd * 0.15, { n: nCore, color: mul3(leaf, 0.55), rng, kind, inner: 0.6, amb: 0.5, clump: 0.8 });
+  const per = Math.max(2, Math.floor((n - nCore) / culms));
+  for (let cI = 0; cI < culms; cI++) {
+    const ang = rng() * Math.PI * 2, br = Wd * 0.16 * Math.sqrt(rng());
+    const bx = x + Math.cos(ang) * br, bd = d + Math.sin(ang) * br * 0.7;
+    let ox = Math.cos(ang) * 1.3, oz = Math.sin(ang) * 0.6;
+    const ol = Math.hypot(ox, oz) || 1; ox /= ol; oz /= ol;
+    const lean = 0.03 + 0.08 * rng(), arch = 0.12 + 0.25 * rng();
+    const h = H * (0.65 + 0.35 * rng());
+    const P = (s) => [bx + ox * h * (lean * s + arch * 0.45 * Math.pow(s, 2.4)), y0 + h * (s - 0.16 * arch * s * s * s), bd + oz * h * (lean * s + arch * 0.45 * Math.pow(s, 2.4))];
+    const nStem = Math.max(1, Math.round(per * 0.1));
+    const cr = Math.max(0.03, fine * 0.3);
+    for (let k = 0; k < nStem; k++) {
+      const s = (k + 0.5) / nStem * 0.8;
+      const [px, py, pd] = P(s), [qx, qy, qd] = P(s + 0.02);
+      const qq = quatDir(qx - px, qy - py, -(qd - pd));   // (quatXTo wants a unit vector)
+      const len = (h * 0.8 / nStem) * 0.6;
+      const c = mix3(C.bambooCulm, C.bambooLeaf, 0.5 * s);
+      out(px, py, -pd, Math.max(len, cr), cr, cr, c[0], c[1], c[2], 1, qq[0], qq[1], qq[2], qq[3], kind);
+    }
+    const nLeaf = per - nStem;
+    for (let k = 0; k < nLeaf; k++) {
+      const s = 0.45 + 0.55 * Math.pow(rng(), 0.5);
+      const [px, py, pd] = P(s);
+      const sp = h * (0.1 + 0.16 * s);
+      const dx = ox * rng() * sp + (rng() - 0.5) * sp, dy = -(0.2 + rng()) * sp, dz = (rng() - 0.5) * 1.2 * sp;
+      const lx = px + dx, ly = py + dy, lz = pd + dz;
+      const nx = (lx - bx) / (h * 0.4), nz = -(lz - bd) / (h * 0.4) + 0.4, ny = 0.6;
+      let c = mix3(leaf, C.bambooLit, smooth(0.5, 1, s) * 0.6 * rng());
+      c = jitter(shade(c, nx, ny, nz, 0.62, 0.45), rng, 0.12);
+      const lw = Math.max(fine * 0.8, 0.09), ll = Math.max(lw * lerp(2.6, 1.3, smooth(15, 50, d)), 0.3);
+      const qq = quatDir(ox * 0.6 + (rng() - 0.5), -0.6 - rng() * 0.5, -oz * 0.6 + (rng() - 0.5));
+      out(lx, ly, -lz, ll, lw, lw, c[0], c[1], c[2], 0.92, qq[0], qq[1], qq[2], qq[3], kind);
+      if (out.due()) yield;
+    }
+  }
+}
+const W0H = (ctx, x, d) => ctx.terrain.height(ctx.x0 + x, d);
+
+// A near sugi cedar, drawn whole: a straight red-brown trunk and a tall narrow crown of drooping
+// tiers, each tier a dark mass with its lit upper edge on the sun's side.
+function* sugi(ctx, out, x, d, y0, rng, H = 24) {
+  const w = H * (0.2 + 0.05 * rng()), tr = Math.max(0.2, 0.0007 * d);
+  strut(out, x, y0 - 0.3, -d, x, y0 + H * 0.55, -d, tr, [0.3, 0.17, 0.11], 4, 1, KIND.TREE);
+  const nt = clamp(Math.round(treeSplats(out, d, w) / 14), 4, 9);
+  const per = Math.max(3, Math.round(treeSplats(out, d, w) * 1.2 / nt));
+  for (let t = 0; t < nt; t++) {
+    const f = t / (nt - 1), ty = y0 + H * (0.38 + 0.58 * f), tw = w * (1 - 0.75 * f) * 0.55;
+    yield* blob(ctx, out, x, ty, d, tw, H * 0.06 + tw * 0.25, tw * 0.9, { n: per, color: mix3(C.cedar, [0.14, 0.22, 0.13], 0.4 * f), rng, inner: 0.5, amb: 0.5, clump: 0.7 });
+  }
+  out(x, y0 + H, -d, w * 0.06, H * 0.05, w * 0.06, 0.12, 0.2, 0.13, 1, 0, 0, 0, 1, KIND.TREE);
+}
+// A near maple: a low spreading dome in the season's colour, on a short grey trunk.
+function* maple(ctx, out, x, d, y0, rng, season) {
+  const H = 6 + 3 * rng(), Wc = H * (1.3 + 0.3 * rng());
+  const cols = crownCols(SP.MAPLE, season === 1 ? 2 : season, rng());
+  const tr = Math.max(0.15, 0.0006 * d);
+  strut(out, x, y0 - 0.2, -d, x + 0.4, y0 + H * 0.45, -d, tr, [0.3, 0.27, 0.24], 3, 1, KIND.TREE);
+  const n = Math.max(6, Math.round(treeSplats(out, d, Wc)));
+  for (let i = 0; i < 3; i++) {
+    const f = i - 1;
+    yield* blob(ctx, out, x + 0.4 + f * Wc * 0.25, y0 + H * (0.72 - Math.abs(f) * 0.1), d + (rng() - 0.5) * 2, Wc * 0.33, Wc * 0.2, Wc * 0.3, { n: Math.round(n / 3), color: mix3(cols[0], cols[1], 0.3 * rng()), rng, inner: 0.3, amb: 0.7, clump: 0.6 });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fuji: the one mountain
+// ---------------------------------------------------------------------------------------------
 // --- Fuji: there is one. It does not stand at a place along the line and scroll past like the rest
 // of the country: it is a backdrop that stays with the journey (see the engine's backdrop and the
 // biome's export below), drifting slowly across the window and turning a little as the line bends
@@ -312,472 +1091,6 @@ function coneHeight(c, rho, th) {
   const dh = Math.abs(th - c.hoei);
   if (dh < 0.35) h += c.H * 0.03 * smooth(0.35, 0, dh) * Math.exp(-sq((u - 0.32) / 0.08));
   return h;
-}
-// The Fuji under a world point: height and where on the cone. Returns a reused object.
-const FZ = { h: 0, f: null, rho: 0, th: 0 };
-function fujiAt(W, wx, d) {
-  FZ.h = 0; FZ.f = null;
-  if (d < 1500) return FZ;
-  const i0 = Math.floor(wx / FCELL);
-  for (let i = i0 - 1; i <= i0 + 1; i++) {
-    const f = fujiSite(W, i);
-    if (!f) continue;
-    const dx = wx - f.wx, dd = f.d - d;
-    if (Math.abs(dx) > f.R || Math.abs(dd) > f.R) continue;
-    const rho = Math.hypot(dx, dd);
-    if (rho >= f.R) continue;
-    const th = Math.atan2(dx, dd);
-    const h = coneHeight(f, rho, th);
-    if (h > FZ.h) { FZ.h = h; FZ.f = f; FZ.rho = rho; FZ.th = th; }
-  }
-  return FZ;
-}
-
-// --- near hills: low wooded hills in stretches, kept low in front of a Fuji's best view ---
-const HILLCELL = 520;
-function hilliness(W, wx) { return 0.85 * smooth(0.36, 0.72, noise1(wx / 3200, W.ws + 101)); }
-function hillSite(W, i) {
-  return cget(W.hills, i, () => {
-    const r = makeRng(hashInts(W.ws, 1101, i));
-    const wx = (i + 0.2 + 0.6 * r()) * HILLCELL;
-    if (r() > hilliness(W, wx)) return null;
-    const low = fujiFront(W, wx);
-    const Hh = (24 + 46 * r()) * (1 - 0.7 * low);
-    const rx = 90 + 110 * r();
-    const rd = Math.max(55 + 50 * r(), Hh * 1.7);
-    let dc = Math.max(140 + 180 * r(), rd + 48);
-    if (riverAmt(W, wx) > 0) dc = Math.max(dc, rd + 160);
-    if (lakeE(W, wx, dc) < 2.2) return null;
-    return { i, wx, dc, rx, rd, Hh, tea: r() < 0.38, shrine: dc < 360 && r() < 0.45, seed: hashInts(W.ws, 1102, i) };
-  });
-}
-const HL = { hh: 0, hill: null };
-function hillAt(W, wx, d) {
-  HL.hh = 0; HL.hill = null;
-  if (d < 40 || d > 760) return HL;
-  const i0 = Math.floor(wx / HILLCELL);
-  for (let i = i0 - 1; i <= i0 + 1; i++) {
-    const h = hillSite(W, i);
-    if (!h) continue;
-    const ex = (wx - h.wx) / h.rx, ed = (d - h.dc) / h.rd;
-    const k = 1 - ex * ex - ed * ed;
-    if (k <= 0) continue;
-    const v = h.Hh * k * k * (3 - 2 * k) * (0.8 + 0.4 * noise2(wx / 70, d / 55, h.seed & 0xffff));
-    if (v > HL.hh) { HL.hh = v; HL.hill = h; }
-  }
-  return HL;
-}
-// One hill's own height at a world point (no lookups).
-function hillBump(h, wx, d) {
-  const ex = (wx - h.wx) / h.rx, ed = (d - h.dc) / h.rd, k = 1 - ex * ex - ed * ed;
-  return k <= 0 ? 0 : h.Hh * k * k * (3 - 2 * k) * (0.8 + 0.4 * noise2(wx / 70, d / 55, h.seed & 0xffff));
-}
-// the height fraction on a hill -> how far out (0..1 of its radii) that contour lies
-function hillContour(f) { const k = 0.5 - Math.sin(Math.asin(clamp(1 - 2 * f, -1, 1)) / 3); return Math.sqrt(Math.max(0, 1 - k)); }
-
-// --- lakes: a few, mostly where a Fuji stands beyond ---
-const LCELL = 8000;
-function lakeSite(W, i) {
-  return cget(W.lakes, i, () => {
-    const r = makeRng(hashInts(W.ws, 1201, i));
-    const wx = (i + 0.25 + 0.5 * r()) * LCELL;
-    if (r() > 0.12 + 0.7 * fujiFront(W, wx)) return null;
-    const rx = 380 + 520 * r(), rd = 120 + 150 * r();
-    return { i, wx, dc: Math.max(300 + 350 * r(), rd + 170), rx, rd, seed: hashInts(W.ws, 1202, i) };
-  });
-}
-function lakeE(W, wx, d) {
-  if (d < 120 || d > 1400) return 9;
-  const i0 = Math.floor(wx / LCELL);
-  let e = 9;
-  for (let i = i0 - 1; i <= i0 + 1; i++) {
-    const l = lakeSite(W, i);
-    if (!l) continue;
-    const ex = (wx - l.wx) / l.rx, ed = (d - l.dc) / l.rd;
-    e = Math.min(e, ex * ex + ed * ed);
-  }
-  return e;
-}
-
-// --- the river: parallel to the line in stretches, between concrete-faced levees ---
-function riverAmt(W, wx) { return smooth(0.57, 0.63, noise1(wx / 4600, W.ws + 201)); }
-function riverN(W, wx) { return 62 + 40 * noise1(wx / 1400, W.ws + 202); }
-function riverW(W, wx) { return (13 + 14 * noise1(wx / 900, W.ws + 203)) * riverAmt(W, wx); }
-
-// --- the road: a lane parallel to the line, with its poles and wires ---
-function roadOn(W, wx) { return noise1(wx / 2200, W.ws + 301) > 0.34 && riverAmt(W, wx) === 0; }
-function roadD(W, wx) { return 22 + 20 * noise1(wx / 1700, W.ws + 302); }
-
-// --- the viaduct of the high-speed line, in the mid distance, in stretches ---
-function viaOn(W, wx) { return noise1(wx / 6500, W.ws + 401) > 0.42; }
-function viaD(W, wx) { return 560 + 320 * noise1(wx / 5200, W.ws + 402); }
-
-// ---------------------------------------------------------------------------------------------
-// Terrain
-//   0 .. 8 m      ballast and a small embankment
-//   8 .. 700 m    the flat floor of paddies (a metre or so of roll), low hills in stretches, the
-//                 river's levees, lakes
-//   500 .. 3400   gentle swells
-//   3 .. 14 km    foothills in stretches (never on a Fuji), and the Fujis
-// ---------------------------------------------------------------------------------------------
-// (fl: optionally, the Fujis near the chunk, to spare the lookups; see fujisFor)
-function baseAt(W, wx, d, fl) {
-  let h = -1.2 * clamp((d - 2) / 6, 0, 1);
-  if (d < 8) return h;
-  if (d < 3000) h += (noise2(wx / 300, d / 300, W.ws + 11) - 0.5) * 1.6 * clamp((d - 10) / 80, 0, 1) * (1 - smooth(2500, 3000, d));
-  if (d > 40 && d < 760) h += hillAt(W, wx, d).hh;
-  if (d > 500 && d < 3400) h += 30 * smooth(500, 1500, d) * (1 - smooth(2600, 3400, d)) * sq(noise2(wx / 1500, d / 1300, W.ws + 13));
-  if (d > 3200) h += foothill(W, wx, d, fl);
-  return h;
-}
-// The Fujis that can reach a chunk (from the three cells round each end), for the far band's sums.
-function fujisFor(W, ctx) {
-  const res = [];
-  for (let i = Math.floor((ctx.x0 - FCELL) / FCELL); i <= Math.floor((ctx.x0 + ctx.length + FCELL) / FCELL); i++) { const f = fujiSite(W, i); if (f) res.push(f); }
-  return res;
-}
-function nearestIn(fl, wx) { let best = null, bd = Infinity; for (const f of fl) { const v = Math.abs(f.wx - wx); if (v < bd) { bd = v; best = f; } } return best; }
-function foothill(W, wx, d, fl) {
-  const a = smooth(3200, 5200, d) * (60 + 240 * noise1(wx / 11000, W.ws + 14));
-  if (a < 1) return 0;
-  const f = fl ? nearestIn(fl, wx) : fujiNear(W, wx);
-  let keep = 1;
-  if (f) { const rho = Math.hypot(wx - f.wx, d - f.d); keep = smooth(f.R * 0.95, f.R * 1.2, rho); if (keep <= 0) return 0; }
-  const n = noise2(wx / 2600, d / 1800, W.ws + 15);
-  const rr = 1 - Math.abs(2 * n - 1);
-  return a * keep * (0.75 * rr * rr + 0.25 * noise2(wx / 700, d / 600, W.ws + 16));
-}
-function heightAt(W, wx, d) {
-  let h = baseAt(W, wx, d);
-  if (d > 1500) h += fujiAt(W, wx, d).h;
-  // the river: channel and levees
-  if (d > 40 && d < 160) {
-    const ra = riverAmt(W, wx);
-    if (ra > 0) {
-      const rn = riverN(W, wx), rw = riverW(W, wx);
-      const s = Math.max(rn - d, d - rn - rw);      // metres outside the channel (< 0 inside)
-      if (s < 12) {
-        let v;
-        if (s < 0) v = -1.8;
-        else if (s < 2) v = lerp(-1.2, 2.2, s / 2);
-        else if (s < 8) v = 2.2;
-        else v = lerp(2.2, 0, (s - 8) / 4);
-        h = lerp(h, Math.min(h, -0.5) + v + 0.5, ra);
-      }
-    }
-  }
-  // lakes: flat water with a gently rising shore
-  if (d > 120 && d < 1400) {
-    const e = lakeE(W, wx, d);
-    if (e < 1.3) h = lerp(-0.9, h, smooth(1, 1.3, e));
-  }
-  return h;
-}
-
-// --- the paddy grid ---
-function rowAt(W, d) {
-  const Ds = W.Ds;
-  let lo = 0, hi = Ds.length - 1;
-  if (d < Ds[0]) return 0;
-  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (Ds[m] <= d) lo = m; else hi = m - 1; }
-  return lo;
-}
-const P = { WATER: 0, YOUNG: 1, RICE: 2, DRY: 3, HOUSE: 4 };
-// A farm lane (a row boundary flagged `lane` in world()): how wide it is and how far its top stands
-// above the paddies, both growing a little with distance so it stays a line in the window.
-const laneW = (D) => 2.6 + 0.012 * D, laneTop = (D) => 0.34 + 0.0026 * D;
-function panelInfo(W, k, j) {
-  return cget(W.panels, k * 1048576 + (j & 1048575), () => {
-    const r = makeRng(hashInts(W.ws, 521, k, j));
-    const q = W.rows[k];
-    const cx = (j + 0.5) * q.W - q.off;
-    const season = noise1(cx / 3600, W.ws + 522);
-    const u = r();
-    let t;
-    if (q.D > 35 && q.D < 330 && u < 0.05 && noise1(cx / 1500, W.ws + 523) > 0.45) t = P.HOUSE;
-    else if (u < 0.15) t = P.DRY;
-    else { const g = r(); t = g < 0.62 - 0.5 * season ? P.WATER : g < 0.9 - 0.15 * season ? P.YOUNG : P.RICE; }
-    return { t, tone: 0.93 + 0.14 * r(), green: 0.35 + 0.4 * r(), period: 1.2 + 1.0 * r(), dir: r() < 0.6, seed: hashInts(W.ws, 524, k, j) };
-  });
-}
-
-// --- villages: clusters of houses with gardens, at most one per VCELL ---
-const VCELL = 1000;
-function village(W, i) { return cget(W.villages, i, () => makeVillage(W, i)); }
-function makeVillage(W, i) {
-  const h = hashInts(W.ws, 801, i), r = makeRng(h);
-  const cx = (i + 0.2 + 0.6 * r()) * VCELL;
-  if (noise1(cx / 2700, W.ws + 802) < 0.3 || r() < 0.25) return null;
-  const dc = 40 + 900 * Math.pow(r(), 1.5);
-  const R = 45 + 0.04 * dc + 55 * r(), Rd = Math.max(22, R * (0.38 + 0.2 * r()));
-  const dcc = Math.max(dc, Rd + 34);
-  if (lakeE(W, cx, dcc) < 2.5) return null;
-  const v = { i, cx, dc: dcc, R, Rd, seed: h, houses: [], trees: [] };
-  const gx = 16, gd = 14;
-  for (let a = -R; a <= R; a += gx) {
-    for (let b = -Rd; b <= Rd; b += gd) {
-      const pr = makeRng(hashInts(h, Math.round(a), Math.round(b)));
-      const e = (a / R) ** 2 + (b / Rd) ** 2;
-      if (e > 1) continue;
-      const wx = cx + a + (pr() - 0.5) * 5, d = dcc + b + (pr() - 0.5) * 4;
-      if (d < 30) continue;
-      if (blocked(W, wx, d, 9)) continue;
-      const u = pr();
-      if (u < 0.62 * (1 - 0.3 * e)) {
-        v.houses.push({
-          wx, d, w: 9 + 4 * pr(), dep: 7 + 3 * pr(), storeys: pr() < 0.7 ? 2 : 1,
-          yaw: (pr() - 0.5) * 0.12 + (pr() < 0.15 ? (pr() < 0.5 ? 1 : -1) * Math.PI / 2 : 0),
-          style: Math.floor(pr() * 4), hip: pr() < 0.6, koi: d < 260 && pr() < 0.12,
-          seed: hashInts(h, 7, Math.round(a), Math.round(b)),
-        });
-      } else if (u < 0.84) v.trees.push({ wx, d, type: pr() < 0.4 ? 'persimmon' : pr() < 0.5 ? 'pine' : 'broad', seed: hashInts(h, 9, Math.round(a), Math.round(b)) });
-      else v.trees.push({ wx, d, type: 'bamboo', seed: hashInts(h, 11, Math.round(a), Math.round(b)) });
-    }
-  }
-  // bamboo and cedars along the back
-  for (let k = 0; k < 5; k++) {
-    const wx = cx + (r() - 0.5) * 1.7 * R, d = dcc + Rd * (0.85 + 0.3 * r());
-    if (!blocked(W, wx, d, 4)) v.trees.push({ wx, d, type: r() < 0.6 ? 'bamboo' : 'cedar', seed: hashInts(h, 15, k) });
-  }
-  return v;
-}
-// Places a house cannot stand: river, levees, road, lake, hillside.
-function blocked(W, wx, d, m) {
-  if (riverAmt(W, wx) > 0) { const rn = riverN(W, wx); if (d > rn - 14 - m && d < rn + riverW(W, wx) + 14 + m) return true; }
-  if (roadOn(W, wx) && Math.abs(d - roadD(W, wx)) < 5 + m) return true;
-  if (lakeE(W, wx, d) < 1.35) return true;
-  if (d < 760 && hillAt(W, wx, d).hh > 1.5) return true;
-  return false;
-}
-function villageAt(W, wx, d) {
-  if (d > 1000) return null;
-  const i = Math.floor(wx / VCELL);
-  for (let k = i - 1; k <= i + 1; k++) {
-    const v = village(W, k);
-    if (v && ((wx - v.cx) / (v.R + 8)) ** 2 + ((d - v.dc) / (v.Rd + 8)) ** 2 < 1) return v;
-  }
-  return null;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Surfaces (d < 3400): what covers the ground at a world point. Returns a reused object.
-// ---------------------------------------------------------------------------------------------
-const T = { BANK: 0, ROAD: 1, RIVER: 2, LEVEE: 3, LAKE: 4, SHORE: 5, WOOD: 6, TEA: 7, VILLAGE: 8, PADDY: 9, FUJI: 10 };
-const SURF = { t: 0, y: 0, k: 0, j: 0, info: null, edge: 0, farEdge: 0, hh: 0, hill: null, s: 0, v: null };
-function surface(W, wx, d) {
-  const S = SURF;
-  S.y = W.H(wx, d); S.info = null; S.hill = null; S.v = null; S.hh = 0;
-  if (d < 9) { S.t = T.BANK; return S; }
-  if (d > 40 && d < 160) {
-    const ra = riverAmt(W, wx);
-    if (ra > 0) {
-      const rn = riverN(W, wx), rw = riverW(W, wx);
-      const s = Math.max(rn - d, d - rn - rw);
-      if (s < 12) { S.s = s; S.t = s < 0 ? T.RIVER : T.LEVEE; if (s < 0) S.y = -1.2; return S; }
-    }
-  }
-  if (d > 120 && d < 1400) {
-    const e = lakeE(W, wx, d);
-    if (e < 1) { S.t = T.LAKE; S.y = -0.55; S.s = e; return S; }
-    if (e < 1.12) { S.t = T.SHORE; return S; }
-  }
-  if (d > 15 && d < 60 && roadOn(W, wx) && Math.abs(d - roadD(W, wx)) < 2.6) { S.t = T.ROAD; S.s = d - roadD(W, wx); S.y += 0.2; return S; }
-  if (d > 40 && d < 760) {
-    const hl = hillAt(W, wx, d);
-    if (hl.hh > 0.6) {
-      S.hh = hl.hh; S.hill = hl.hill;
-      S.t = hl.hill.tea && hl.hh > 1.5 && hl.hh < hl.hill.Hh * 0.82 ? T.TEA : T.WOOD;
-      return S;
-    }
-  }
-  if (d > 1500) { const fz = fujiAt(W, wx, d); if (fz.h > 4) { S.t = T.FUJI; S.hh = fz.h; return S; } }
-  const v = d > 25 && d < 1000 ? villageAt(W, wx, d) : null;
-  if (v) { S.t = T.VILLAGE; S.v = v; return S; }
-  const k = rowAt(W, d), q = W.rows[k];
-  const j = Math.floor((wx + q.off) / q.W);
-  S.t = T.PADDY; S.k = k; S.j = j; S.info = panelInfo(W, k, j);
-  const x0 = j * q.W - q.off;
-  S.farEdge = k + 1 < W.rows.length ? W.rows[k + 1].D - d : 1e9;
-  S.edge = Math.min(d - q.D, S.farEdge, wx - x0, x0 + q.W - wx);
-  if (S.info.t === P.WATER || S.info.t === P.YOUNG) S.y += 0.05;
-  return S;
-}
-function surfColor(W, S, wx, d, rng) {
-  switch (S.t) {
-    case T.BANK: return jitter(C.grass, rng, 0.15);
-    case T.ROAD: return Math.abs(Math.abs(S.s) - 2.2) < 0.12 ? C.roadLine : jitter(C.road, rng, 0.04);
-    case T.RIVER: {
-      const st = noise2(wx / 60, d / 2, W.ws + 611);
-      return jitter(mix3(mix3(C.river, C.riverDeep, 0.5 * smooth(0, -6, S.s)), [0.66, 0.7, 0.72], smooth(0.75, 0.9, st) * 0.6), rng, 0.02);
-    }
-    case T.LEVEE: {
-      if (S.s < 2) return jitter(C.revet, rng, 0.05);
-      if (S.s < 8) return jitter(Math.abs(S.s - 5) < 1.3 ? C.path : C.grass, rng, 0.08);
-      return jitter(mix3(C.grass, C.grassDry, 0.3 * noise2(wx / 7, d / 3, W.ws + 612)), rng, 0.1);
-    }
-    case T.LAKE: {
-      const st = noise2(wx / 90, d / (3 + 0.01 * d), W.ws + 613);
-      return jitter(mix3(mix3(C.lake, C.lakeDeep, smooth(0.2, 0.9, 1 - S.s)), [0.7, 0.74, 0.77], smooth(0.72, 0.9, st) * 0.6), rng, 0.02);
-    }
-    case T.SHORE: return jitter(mix3(C.sand, C.grass, smooth(1.03, 1.1, lakeE(W, wx, d))), rng, 0.08);
-    case T.WOOD: {
-      const cl = noise2(wx / 6, d / 6, W.ws + 614);
-      return jitter(mix3(C.wood, C.woodLit, cl), rng, 0.1);
-    }
-    case T.TEA: return jitter(C.teaPath, rng, 0.1);
-    case T.VILLAGE: {
-      const g = noise2(wx / 11, d / 9, W.ws + 811);
-      return jitter(g > 0.6 ? C.garden : g < 0.28 ? [0.3, 0.4, 0.2] : C.yard, rng, 0.08);
-    }
-    case T.FUJI: return jitter(mix3(C.fujiLow, C.fujiForest, smooth(5, 120, S.hh)), rng, 0.08);
-    default: return paddyColor(W, S, wx, d, rng);
-  }
-}
-function paddyColor(W, S, wx, d, rng) {
-  const f = S.info;
-  const bw = 0.3 + 0.0025 * d;
-  const q = W.rows[S.k];
-  if (q.lane && d - q.D < laneW(q.D)) return jitter(C.lane, rng, 0.06);
-  if (S.edge < bw) return jitter(rng() < 0.5 ? C.bund : C.bundLit, rng, 0.1);
-  let c;
-  switch (f.t) {
-    case P.WATER: {
-      c = mix3(C.water, C.waterDull, 0.3 * noise2(wx / 40, d / 20, W.ws + 525));
-      if (S.farEdge < bw * 3 + 0.5) c = mix3(c, C.bund, 0.4);       // the bund beyond, reflected
-      c = mul3(c, f.tone);
-      break;
-    }
-    case P.YOUNG: {
-      // seedlings in neat rows along the line over the water (lines along x survive the blur)
-      const row = d < 80 ? Math.sin(d * 5.2 + f.seed) > 0.1 && rng() < 0.8 : rng() < f.green + 0.1;
-      c = row ? jitter(C.youngRice, rng, 0.12) : mul3(C.water, f.tone * 0.96);
-      break;
-    }
-    case P.RICE: c = mul3(C.rice, f.tone * (0.92 + 0.16 * noise2(wx / 3, d / 3, W.ws + 526))); break;
-    case P.HOUSE: c = C.gravel; break;
-    default: {
-      const coord = f.dir ? d * 2.4 : wx;
-      c = Math.sin((coord / f.period) * Math.PI * 2) > -0.1 ? C.veg : C.soil;
-      c = mul3(c, f.tone);
-    }
-  }
-  return jitter(c, rng, 0.05);
-}
-
-// The ground fill: one splat per sample, lying in the surface (so the hills and levees are skinned
-// with splats along their slopes, never horizontal smears), the count landing on ctx.count.
-//   opts: n, dNear, dFar, power, cover, minR, maxR, tuft (d below which open ground is tufty)
-function* fillSurface(ctx, out, W, opts = {}) {
-  out.limit = Infinity;
-  const n = Math.floor(opts.n != null ? opts.n : out.left());
-  if (n <= 0) return;
-  const rng = ctx.rng;
-  const dn = opts.dNear != null ? opts.dNear : ctx.zNear, df = opts.dFar != null ? opts.dFar : ctx.zFar;
-  const L = ctx.length;
-  const p = opts.power != null ? opts.power : 1.5, cover = opts.cover || 3;
-  const minR = opts.minR || 0.0015, maxR = opts.maxR || 0.08;
-  const a1 = 1 - p;
-  const A = Math.pow(dn, a1), B = Math.pow(df, a1), Z = (B - A) / a1;
-  for (let i = 0; i < n; i++) {
-    let d = 0, x = 0, wx = 0, S = null;
-    // (a hill's slopes are its skin's, see hillSkin: draw again a few times)
-    for (let tr = 0; tr < 4; tr++) {
-      d = Math.pow(A + (tr === 0 ? (i + rng()) / n : rng()) * (B - A), 1 / a1);
-      x = rng() * L; wx = ctx.x0 + x;
-      S = surface(W, wx, d);
-      if (!(S.hh > 1.2 && (S.t === T.WOOD || S.t === T.TEA))) break;
-    }
-    const dens = (n * Math.pow(d, -p) / Z) / L;
-    const r = clamp(Math.sqrt(cover / (Math.PI * dens)), minR * d, maxR * d);
-    let c = surfColor(W, S, wx, d, rng);
-    if (opts.hook) c = opts.hook(S, wx, d, c);
-    const t = S.t;
-    const water = t === T.RIVER || t === T.LAKE || (t === T.PADDY && (S.info.t === P.WATER));
-    if (water) { out(x, S.y, -d, r * 1.4, r * 0.05, r * 0.75, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND); }
-    else if (t === T.WOOD || t === T.TEA || t === T.LEVEE || t === T.SHORE || t === T.FUJI || (S.hh > 0)) {
-      // sloped ground: a disc lying in the surface, shaded from its normal
-      const e = Math.max(0.6, r * 0.8), y0 = S.y;
-      const hx = (W.H(wx + e, d) - y0) / e, hd = (W.H(wx, d + e) - y0) / e;
-      const nn = norm3(-hx, 1, hd);
-      let lift = 0;
-      if (t === T.WOOD) {
-        // the canopy: a lumpy roof of crowns standing on the hill
-        lift = canopy(W, wx, d, S.hh);
-        c = mul3(c, 0.8 + 0.06 * lift);
-      }
-      c = shade(c, nn[0], nn[1], nn[2], 0.62, 0.5);
-      const q = quatUpTo(nn[0], nn[1], nn[2]);
-      const ax = 0.85 + 0.3 * rng();
-      out(x, y0 + 0.04 + lift, -d, r * ax, r * 0.14, r * (2 - ax), c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.GROUND);
-    } else {
-      const crop = t === T.PADDY && (S.info.t === P.RICE || S.info.t === P.DRY) ? 0.25 : 0;
-      const tuft = opts.tuft && d < opts.tuft && (t === T.BANK || t === T.PADDY) ? 1 - d / opts.tuft : 0;
-      const ax = 0.8 + 0.5 * rng();
-      out(x, S.y + 0.03 + crop + tuft * r * 0.4 * rng(), -d, r * ax, r * (0.12 + 0.3 * tuft), r * (1.8 - ax), c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
-    }
-    if (out.due()) yield;
-  }
-}
-
-// The woods on a hill: a lumpy roof of crowns standing over it.
-function canopy(W, wx, d, hh) { return (4 + 6 * noise2(wx / 8, d / 8, W.ws + 615)) * smooth(0.5, 4, hh); }
-
-// The skin of a hill: a world-anchored grid of discs lying in its surface (on the canopy over its
-// woods), spaced from distance so the slopes facing the line are opaque at any budget. The plain
-// fill, spread by plan area, would leave a hill that faces the window thin.
-function* hillSkin(ctx, out, W, h, dLo, dHi) {
-  const sl = clamp((1.3 * h.Hh) / h.rd, 0.25, 1);
-  const area = Math.PI * h.rx * h.rd * 0.75;
-  let sp = Math.max(0.7, detail(out, h.dc, 2.0));
-  sp = Math.max(sp, Math.sqrt(area / sl / (0.6 * ctx.count)));      // never more than 60% of a chunk
-  const sd = sp / sl;
-  const xa = Math.max(h.wx - h.rx, ctx.x0), xb = Math.min(h.wx + h.rx, ctx.x0 + ctx.length);
-  const da = Math.max(h.dc - h.rd, dLo), db = Math.min(h.dc + h.rd * 0.5, dHi);
-  if (xb <= xa || db <= da) return;
-  const i0 = Math.floor(xa / sp), i1 = Math.floor(xb / sp), j0 = Math.floor(da / sd), j1 = Math.floor(db / sd);
-  for (let i = i0; i <= i1; i++) {
-    for (let j = j0; j <= j1; j++) {
-      const hs = hashInts(h.seed, i, j);
-      const wx = (i + 0.5 + ((hs & 1023) / 1023 - 0.5) * 0.5) * sp, d = (j + 0.5 + (((hs >>> 10) & 1023) / 1023 - 0.5) * 0.5) * sd;
-      const x = wx - ctx.x0;
-      if (!(x >= 0 && x < ctx.length) || !inD(d, dLo, dHi)) continue;
-      const ex = (wx - h.wx) / h.rx, ed = (d - h.dc) / h.rd;
-      if (ex * ex + ed * ed > 1) continue;
-      const S = surface(W, wx, d);
-      if ((S.t !== T.WOOD && S.t !== T.TEA) || S.hill !== h || S.hh < 1.2) continue;
-      const wood = S.t === T.WOOD, hh = S.hh, y0 = S.y;
-      const e = Math.max(0.8, sp);
-      const lift = wood ? canopy(W, wx, d, hh) : 0;
-      // (the canopy's rise at the wood's edge is part of the slope the disc must lie in)
-      const hx = (W.H(wx + e, d) + (wood ? canopy(W, wx + e, d, hillBump(h, wx + e, d)) : 0) - y0 - lift) / e;
-      const hd = (W.H(wx, d + e) + (wood ? canopy(W, wx, d + e, hillBump(h, wx, d + e)) : 0) - y0 - lift) / e;
-      const nn = norm3(-hx, 1, hd);
-      let c;
-      if (wood) {
-        const cl = noise2(wx / 5, d / 5, W.ws + 614);
-        c = mul3(mix3(C.wood, C.woodLit, cl), 0.8 + 0.06 * lift);
-        if (noise2(wx / 23, d / 19, W.ws + 616) > 0.62) c = mix3(c, C.cedar, 0.7);
-      } else c = C.teaPath;
-      c = jitter(shade(c, nn[0], nn[1], nn[2], 0.55, 0.6), ctx.rng, 0.08);
-      const q = quatUpTo(nn[0], nn[1], nn[2]);
-      out(x, y0 + 0.05 + lift, -d, sp * 0.78 * Math.sqrt(1 + hx * hx), Math.min(sp, sd) * 0.1, sd * 0.78 * Math.sqrt(1 + hd * hd), c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.GROUND);
-    }
-    if (out.due()) yield;
-  }
-}
-
-// Dense ground strip for the trackside.
-function* fillStrip(ctx, out, W, n, dn, df, color, lift = 0, round = 0.12) {
-  const rng = ctx.rng;
-  const area = ctx.length * (df - dn);
-  const r = Math.sqrt((4 * area) / (Math.PI * Math.max(1, n)));
-  for (let i = 0; i < n; i++) {
-    const x = rng() * ctx.length, d = dn + rng() * (df - dn);
-    const c = color(ctx.x0 + x, d, rng);
-    const y = W.H(ctx.x0 + x, d);
-    out(x, y + lift * rng() + 0.02, -d, r * (0.8 + 0.5 * rng()), r * round, r * 0.6, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
-    if (out.due()) yield;
-  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -996,136 +1309,6 @@ function* fujiClouds(ctx, out, W, f, k = 1) {
       if (out.due()) yield;
     }
   }
-}
-
-// ---------------------------------------------------------------------------------------------
-// The far plain: fields, towns and foothills, sampled by distance like karst's fillSurfaceFar,
-// leaving the ground a cone's lattice covers.
-// ---------------------------------------------------------------------------------------------
-function* fillFar(ctx, out, W) {
-  out.limit = Infinity;
-  const n = out.left();
-  const rng = ctx.rng, L = ctx.length, dn = ctx.zNear, df = ctx.zFar;
-  const Z = Math.log(df / dn);
-  const fl = fujisFor(W, ctx);
-  // The terrain and the colour fields, on a grid over the chunk (100 m in x, distance in steps of
-  // 2%), interpolated per splat: they change over hundreds of metres, and the sums are dear.
-  const GX = 100, NX = Math.ceil(L / GX) + 2, GQ = 1.02, ND = Math.ceil(Math.log((df + 700) / dn) / Math.log(GQ)) + 2;
-  const gy = new Float32Array(NX * ND), gc = new Float32Array(NX * ND), gf = new Float32Array(NX * ND), gt = new Float32Array(NX * ND);
-  const dOf = (b) => dn * Math.pow(GQ, b);
-  for (let a = 0; a < NX; a++) {
-    const wx = ctx.x0 + (a - 0.5) * GX;
-    for (let b = 0; b < ND; b++) {
-      const d = dOf(b);
-      let cone = 0;
-      for (const f of fl) {
-        const dx = wx - f.wx, dd = f.d - d;
-        if (Math.abs(dx) >= f.R || Math.abs(dd) >= f.R) continue;
-        const rho = Math.hypot(dx, dd);
-        if (rho < f.R) cone = Math.max(cone, coneHeight(f, rho, Math.atan2(dx, dd)));
-      }
-      const k = a * ND + b;
-      gy[k] = baseAt(W, wx, d, fl) + cone; gc[k] = cone;
-      gf[k] = noise2(wx / 1300, d / 900, W.ws + 1301);
-      gt[k] = smooth(0.66, 0.74, noise2(wx / 2300, d / 1500, W.ws + 1302));
-    }
-    if ((a & 7) === 7) yield;
-  }
-  const iLogQ = 1 / Math.log(GQ);
-  const fld = [0, 0, 0];
-  for (let i = 0; i < n; i++) {
-    let d = 0, x = 0, wx = 0;
-    // (a point on a cone is the lattice's: draw again, and as a last resort at the front of the band)
-    let ok = false;
-    for (let tr = 0; tr < 8 && !ok; tr++) {
-      d = dn * Math.pow(df / dn, tr === 0 ? (i + rng()) / n : rng());
-      x = rng() * L; wx = ctx.x0 + x;
-      ok = !inCone(fl, wx, d);
-    }
-    if (!ok) d = dn * (1 + 0.04 * rng());
-    const dens = (n / d / Z) / L;
-    const r = clamp(Math.sqrt(2.8 / (Math.PI * dens)), 0.0012 * d, 0.03 * d);
-    // bilinear lookups, and the slope from the cell's corners
-    const fa = x / GX + 0.5, a0 = Math.min(NX - 2, Math.floor(fa)), ua = fa - a0;
-    const fb = Math.log(d / dn) * iLogQ, b0 = Math.min(ND - 2, Math.max(0, Math.floor(fb))), ub = fb - b0;
-    const k00 = a0 * ND + b0, k10 = k00 + ND, k01 = k00 + 1, k11 = k10 + 1;
-    const bil = (g) => (g[k00] * (1 - ua) + g[k10] * ua) * (1 - ub) + (g[k01] * (1 - ua) + g[k11] * ua) * ub;
-    const y = bil(gy), cone = bil(gc);
-    const dd = dOf(b0 + 1) - dOf(b0);
-    const sx = ((gy[k10] - gy[k00]) * (1 - ub) + (gy[k11] - gy[k01]) * ub) / GX;
-    const sd = ((gy[k01] - gy[k00]) * (1 - ua) + (gy[k11] - gy[k10]) * ua) / dd;
-    let nx = -sx, ny = 1, nz = sd;
-    const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
-    let c0, c1, c2;
-    if (cone > 4) { const t = smooth(4, 200, cone); c0 = lerp(C.fujiLow[0], C.fujiForest[0], t); c1 = lerp(C.fujiLow[1], C.fujiForest[1], t); c2 = lerp(C.fujiLow[2], C.fujiForest[2], t); }
-    else {
-      const t = bil(gf);
-      c0 = lerp(C.farField[0], C.farField2[0], t); c1 = lerp(C.farField[1], C.farField2[1], t); c2 = lerp(C.farField[2], C.farField2[2], t);
-      const town = bil(gt);
-      if (town > 0 && rng() < town * 0.8) { const k = 0.85 + 0.3 * rng(); c0 = C.farTown[0] * k; c1 = C.farTown[1] * k; c2 = C.farTown[2] * k; }
-      const hl = smooth(10, 70, y);
-      c0 = lerp(c0, C.farHill[0], hl); c1 = lerp(c1, C.farHill[1], hl); c2 = lerp(c2, C.farHill[2], hl);
-    }
-    const lit = (0.45 + 0.7 * Math.max(0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2])) * (0.95 + 0.1 * rng());
-    fld[0] = c0 * lit; fld[1] = c1 * lit; fld[2] = c2 * lit;
-    // quatUpTo, inline
-    const w = 1 + ny, ql = Math.hypot(nz, nx, w);
-    out(x, y, -d, r * 1.2, r * 0.15, r * 0.7, fld[0], fld[1], fld[2], 1, nz / ql, 0, -nx / ql, w / ql, KIND.GROUND);
-    if (out.due()) yield;
-  }
-}
-
-// ---------------------------------------------------------------------------------------------
-// More layout: shrines (on hills), temples, the golf range, platforms, the mid-distance hamlets
-// ---------------------------------------------------------------------------------------------
-const TCELL = 4300;
-function templeSite(W, i) {
-  return cget(W.misc, 't' + i, () => {
-    const r = makeRng(hashInts(W.ws, 1401, i));
-    if (r() > 0.55) return null;
-    const wx = (i + 0.2 + 0.6 * r()) * TCELL, d = 120 + 650 * Math.pow(r(), 1.4);
-    if (blocked(W, wx, d, 30) || villageAt(W, wx, d)) return null;
-    return { i, wx, d, H: 30 + 6 * r(), side: r() < 0.5 ? -1 : 1, seed: hashInts(W.ws, 1402, i) };
-  });
-}
-function templeAt(W, wx, d) {
-  if (d < 90 || d > 900) return null;
-  const i0 = Math.floor(wx / TCELL);
-  for (let i = i0 - 1; i <= i0 + 1; i++) {
-    const t = templeSite(W, i);
-    if (t && Math.abs(wx - t.wx - t.side * 12) < 48 && Math.abs(d - t.d - 4) < 26) return t;
-  }
-  return null;
-}
-const GCELL = 6400;
-function golfSite(W, i) {
-  return cget(W.misc, 'g' + i, () => {
-    const r = makeRng(hashInts(W.ws, 1501, i));
-    if (r() > 0.3) return null;
-    const wx = (i + 0.2 + 0.5 * r()) * GCELL, d = 150 + 90 * r(), len = 120 + 70 * r(), deep = 70 + 40 * r();
-    for (let u = 0; u <= 1; u += 0.25) if (blocked(W, wx + u * len, d, 8) || blocked(W, wx + u * len, d + deep, 8)) return null;
-    return { wx, d, len, deep, H: 28 + 10 * r(), seed: hashInts(W.ws, 1502, i) };
-  });
-}
-const PFCELL = 3600;
-function platformSite(W, i) {
-  return cget(W.misc, 'p' + i, () => {
-    const r = makeRng(hashInts(W.ws, 1701, i));
-    if (r() > 0.4) return null;
-    return { x0: (i + 0.1 + 0.5 * r()) * PFCELL, len: 110 + 60 * r(), seed: hashInts(W.ws, 1702, i) };
-  });
-}
-const HMCELL = 650;
-function hamlet(W, i) {
-  return cget(W.misc, 'm' + i, () => {
-    const r = makeRng(hashInts(W.ws, 1801, i));
-    if (r() > 0.5) return null;
-    const cx = (i + 0.2 + 0.6 * r()) * HMCELL, dc = 750 + 2000 * r();
-    if (lakeE(W, cx, dc) < 2) return null;
-    const n = 5 + Math.floor(14 * r()), R = 40 + 60 * r(), houses = [];
-    for (let k = 0; k < n; k++) houses.push({ wx: cx + (r() - 0.5) * 2 * R, d: dc + (r() - 0.5) * R, w: 9 + 4 * r(), dep: 7 + 3 * r(), yaw: (r() - 0.5) * 0.2, style: Math.floor(r() * 4), seed: hashInts(W.ws, 1802, i, k) });
-    return { cx, dc, R, houses };
-  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1360,7 +1543,9 @@ function* pagoda5(ctx, out, x, d, y0, o) {
 }
 
 // Trees
-function* cherry(ctx, out, x, d, y0, rng, k = 1) {
+// (season: 0 in flower; 1 in leaf; 2 turning)
+const CHERRY_LEAF = [[C.cherry, C.cherryDeep], [[0.2, 0.32, 0.12], [0.13, 0.22, 0.09]], [[0.74, 0.36, 0.12], [0.6, 0.24, 0.1]]];
+function* cherry(ctx, out, x, d, y0, rng, k = 1, season = 0) {
   const H = (6 + 3 * rng()) * k, Wc = H * (1.35 + 0.3 * rng());
   const tr = Math.max(0.18, 0.0006 * d) * k;
   const lean = (rng() - 0.5) * 0.8;
@@ -1372,7 +1557,7 @@ function* cherry(ctx, out, x, d, y0, rng, k = 1) {
     const f = lumps === 1 ? 0 : i / (lumps - 1) - 0.5;
     const lx = x + lean + f * Wc * 0.55, ly = y0 + H * (0.7 - Math.abs(f) * 0.15), ld = d + (rng() - 0.5) * Wc * 0.2;
     const lr = Wc * (lumps === 1 ? 0.5 : 0.32);
-    yield* blob(ctx, out, lx, ly, ld, lr, lr * 0.62, lr * 0.85, { n: Math.round(n / lumps), color: mix3(C.cherry, C.cherryDeep, 0.35 * rng()), rng, inner: 0.25, amb: 0.72, clump: 0.55 });
+    yield* blob(ctx, out, lx, ly, ld, lr, lr * 0.62, lr * 0.85, { n: Math.round(n / lumps), color: mix3(CHERRY_LEAF[season][0], CHERRY_LEAF[season][1], 0.35 * rng()), rng, inner: 0.25, amb: 0.72, clump: 0.55 });
   }
 }
 function* persimmon(ctx, out, x, d, y0, rng) {
@@ -1820,252 +2005,332 @@ function* egret(ctx, out, wx, y, d, o) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Placed things, shared by the bands (each draws what its own distances hold)
+// The valley: shrines, bridges, bamboo, trees by the stream, mist
 // ---------------------------------------------------------------------------------------------
-function* villages(ctx, out, W, dLo, dHi, opts = {}) {
-  const lit = litShare(ctx), night = isNight(ctx);
-  const i0 = Math.floor((ctx.x0 - 200) / VCELL), i1 = Math.floor((ctx.x0 + ctx.length + 200) / VCELL);
-  const k = opts.coarse || 1;
-  for (let i = i0; i <= i1; i++) {
-    const v = village(W, i);
-    if (!v || v.dc + v.Rd < dLo - 30 || v.dc - v.Rd > dHi + 30) continue;
-    for (const hs of v.houses) {
-      if (!inD(hs.d, dLo, dHi) || !inX(ctx, hs.wx, 15)) continue;
-      const rng = makeRng(hs.seed);
-      const y = W.H(hs.wx, hs.d);
-      const s = Math.max(0.2, detail(out, hs.d, 1.5 * k));
-      yield* jhouse(ctx, out, hs.wx - ctx.x0, hs.d, { w: hs.w, dep: hs.dep, storeys: hs.storeys, yaw: hs.yaw, style: hs.style, hip: hs.hip, y, s, rng, lit, seed: hs.seed });
-      if (opts.small && hs.koi) yield* koinobori(ctx, out, hs.wx - ctx.x0 + hs.w * 0.5 + 2, y, hs.d - hs.dep / 2 - 2.5, hashInts(hs.seed, 5));
-    }
-    for (const t of v.trees) {
-      if (!inD(t.d, dLo, dHi) || !inX(ctx, t.wx, 15)) continue;
-      yield* treeOf(ctx, out, t, t.d, W.H(t.wx, t.d) - 0.1, makeRng(t.seed));
-    }
-    // lamps along the village lane at night, and rising lanterns at level 1 (topology)
-    const ld = v.dc - v.Rd - 4;
-    if (night && inD(ld, dLo, dHi) && opts.small) {
-      for (let s = -v.R; s <= v.R; s += 30) {
-        const wx = v.cx + s;
-        if (!inX(ctx, wx, 1) || blocked(W, wx, ld, 0)) continue;
-        const y = W.H(wx, ld);
-        strut(out, wx - ctx.x0, y, -ld, wx - ctx.x0, y + 5.2, -ld, 0.08, [0.4, 0.4, 0.4], 3, 1, KIND.OTHER);
-        out(wx - ctx.x0, y + 5.3, -(ld - 0.4), 0.16, 0.12, 0.16, LAMP[0], LAMP[1], LAMP[2], 1, 0, 0, 0, 1, KIND.LIGHT, MOVE.CHASE);
-        out(wx - ctx.x0, y + 5.2, -(ld - 0.45), 0.9, 0.9, 0.4, LAMP[0], LAMP[1], LAMP[2], 0.16, 0, 0, 0, 1, KIND.LIGHT, MOVE.CHASE);
-      }
-    }
-    if ((opts.topo || 0) > 0 && night && v.houses.length > 4) yield* risingLanterns(ctx, out, W, v, dLo, dHi, opts.topo);
-  }
+// A shrine on a hillside, one chance every 900 m of pure valley, never in a side valley: a torii at
+// the foot, a long flight of stone steps straight up the face with smaller torii over it, stone
+// lanterns, and the hall in a clearing among the cedars at the top.
+const SHC = 900;
+function shrineSite(W, i) {
+  return site(W, 'shr', i, () => {
+    const r = makeRng(hashInts(W.ws, 801, i));
+    if (r() > 0.75) return null;
+    const sx = (i + 0.2 + 0.6 * r()) * SHC;
+    if (!pure(W, sx, K.VALLEY, 60)) return null;
+    const d0 = valleyFoot(W, sx);
+    if (gapAt(W, sx, d0 + 40, d0) > 0.05 || gapAt(W, sx, d0 + 120, d0) > 0.3) return null;
+    // the top of the steps: where the face has climbed 40-70 m
+    const want = 40 + 30 * r();
+    let dTop = d0 + 10;
+    while (dTop < d0 + 260 && valleyH(W, sx, dTop, d0) < want) dTop += 2;
+    return { i, sx, d0, dTop, dT: d0 - 10, H: 11 + 2 * r(), gates: 2 + Math.floor(r() * 3), seed: hashInts(W.ws, 802, i) };
+  });
 }
-function* hamlets(ctx, out, W, dLo, dHi) {
-  const lit = litShare(ctx);
-  const i0 = Math.floor((ctx.x0 - 150) / HMCELL), i1 = Math.floor((ctx.x0 + ctx.length + 150) / HMCELL);
-  for (let i = i0; i <= i1; i++) {
-    const h = hamlet(W, i);
-    if (!h) continue;
-    for (const hs of h.houses) {
-      if (!inD(hs.d, dLo, dHi) || !inX(ctx, hs.wx, 12) || blocked(W, hs.wx, hs.d, 4)) continue;
-      const rng = makeRng(hs.seed);
-      yield* jhouse(ctx, out, hs.wx - ctx.x0, hs.d, { w: hs.w, dep: hs.dep, storeys: 2, yaw: hs.yaw, style: hs.style, hip: true, y: W.H(hs.wx, hs.d), s: Math.max(0.5, detail(out, hs.d, 1.6)), rng, lit, seed: hs.seed, windows: lit > 0 });
-    }
-  }
+function shrinesAround(W, wx, m) {
+  const res = [];
+  for (let i = Math.floor((wx - m) / SHC); i <= Math.floor((wx + m) / SHC); i++) { const s = shrineSite(W, i); if (s) res.push(s); }
+  return res;
 }
-
-// The road: utility poles every 32 m carrying many wires and now and then a transformer, a street
-// lamp by night, vending machines glowing by the verge.
-function* roadside(ctx, out, W, dLo, dHi) {
-  const night = isNight(ctx), PC = 32;
-  for (const { i, wx0 } of cellsAround(ctx, PC, PC + 2)) {
-    const wx = wx0 + 3;
-    if (!roadOn(W, wx)) continue;
-    const pd = roadD(W, wx) + 3.4;
-    if (!inD(pd, dLo, dHi)) continue;
-    const y = W.H(wx, pd), x = wx - ctx.x0, z = -pd;
-    const pr = Math.max(0.15, 0.0006 * pd), cg = [0.6, 0.6, 0.58];
-    if (inX(ctx, wx, 3)) {
-      strut(out, x, y - 0.3, z, x, y + 11.5, z, pr, cg, 6, 1, KIND.MAST);
-      for (const [ay, al] of [[10.6, 1.0], [9.6, 0.8]]) strut(out, x, y + ay, z + al, x, y + ay, z - al, 0.07, [0.35, 0.35, 0.36], 2, 1, KIND.MAST);
-      if ((i % 4) === 0) for (const sz of [-1, 1]) out(x + 0.35, y + 8, z + sz * 0.35, 0.28, 0.42, 0.28, 0.5, 0.52, 0.5, 1, 0, 0, 0, 1, KIND.MAST);
-      if (night && (i % 3) === 0) {
-        strut(out, x, y + 7.5, z, x, y + 7.8, z + 1.4, 0.05, [0.4, 0.4, 0.4], 2, 1, KIND.MAST);
-        out(x, y + 7.75, z + 1.45, 0.14, 0.07, 0.14, LAMP[0], LAMP[1], LAMP[2], 1, 0, 0, 0, 1, KIND.LIGHT, MOVE.CHASE);
-        out(x, y + 7.6, z + 1.5, 0.8, 0.8, 0.4, LAMP[0], LAMP[1], LAMP[2], 0.15, 0, 0, 0, 1, KIND.LIGHT, MOVE.CHASE);
-      }
-    }
-    // the span to the next pole
-    const wn = wx + PC;
-    if (roadOn(W, wn)) {
-      const pdn = roadD(W, wn) + 3.4, yn = W.H(wn, pdn), xn = wn - ctx.x0;
-      const wr = Math.max(0.022, 0.00045 * pd);
-      for (const [ay, dz, sag, rr] of [[10.6, 0.8, 0.5, 1], [10.6, 0.25, 0.5, 1], [10.6, -0.6, 0.5, 1], [9.6, 0.6, 0.4, 1], [9.6, -0.5, 0.4, 1], [7.0, 0.15, 0.7, 2.2]]) {
-        const NS = 8;
-        for (let s = 0; s < NS; s++) {
-          const t0 = s / NS, t1 = (s + 1) / NS;
-          const ya = lerp(y, yn, t0) + ay - sag * 4 * t0 * (1 - t0), yb = lerp(y, yn, t1) + ay - sag * 4 * t1 * (1 - t1);
-          strut(out, lerp(x, xn, t0), ya, -lerp(pd, pdn, t0) + dz, lerp(x, xn, t1), yb, -lerp(pd, pdn, t1) + dz, wr * rr, [0.12, 0.12, 0.12], 1, 1, KIND.WIRE);
-        }
-      }
-    }
-    // vending machines by the verge, now and then
-    if (h01(W.ws, 1901, i) < 0.07 + 0.25 * (villageAt(W, wx, pd + 30) ? 1 : 0) && inX(ctx, wx + 8, 4)) {
-      yield* vending(ctx, out, x + 8, W.H(wx + 8, pd + 1.2), pd + 1.2, hashInts(W.ws, 1902, i));
-    }
-    if (out.due()) yield;
-  }
+// On a shrine's flight of steps (the fill paints them, so the flight shows up the face as a pale
+// stripe of treads however coarse the fill)?
+function onStair(W, wx, d) {
+  const i = Math.floor(wx / SHC);
+  for (let k = i - 1; k <= i + 1; k++) { const s = shrineSite(W, k); if (s && Math.abs(wx - s.sx) < 2.1 && d > s.d0 - 5 && d < s.dTop + 1) return true; }
+  return false;
 }
-
-// The river: cherry trees along both levees, their petals falling (MOVE.FALL). At level 1 (matter)
-// the blossom lifts off them in pale columns.
-function* riverside(ctx, out, W, dLo, dHi, matter) {
-  const PC = 9;
-  for (const { i, wx0 } of cellsAround(ctx, PC, 12)) {
-    const wx = wx0 + PC / 2;
-    const ra = riverAmt(W, wx);
-    if (ra < 0.6) continue;
-    const sakura = noise1(wx / 2600, W.ws + 1903) > 0.3;
-    const rn = riverN(W, wx), rw = riverW(W, wx);
-    for (const side of [0, 1]) {
-      const r = makeRng(hashInts(W.ws, 1904, i, side));
-      if (r() > (sakura ? 0.92 : 0.25)) continue;
-      const d = side ? rn + rw + 5 : rn - 5, tx = wx0 + r() * PC * 0.5;
-      if (!inD(d, dLo, dHi) || !inX(ctx, tx, 12)) continue;
-      const y = W.H(tx, d);
-      if (sakura) yield* cherry(ctx, out, tx - ctx.x0, d, y, r);
-      else yield* treeOf(ctx, out, { wx: tx, type: r() < 0.5 ? 'pine' : 'broad' }, d, y, r);
-      if (sakura) {
-        // petals: falling through a 16 m slab of air round the tree
-        for (let k = 0; k < 7; k++) {
-          const px = tx + (r() - 0.5) * 12, pd = d + (r() - 0.5) * 10;
-          if (!inX(ctx, px, 0)) { r(); continue; }
-          const pr = Math.max(0.07, 0.0011 * pd);
-          out(px - ctx.x0, -3.4 + 16 * r(), -pd, pr, pr, pr, 0.8, 0.68, 0.74, 0.9, 0, 0, 0, 1, KIND.OTHER, MOVE.FALL);
-        }
-        if (matter > 0 && h01(W.ws, 1905, i * 2 + side) < 0.22) {
-          // the blossom rising off the tree in a column, spreading a little as it goes
-          const m = 22;
-          for (let k = 0; k < m; k++) {
-            const f = (k + r()) / m, sp = 2.5 + 4 * f;
-            const c = mix3(C.cherry, [0.8, 0.76, 0.78], f);
-            out(tx - ctx.x0 + (r() - 0.5) * sp, y + 9 + f * 90 * matter, -(d + (r() - 0.5) * sp * 0.6), 0.9 + 1.2 * f, 0.9 + 1.2 * f, 0.8 + f, c[0], c[1], c[2], 0.75 - 0.4 * f, 0, 0, 0, 1, KIND.SURREAL, MOVE.VAPOUR);
-          }
-        }
-      }
-    }
-    if (out.due()) yield;
+// Kept clear of trees: the steps and the hall's clearing.
+function shrineClear(W, wx, d, m = 0) {
+  const i = Math.floor(wx / SHC);
+  for (let k = i - 1; k <= i + 1; k++) {
+    const s = shrineSite(W, k);
+    if (!s) continue;
+    const dx = Math.abs(wx - s.sx);
+    if (dx < 9 + m && d > s.d0 - 14 - m && d < s.dTop + 2) return true;
+    if (dx < 14 + m && d > s.dTop - 3 && d < s.dTop + 20) return true;
   }
+  return false;
 }
-
-// Shrines: a torii at the foot of a hill, stone lanterns along the approach, stone steps climbing
-// into a grove of cedars, a small hall at the top.
 function* shrines(ctx, out, W, dLo, dHi) {
   const night = isNight(ctx);
-  const i0 = Math.floor((ctx.x0 - 300) / HILLCELL), i1 = Math.floor((ctx.x0 + ctx.length + 300) / HILLCELL);
-  for (let i = i0; i <= i1; i++) {
-    const h = hillSite(W, i);
-    if (!h || !h.shrine) continue;
-    const r = makeRng(hashInts(h.seed, 3));
-    const wx = h.wx + (r() - 0.5) * h.rx * 0.3;
-    const dFoot = h.dc - h.rd * 0.93, dTop = h.dc - h.rd * 0.22;
-    const x = wx - ctx.x0;
-    if (!inX(ctx, wx, 40)) continue;
-    // the torii and the lanterns in front of it
-    const dT = dFoot - 6, yT = W.H(wx, dT);
-    if (inD(dT, dLo, dHi)) yield* torii(ctx, out, x, yT, dT, 7.5 + 2 * r());
-    for (const dd of [dT - 12, dT - 3, dT + 8]) {
+  for (const s of shrinesAround(W, ctx.x0 + ctx.length / 2, ctx.length / 2 + 30)) {
+    if (!inX(ctx, s.sx, 30)) continue;
+    const x = s.sx - ctx.x0, r = makeRng(s.seed);
+    const go = groveOut(out, 2 * (s.i & 1) + 1);
+    // the great torii at the foot, and stone lanterns before it
+    if (inD(s.dT, dLo, dHi)) yield* torii(ctx, go, x, W.H(s.sx, s.dT), s.dT, s.H);
+    for (const dd of [s.dT - 7, s.dT + 4]) {
       if (!inD(dd, dLo, dHi)) continue;
-      for (const sg of [-1, 1]) yield* lantern(ctx, out, x + sg * 3.4, W.H(wx + sg * 3.4, dd), dd, night);
+      for (const sg of [-1, 1]) yield* lantern(ctx, go, x + sg * 3.6, W.H(s.sx + sg * 3.6, dd), dd, night, 1.5);
     }
-    // the steps: stone treads and dark risers lying on the slope
-    const s = Math.max(0.3, detail(out, (dFoot + dTop) / 2, 1.3));
-    for (let dd = dFoot - 4; dd < dTop; dd += s * 1.2) {
+    // the steps: each one a pale tread and a darker riser, lying up the face; stone lanterns
+    // along both sides; smaller torii over the flight
+    const ps = Math.max(0.55, detail(out, (s.d0 + s.dTop) / 2, 1.1));
+    for (let dd = s.d0 - 4; dd < s.dTop; dd += ps) {
       if (!inD(dd, dLo, dHi)) continue;
-      const y = W.H(wx, dd), tread = Math.floor(dd / 0.7) % 2 === 0;
-      const c = jitter(tread ? C.stone : mul3(C.stone, 0.6), ctx.rng, 0.05);
-      for (let u = -1.2; u <= 1.21; u += Math.max(0.6, s * 1.2)) out(x + u, y + 0.25, -dd, Math.max(0.45, s * 0.8), 0.15, s * 0.8, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
+      const y0 = W.H(s.sx, dd), y1 = W.H(s.sx, dd + ps), rise = Math.max(0.05, y1 - y0);
+      const cr = jitter(C.stone, ctx.rng, 0.05), ct = mul3(C.stone, 1.3);
+      for (let u = -1.8; u <= 1.81; u += 0.6) {
+        out(x + u, y0 + rise * 0.5 + 0.15, -(dd + ps * 0.5), 0.5, rise * 0.4 + 0.08, 0.08, cr[0] * 0.8, cr[1] * 0.8, cr[2] * 0.8, 1, 0, 0, 0, 1, KIND.GROUND);
+        out(x + u, y1 + 0.12, -(dd + ps * 0.75), 0.5, 0.06, ps * 0.3, ct[0], ct[1], ct[2], 1, 0, 0, 0, 1, KIND.GROUND);
+      }
       if (out.due()) yield;
     }
-    // cedars flanking the steps (each from its own hash, so every band and chunk agrees)
-    let ci = 0;
-    for (let dd = dFoot + 2; dd < dTop + 10; dd += 8, ci++) {
-      for (const sg of [-1, 1]) {
-        const cr = makeRng(hashInts(h.seed, 5, ci, sg));
-        const tx = wx + sg * (4.5 + 2.5 * cr()), td = dd + (cr() - 0.5) * 3;
-        if (!inD(td, dLo, dHi) || !inX(ctx, tx, 6)) continue;
-        yield* conifer(ctx, out, tx - ctx.x0, td, { rng: cr, height: 20 + 8 * cr(), width: 5 + 2 * cr(), color: C.cedar, y: W.H(tx, td) - 0.2 });
-      }
+    for (let k = 0, dd = s.d0 + 6; dd < s.dTop - 4; dd += 11, k++) {
+      if (!inD(dd, dLo, dHi)) continue;
+      for (const sg of [-1, 1]) yield* lantern(ctx, go, x + sg * 2.5, W.H(s.sx, dd) + 0.1, dd, night, 1.3);
     }
-    // the hall
-    const dH = dTop + 6;
+    for (let k = 0; k < s.gates; k++) {
+      const dd = s.d0 + (k + 0.6) / (s.gates + 0.4) * (s.dTop - s.d0);
+      if (inD(dd, dLo, dHi)) yield* torii(ctx, go, x, W.H(s.sx, dd) - 0.2, dd, 5.2, KIND.BUILDING);
+    }
+    // the hall in its clearing, and the gravel before it
+    const dH = s.dTop + 8;
     if (inD(dH, dLo, dHi)) {
-      const y = W.H(wx, dH);
-      yield* jhouse(ctx, out, x, dH, { w: 8, dep: 7, storeys: 1, yaw: 0, style: 1, hip: false, y, s: Math.max(0.2, detail(out, dH, 1.5)), rng: makeRng(hashInts(h.seed, 6)), roofCol: h01(h.seed, 7, 1) < 0.5 ? [0.32, 0.5, 0.44] : [0.3, 0.2, 0.15], windows: false, seed: h.seed });
+      const y = W.H(s.sx, s.dTop + 1);
+      const sr = Math.max(0.3, detail(out, dH, 1.6));
+      for (let u = -9; u <= 9; u += 2.4) out(x + u, y + 0.1, -(s.dTop + 1.5), 1.5, 0.1, 1.5, C.gravel[0], C.gravel[1], C.gravel[2], 1, 0, 0, 0, 1, KIND.GROUND);
+      yield* jhouse(ctx, go, x, dH, { w: 10, dep: 8, storeys: 1, yaw: 0, style: 1, hip: false, y, s: sr, rng: makeRng(hashInts(s.seed, 6)), roofCol: h01(s.seed, 7, 1) < 0.5 ? [0.3, 0.48, 0.42] : [0.3, 0.2, 0.15], windows: false, seed: s.seed });
+      yield* torii(ctx, go, x, y, s.dTop + 2.5, 4.6);
+      if (night) for (const sg of [-1, 1]) yield* lantern(ctx, go, x + sg * 4, y, s.dTop + 3, true, 1.2);
+    }
+    // a priest climbing the steps, a visitor praying at the top, a maiden sweeping at the foot
+    const pd = s.d0 + (s.dTop - s.d0) * (0.25 + 0.4 * r());
+    if (inD(pd, dLo, dHi)) yield* person(ctx, out, s.sx + 0.4, W.H(s.sx, pd) + 0.15, pd, { what: 'priest', k: figK(pd) * 1.1, yaw: 1.57, pose: 'walk', top: WHITE, robe: [0.42, 0.24, 0.5], hat: 'cap', hatC: HAIR, tool: 'staff' });
+    const md = s.dT + 3;
+    if (inD(md, dLo, dHi) && r() < 0.8) yield* person(ctx, out, s.sx + 3 + 3 * r(), W.H(s.sx, md), md, { what: 'miko', k: figK(md), yaw: -1.57 + (r() - 0.5), pose: 'stoop', top: WHITE, robe: C.vermilion, longHair: true, tool: 'broom', arms: 'fwd' });
+    if (inD(s.dTop + 3, dLo, dHi)) yield* person(ctx, out, s.sx - 1.5, W.H(s.sx, s.dTop + 1), s.dTop + 3, { what: 'prayer', k: figK(s.dTop) * 1.1, yaw: 1.57, pose: 'bow', top: SHIRTS[Math.floor(r() * SHIRTS.length)], arms: 'pray' });
+  }
+}
+
+// A red arched footbridge over the side valley's stream, its deck along the line, so the window
+// sees the arch side on: a curved deck, vermilion posts and rails, a path to either end.
+function* bridges(ctx, out, W, dLo, dHi) {
+  for (const { i } of cellsAround(ctx, GAPC, GAPC)) {
+    const G = gapSite(W, i);
+    if (!G || !G.bridge || !inX(ctx, G.gx, 40)) continue;
+    if (wOf(W, G.gx, K.VALLEY) < 0.999) continue;
+    const d0 = valleyFoot(W, G.gx), bd = streamD(W, G.gx, d0) + streamW(W, G.gx) / 2 + 22 + 10 * h01(G.seed, 1, 1);
+    if (!inD(bd, dLo - 6, dHi + 6)) continue;
+    const bx = sideX(G, bd) - ctx.x0, span = 15, rise = 2.4, yb = W.H(bx + ctx.x0 - span / 2 - 2, bd) + 0.4;
+    const go = groveOut(out, 1 + 2 * (i & 1)), r = Math.max(0.08, 0.0006 * bd), n = 14;
+    const Y = (t) => yb + rise * Math.sin(Math.PI * t);
+    for (let k = 0; k < n; k++) {
+      const t0 = k / n, t1 = (k + 1) / n, xa = bx - span / 2 + span * t0, xb = bx - span / 2 + span * t1;
+      // the deck, both its edges, and the dark beam under it
+      for (const dz of [-0.9, 0, 0.9]) strutM(go, xa, Y(t0), -(bd + dz), xb, Y(t1), -(bd + dz), dz ? 0.12 : 0.5, mul3(C.timber, 1.4), 1, KIND.BUILDING, 0);
+      strutM(go, xa, Y(t0) - 0.35, -(bd - 1), xb, Y(t1) - 0.35, -(bd - 1), 0.22, C.vermilion, 1, KIND.BUILDING, 0);
+      for (const dz of [-1.05, 1.05]) strutM(go, xa, Y(t0) + 1.05, -(bd + dz), xb, Y(t1) + 1.05, -(bd + dz), Math.max(r, 0.08), C.vermilion, 1, KIND.BUILDING, 0);
+      if (k % 2 === 0) for (const dz of [-1.05, 1.05]) strutM(go, xa, Y(t0), -(bd + dz), xa, Y(t0) + 1.1, -(bd + dz), Math.max(r, 0.08), C.vermilion, 1, KIND.BUILDING, 0);
+    }
+    for (const sg of [-1, 1]) {
+      const px = bx + sg * span / 2;
+      for (const dz of [-1.05, 1.05]) strutM(go, px, Y(0) - 0.6, -(bd + dz), px, Y(0) + 1.4, -(bd + dz), 0.14, C.vermilion, 2, KIND.BUILDING, 0);
+      // the path off each end along the valley floor
+      for (let u = 0; u < 24; u += 1.2) { const wx = px + sg * u + ctx.x0; out(px + sg * u, W.H(wx, bd) + 0.06, -bd, 0.9, 0.05, 0.9, C.path[0], C.path[1], C.path[2], 1, 0, 0, 0, 1, KIND.GROUND); }
+    }
+    // somebody crossing, or stopped to look at the water
+    if (h01(G.seed, 3, 1) < 0.7) yield* person(ctx, out, bx + ctx.x0 + 2, Y(0.62) + 0.1, bd - 0.2, { what: 'bridge', k: figK(bd), yaw: -1.2, pose: 'stand', top: SHIRTS[G.i & 3], umbrella: h01(G.seed, 4, 1) < 0.4 ? UMBRELLAS[G.i % 5] : null });
+    if (out.due()) yield;
+  }
+}
+
+// Bamboo at the foot of the valley's hillside, in groves, drawn whole near the line.
+function* bambooFoot(ctx, out, W, dLo, dHi) {
+  for (const { i, wx0 } of cellsAround(ctx, 9, 12)) {
+    const wx = wx0 + 4.5;
+    if (wOf(W, wx, K.VALLEY) < 0.6) continue;
+    const d0 = valleyFoot(W, wx);
+    if (d0 > 130) continue;
+    for (let j = 0; j < 2; j++) {
+      const r = makeRng(hashInts(W.ws, 831, i, j));
+      const d = d0 + 2 + j * 8 + 4 * r(), tx = wx + (r() - 0.5) * 6;
+      if (!inD(d, dLo, dHi) || !inX(ctx, tx, 8)) continue;
+      if (noise2(tx / 70, d / 40, W.ws + 651) < 0.5 || gapAt(W, tx, d, d0) > 0.3 || shrineClear(W, tx, d, 6)) continue;
+      yield* bamboo(ctx, groveOut(out, 1 + 2 * ((i + j) & 1)), tx - ctx.x0, d, { rng: r, height: 11 + 5 * r(), width: 8 + 4 * r(), y: W.H(tx, d) - 0.2, n: Math.max(8, Math.round(treeSplats(out, d, 12) * 0.7)) });
     }
   }
 }
 
-// Temples: a five-storey pagoda among pines beside the main hall. At level 1 (scale), a temple in
-// the mid band grows its pagoda to fifty storeys.
-function* temples(ctx, out, W, dLo, dHi, scale) {
-  const i0 = Math.floor((ctx.x0 - 200) / TCELL), i1 = Math.floor((ctx.x0 + ctx.length + 200) / TCELL);
-  for (let i = i0; i <= i1; i++) {
-    const t = templeSite(W, i);
-    if (!t) continue;
-    const r = makeRng(t.seed);
-    if (inD(t.d, dLo, dHi) && inX(ctx, t.wx, 30)) {
-      const y = W.H(t.wx, t.d), s = Math.max(0.2, detail(out, t.d, 1.3));
-      const tall = scale > 0 && t.d >= 300;
-      yield* pagoda5(ctx, out, t.wx - ctx.x0, t.d, y - 0.3, tall ? { H: 320 * scale + 40, tiers: 50, s: Math.max(s, 1.2), kind: KIND.SURREAL, rng: r } : { H: t.H, tiers: 5, s, rng: r });
-    }
-    const hx = t.wx + t.side * 26, hd = t.d + 6;
-    if (inD(hd, dLo, dHi) && inX(ctx, hx, 20)) {
-      yield* jhouse(ctx, out, hx - ctx.x0, hd, { w: 17, dep: 13, storeys: 1, yaw: 0, style: 1, hip: true, y: W.H(hx, hd), s: Math.max(0.22, detail(out, hd, 1.4)), rng: makeRng(hashInts(t.seed, 2)), windows: false, seed: t.seed });
-    }
-    for (let k = 0; k < 7; k++) {
-      const pr = makeRng(hashInts(t.seed, 3, k));
-      const px = t.wx + (pr() - 0.5) * 80, pd = t.d - 14 + pr() * 34;
-      if (!inD(pd, dLo, dHi) || !inX(ctx, px, 10) || Math.abs(px - t.wx) < 6 || Math.abs(px - hx) < 11) continue;
-      yield* pine(ctx, out, px - ctx.x0, pd, W.H(px, pd), pr);
-    }
+// Trees by the stream and the lane: the season's colour close to the line (cherry in spring, maples
+// in autumn), cedars, pines and persimmons; each its own grove group by its place.
+function* streamTrees(ctx, out, W, dLo, dHi, matter = 0) {
+  for (const { i, wx0 } of cellsAround(ctx, 26, 14)) {
+    const r = makeRng(hashInts(W.ws, 841, i));
+    if (r() > 0.55) continue;
+    const wx = wx0 + 26 * r(), k = kindAt(W, wx);
+    if (k === K.COAST || k === K.TOWN) continue;
+    let d;
+    if (k === K.VALLEY) { const d0 = valleyFoot(W, wx), sd = streamD(W, wx, d0), sw = streamW(W, wx); d = r() < 0.5 ? sd - sw / 2 - 3 - 3 * r() : sd + sw / 2 + 3 + Math.max(0, d0 - sd - 10) * r(); }
+    else { d = 27.5 + 2.5 * r(); if (r() < 0.5) continue; }
+    if (!inD(d, dLo, dHi) || !inX(ctx, wx, 10) || (k === K.VALLEY && shrineClear(W, wx, d + 60, 20))) continue;
+    const se = seasonAt(W, wx), u = r(), y = W.H(wx, d);
+    const sp = se === 0 ? (u < 0.6 ? 'cherry' : u < 0.8 ? 'pine' : 'cedar') : se === 2 ? (u < 0.6 ? 'maple' : u < 0.8 ? 'persimmon' : 'cedar') : (u < 0.3 ? 'maple' : u < 0.55 ? 'cherry' : u < 0.8 ? 'pine' : 'cedar');
+    const go = groveOut(out, placedGroup(sp === 'pine' || sp === 'cedar', wx, d));
+    const x = wx - ctx.x0;
+    if (sp === 'cherry') {
+      yield* cherry(ctx, go, x, d, y, r, 1.2, se);
+      if (matter > 0 && h01(W.ws, 1905, i) < 0.3) {
+        // the blossom rising off the tree in a column, spreading a little as it goes
+        for (let k = 0; k < 22; k++) {
+          const f = (k + r()) / 22, sp2 = 2.5 + 4 * f, c = mix3(C.cherry, [0.8, 0.76, 0.78], f);
+          out(x + (r() - 0.5) * sp2, y + 9 + f * 90 * matter, -(d + (r() - 0.5) * sp2 * 0.6), 0.9 + 1.2 * f, 0.9 + 1.2 * f, 0.8 + f, c[0], c[1], c[2], 0.75 - 0.4 * f, 0, 0, 0, 1, KIND.SURREAL, MOVE.VAPOUR);
+        }
+      }
+    } else if (sp === 'maple') yield* maple(ctx, go, x, d, y, r, se);
+    else if (sp === 'persimmon') yield* persimmon(ctx, go, x, d, y, r);
+    else if (sp === 'pine') yield* pine(ctx, go, x, d, y, r);
+    else yield* sugi(ctx, go, x, d, y, r, 20 + 8 * r());
   }
 }
 
-// Hills: tea clipped into rounded rows following the contours; cedars and broadleaves standing out
-// of the wooded crowns; bamboo on the lower flanks.
-function* hills(ctx, out, W, dLo, dHi) {
-  const i0 = Math.floor((ctx.x0 - 260) / HILLCELL), i1 = Math.floor((ctx.x0 + ctx.length + 260) / HILLCELL);
-  for (let i = i0; i <= i1; i++) {
-    const h = hillSite(W, i);
-    if (!h || h.dc - h.rd > dHi || h.dc + h.rd < dLo) continue;
-    if (h.wx + h.rx < ctx.x0 - 5 || h.wx - h.rx > ctx.x0 + ctx.length + 5) continue;
-    yield* hillSkin(ctx, out, W, h, dLo, dHi);
-    if (h.tea) yield* teaRows(ctx, out, W, h, dLo, dHi);
-    // emergent trees on the wooded part (each from its own hash, so every band and chunk agrees)
-    const nT = Math.round(h.rx * h.rd / 900);
-    for (let k = 0; k < nT; k++) {
-      const r = makeRng(hashInts(h.seed, 9, k));
-      const a = r() * Math.PI * 2, q = Math.sqrt(r()) * 0.85;
-      const tx = h.wx + Math.sin(a) * h.rx * q, td = h.dc - Math.cos(a) * h.rd * q;
-      const kind = r();
-      if (!inD(td, dLo, dHi) || !inX(ctx, tx, 10)) continue;
-      const hl = hillAt(W, tx, td);
-      if (h.tea && hl.hh < h.Hh * 0.8) continue;
-      const y = W.H(tx, td) + 4;
-      if (kind < 0.5) yield* conifer(ctx, out, tx - ctx.x0, td, { rng: r, height: 16 + 8 * r(), width: 4.5 + 2 * r(), color: C.cedar, y });
-      else yield* blob(ctx, moveOut(out, MOVE.BEAT), tx - ctx.x0, y + 7, td, 6 + 3 * r(), 4 + 2 * r(), 5, { n: Math.max(6, Math.round(treeSplats(out, td, 12) * 0.8)), color: jitter(C.wood, r, 0.15), rng: r, kind: KIND.HEDGE, inner: 0.35 });
-    }
-    // bamboo groves at the foot, facing the line
-    const nb = Math.round(h.rx / 50);
-    for (let k = 0; k < nb; k++) {
-      const r = makeRng(hashInts(h.seed, 10, k));
-      const a = (r() - 0.5) * 2.2, q = 0.92 + 0.1 * r();
-      const tx = h.wx + Math.sin(a) * h.rx * q, td = h.dc - Math.cos(a) * h.rd * q;
-      if (!inD(td, dLo, dHi) || !inX(ctx, tx, 10) || r() < 0.35) continue;
-      yield* bamboo(ctx, out, tx - ctx.x0, td, { rng: r, height: 10 + 5 * r(), width: 7 + 5 * r(), y: W.H(tx, td) - 0.2 });
+// The streams' water, drawn over the fill: the main stream along the valley floor and the side
+// streams down the side valleys, with pale gravel at the edges and the light catching ripples (lines
+// along the flow, which survive the blur).
+function* streamWater(ctx, out, W, dLo, dHi) {
+  const x0 = ctx.x0, L = ctx.length;
+  const put = (x, y, d, sx, sz, wx, k) => {
+    const g = noise2(wx / 7, d / 1.5 + k, W.ws + 691);
+    const c = jitter(mix3(C.stream, C.streamLit, smooth(0.5, 0.85, g)), ctx.rng, 0.05);
+    out(x, y, -d, sx, 0.03, sz, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
+  };
+  const st = Math.max(0.7, dLo * 0.015);
+  for (let x = st / 2; x < L; x += st) {
+    const wx = x0 + x;
+    if (wOf(W, wx, K.VALLEY) < 0.5) continue;
+    const d0 = valleyFoot(W, wx), sd = streamD(W, wx, d0), sw = streamW(W, wx);
+    if (!inD(sd, dLo, dHi)) continue;
+    const y = W.H(wx, sd) + 0.06, n = Math.max(2, Math.ceil(sw / (st * 1.1)));
+    for (let k = 0; k < n; k++) { const dd = sd - sw / 2 + (k + 0.5) * sw / n; put(x, y, dd, st * 0.8, sw / n * 0.7, wx, k); }
+    for (const sg of [-1, 1]) { const c = jitter(C.pebble, ctx.rng, 0.12); out(x, y + 0.06, -(sd + sg * (sw / 2 + 0.25)), st * 0.7, 0.06, 0.35, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND); }
+    if (out.due()) yield;
+  }
+  for (const { i } of cellsAround(ctx, GAPC, GAPC)) {
+    const G = gapSite(W, i);
+    if (!G || wOf(W, G.gx, K.VALLEY) < 0.5) continue;
+    const d0 = valleyFoot(W, G.gx), sd = streamD(W, G.gx, d0) + streamW(W, G.gx) / 2;
+    for (let d = Math.max(sd, dLo); d < Math.min(dHi, d0 + 600); d += Math.max(0.6, d * 0.012)) {
+      const wx = sideX(G, d), x = wx - x0;
+      if (x < 0 || x >= L) continue;
+      const hw = 1.3 + 0.004 * d;
+      put(x, W.H(wx, d) + 0.06, d, hw * 0.9, Math.max(0.5, d * 0.009), wx, 0);
+      if (out.due()) yield;
     }
   }
 }
+// Mist lying in the valley's woods and drifting up the side valleys (MOVE.VAPOUR).
+function* mist(ctx, out, W, dLo, dHi, cell) {
+  for (const { i, wx0 } of cellsAround(ctx, cell, cell)) {
+    const r = makeRng(hashInts(W.ws, 851, i, cell));
+    const wx = wx0 + cell * r();
+    if (wOf(W, wx, K.VALLEY) < 0.7 || noise1(wx / 1800, W.ws + 852) < 0.42) continue;
+    const G = gapSite(W, Math.floor(wx / GAPC));
+    if (!G) continue;
+    const d0 = valleyFoot(W, G.gx), d = d0 + 40 + 500 * Math.pow(r(), 1.3), mx = sideX(G, d) + (r() - 0.5) * 30;
+    if (!inD(d, dLo, dHi) || !inX(ctx, mx, 0)) continue;
+    const y = W.H(mx, d) + 4 + 8 * r(), s = (10 + 14 * r()) * Math.max(1, d / 250);
+    const c = mix3(C.mist, [0.8, 0.8, 0.8], r());
+    for (let k = 0; k < 3; k++) out(mx - ctx.x0 + (k - 1) * s * 0.9, y + (r() - 0.5) * s * 0.15, -(d + (r() - 0.5) * s * 0.3), s * (0.7 + 0.4 * r()), s * 0.2, s * 0.5, c[0], c[1], c[2], 0.14 + 0.1 * r(), 0, 0, 0, 1, KIND.OTHER, MOVE.VAPOUR);
+  }
+  if (out.due()) yield;
+}
+
+// Farmhouses: in the side valleys and on the terraces. Heavy roofs, thatched or tiled.
+const FHC = 230;
+function farmSite(W, i) {
+  return site(W, 'farm', i, () => {
+    const r = makeRng(hashInts(W.ws, 861, i));
+    if (r() > 0.6) return null;
+    let wx = (i + 0.2 + 0.6 * r()) * FHC;
+    const k = kindAt(W, wx);
+    if (wOf(W, wx, k) < 0.9) return null;
+    let d;
+    if (k === K.VALLEY) {
+      const G = gapSite(W, Math.floor(wx / GAPC));
+      if (!G) return null;
+      const d0 = valleyFoot(W, G.gx);
+      d = d0 + 30 + 60 * r(); wx = G.gx + (r() < 0.5 ? -1 : 1) * (14 + 10 * r());
+      if (gapAt(W, wx, d, d0) < 0.8) return null;
+    } else if (k === K.TERRACE) {
+      const row = W.trows[2 + Math.floor(r() * 6)];
+      if (!row) return null;
+      d = row.D + terrWave(W, wx) + 6;
+      if (teaBump(W, wx, d).h > 0.5) return null;
+    } else return null;
+    return { wx, d, k, w: 10 + 4 * r(), dep: 8 + 2 * r(), thatch: r() < 0.45, seed: hashInts(W.ws, 862, i) };
+  });
+}
+function* farms(ctx, out, W, dLo, dHi) {
+  const lit = litShare(ctx);
+  for (const { i } of cellsAround(ctx, FHC, 40)) {
+    const f = farmSite(W, i);
+    if (!f || !inD(f.d, dLo - 8, dHi + 8) || !inX(ctx, f.wx, 16)) continue;
+    const r = makeRng(f.seed), y = W.H(f.wx, f.d);
+    const go = groveOut(out, placedGroup(false, f.wx, f.d) ^ 1);
+    yield* jhouse(ctx, go, f.wx - ctx.x0, f.d, { w: f.w, dep: f.dep, storeys: f.thatch ? 1 : 2, yaw: (r() - 0.5) * 0.1, style: f.thatch ? 1 : Math.floor(r() * 2), hip: true, y, s: Math.max(0.28, detail(out, f.d, 1.9)), rng: r, lit, seed: f.seed, roofCol: f.thatch ? C.thatch : null, thick: f.thatch });
+    // a persimmon by the house and, in spring, carp streamers
+    const tx = f.wx + f.w * 0.5 + 4, td = f.d - 2;
+    if (inD(td, dLo, dHi)) yield* persimmon(ctx, groveOut(out, placedGroup(false, tx, td)), tx - ctx.x0, td, W.H(tx, td), r);
+    if (seasonAt(W, f.wx) === 0 && r() < 0.6) yield* koinobori(ctx, out, f.wx - ctx.x0 - f.w * 0.5 - 3, W.H(f.wx - f.w * 0.5 - 3, f.d - 4), f.d - 4, hashInts(f.seed, 5));
+    // smoke from the hearth (MOVE.VAPOUR), now and then
+    if (r() < 0.4) for (let k = 0; k < 5; k++) out(f.wx - ctx.x0 + 1 + k * 0.6, y + 7 + k * 1.6, -f.d, 0.8 + 0.4 * k, 0.8 + 0.3 * k, 0.8, 0.7, 0.7, 0.7, 0.35 - 0.05 * k, 0, 0, 0, 1, KIND.OTHER, MOVE.VAPOUR);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Terraces and tea
+// ---------------------------------------------------------------------------------------------
+// The terrace risers: each a grassy face a metre or so high with almost no area on the map, so the
+// fill leaves it out; drawn here as upright pieces along the riser, a lit lip along its top (the
+// bund) and a dark edge where it meets the water below.
+function* terraceRisers(ctx, out, W, dLo, dHi) {
+  const x0 = ctx.x0, L = ctx.length, rows = W.trows;
+  for (let k = 0; k < rows.length; k++) {
+    const q = rows[k];
+    if (q.D + 6 < dLo || q.D - 6 > dHi) continue;
+    const st = Math.max(0.6, q.D * 0.01) / Math.min(1, Math.sqrt(out.density));
+    for (let x = st / 2; x < L; x += st) {
+      const wx = x0 + x;
+      if (wOf(W, wx, K.TERRACE) < 0.5) continue;
+      const D = q.D + terrWave(W, wx);
+      if (!inD(D, dLo, dHi) || teaBump(W, wx, D).h > 0.4) continue;
+      const yb = W.H(wx, D - 0.2), yt = W.H(wx, D + 0.9), rise = yt - yb;
+      if (rise < 0.2) continue;
+      const f = terrField(W, k, wx), wet = k > 0 && terrField(W, k - 1, wx).t === RP.WATER;
+      const g = noise2(wx / 9, k * 3.7, W.ws + 671);
+      const c = jitter(mix3(C.riser, f.t === RP.STUBBLE || f.t === RP.GOLD ? C.grassDry : C.bundLit, 0.35 * g), ctx.rng, 0.1);
+      out(x, (yb + yt) / 2, -(D + 0.35), st * 0.72, rise * 0.34, 0.35, c[0] * 0.85, c[1] * 0.85, c[2] * 0.85, 1, 0, 0, 0, 1, KIND.GROUND);
+      const lp = mul3(C.bundLit, 1.1);
+      out(x, yt + 0.06, -(D + 0.85), st * 0.72, 0.08, 0.3, lp[0], lp[1], lp[2], 1, 0, 0, 0, 1, KIND.GROUND);
+      if (wet) out(x, yb + 0.03, -(D - 0.25), st * 0.72, 0.05, 0.12, 0.12, 0.16, 0.1, 1, 0, 0, 0, 1, KIND.GROUND);
+      if (out.due()) yield;
+    }
+  }
+}
+// Rice drying on racks (hasa) on the stubble rows in autumn: a long rail on poles, hung with sheaves.
+function* hasa(ctx, out, W, dLo, dHi) {
+  const so = moveOut(out, MOVE.STILL);
+  for (const { i, wx0 } of cellsAround(ctx, 40, 20)) {
+    const r = makeRng(hashInts(W.ws, 881, i));
+    if (r() > 0.35) continue;
+    const wx = wx0 + 40 * r();
+    if (wOf(W, wx, K.TERRACE) < 0.9 || seasonAt(W, wx) !== 2) continue;
+    const k = 1 + Math.floor(r() * 6), q = W.trows[k];
+    if (!q || terrField(W, k, wx).t !== RP.STUBBLE) continue;
+    const d = q.D + terrWave(W, wx) + 3;
+    if (!inD(d, dLo, dHi) || !inX(ctx, wx, 12)) continue;
+    const len = 9 + 6 * r(), y = W.H(wx, d), x = wx - ctx.x0, pr = Math.max(0.06, 0.0007 * d);
+    for (let u = 0; u <= len; u += len / 3) strutM(so, x + u, y - 0.1, -d, x + u, y + 2.2, -d, pr, WOODC, 2, KIND.OTHER, MOVE.STILL);
+    strutM(so, x, y + 2.0, -d, x + len, y + 2.0, -d, pr, WOODC, 4, KIND.OTHER, MOVE.STILL);
+    const sh = Math.max(0.35, detail(out, d, 1.2));
+    for (let u = sh * 0.6; u < len; u += sh * 1.2) { const c = jitter(C.riceGold, r, 0.1); so(x + u, y + 1.35, -d, sh * 0.62, 0.62, 0.3, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER); }
+    if (out.due()) yield;
+  }
+}
+// Tea clipped into rounded rows following a hill's contours (a dark green corduroy), each row a
+// chorus group so the stripes answer the beat in turns; frost fans on poles over the rows.
 function* teaRows(ctx, out, W, h, dLo, dHi) {
-  const pitch = 2.4, AMt = 2.1;
-  const qTop = hillContour(0.8), qBot = hillContour(0.04);
+  const pitch = 2.3, AMt = 2.1;
+  const qTop = hillContour(h.wood ? 0.6 : 0.97), qBot = hillContour(0.03);
   const nRows = Math.max(2, Math.floor(((qBot - qTop) * h.rd) / pitch));
   const s = Math.max(0.45, detail(out, h.dc, 1.25));
   const ds = s * 1.3;
@@ -2073,6 +2338,7 @@ function* teaRows(ctx, out, W, h, dLo, dHi) {
     const q = qBot - ((k + 0.5) / nRows) * (qBot - qTop);
     const arc = ((h.rx + h.rd) / 2) * q * 2 * AMt;
     const m = Math.max(4, Math.round(arc / ds));
+    const mv = chorus(k & 7);
     for (let i = 0; i < m; i++) {
       const a = ((i + 0.5) / m * 2 - 1) * AMt;
       const sa = Math.sin(a), ca = Math.cos(a);
@@ -2080,567 +2346,532 @@ function* teaRows(ctx, out, W, h, dLo, dHi) {
       if (!inD(pd, dLo, dHi)) continue;
       const x = px - ctx.x0;
       if (!(x >= 0 && x < ctx.length)) continue;
+      if (wOf(W, px, K.TERRACE) < 0.5) continue;
       const y = W.H(px, pd);
-      const tx = ca * h.rx, tz = sa * h.rd;          // along the row (splat space: x, z = -d ... d grows with -cos)
+      const tx = ca * h.rx, tz = sa * h.rd;
       const qq = quatDir(tx, 0, -tz);
       const lit = 0.65 + 0.35 * Math.max(0, ca) + 0.15 * Math.max(0, -sa);
       const c = jitter(mul3(mix3(C.teaRow, C.teaLit, 0.5 + 0.5 * ca), lit), ctx.rng, 0.08);
-      out(x, y + 0.55, -pd, ds * 0.8, 0.55, 0.85, c[0], c[1], c[2], 1, qq[0], qq[1], qq[2], qq[3], KIND.HEDGE);
+      out(x, y + 0.55, -pd, ds * 0.8, 0.55, 0.85, c[0], c[1], c[2], 1, qq[0], qq[1], qq[2], qq[3], KIND.HEDGE, mv);
       if (out.due()) yield;
     }
   }
-}
-
-// Greenhouse lots: tunnels of milky plastic running away from the line, side by side, with their
-// arched end walls. Rigid: every splat is MOVE.STILL (KIND.BUILDING would swell them on the beat).
-function* greenhouses(ctx, out, W, dLo, dHi) {
-  for (let k = 0; k < W.rows.length; k++) {
-    const q = W.rows[k];
-    if (q.D > Math.min(dHi, 340)) break;
-    if (q.D + q.gap < dLo || q.D < 35) continue;
-    const j0 = Math.floor((ctx.x0 + q.off) / q.W) - 1, j1 = Math.floor((ctx.x0 + ctx.length + q.off) / q.W) + 1;
-    for (let j = j0; j <= j1; j++) {
-      const info = panelInfo(W, k, j);
-      if (info.t !== P.HOUSE) continue;
-      const px0 = j * q.W - q.off, n = Math.max(1, Math.floor((q.W - 2) / 6.4));
-      const len = q.gap - 2.5, dc = q.D + q.gap / 2;
-      if (!inD(dc, dLo, dHi)) continue;
-      const r = makeRng(info.seed);
-      for (let t = 0; t < n; t++) {
-        const cx = px0 + 1 + (t + 0.5) * ((q.W - 2) / n);
-        if (!inX(ctx, cx, 4)) continue;
-        if (blocked(W, cx, dc, 0)) continue;
-        yield* tunnel(ctx, out, cx - ctx.x0, W.H(cx, dc), dc, len, r);
-      }
-    }
+  // frost fans: a pole, a motor and a small dark fan tilted down at the rows (rigid: MOVE.STILL)
+  const nf = Math.round(h.rx / 18);
+  for (let j = 0; j < nf; j++) {
+    const r = makeRng(hashInts(h.seed, 21, j));
+    const a = (r() * 2 - 1) * 1.6, q = hillContour(0.15 + 0.6 * r());
+    const px = h.wx + Math.sin(a) * h.rx * q, pd = h.dc - Math.cos(a) * h.rd * q;
+    if (!inD(pd, dLo, dHi) || !inX(ctx, px, 2) || surface(W, px, pd).t !== T.TEA || wOf(W, px, K.TERRACE) < 0.5) continue;
+    const y = W.H(px, pd), x = px - ctx.x0, pr = Math.max(0.07, 0.0007 * pd), so = moveOut(out, MOVE.STILL);
+    strutM(so, x, y, -pd, x, y + 7, -pd, pr, [0.55, 0.55, 0.53], 3, KIND.OTHER, MOVE.STILL);
+    so(x, y + 7.1, -pd, 0.35, 0.25, 0.3, 0.3, 0.32, 0.34, 1, 0, 0, 0, 1, KIND.OTHER);
+    const qf = quatDir(0, 0.45, 0.9);
+    so(x, y + 7.1, -(pd - 0.5), 0.75, 0.75, 0.06, 0.14, 0.15, 0.16, 1, qf[0], qf[1], qf[2], qf[3], KIND.OTHER);
   }
 }
-function* tunnel(ctx, out, x, y0, dc, len, rng) {
-  const ra = 2.7, s = Math.max(0.35, detail(out, dc, 1.35)), kind = KIND.BUILDING;
-  const narc = Math.max(4, Math.round((Math.PI * ra) / (s * 1.4))), nl = Math.max(2, Math.round(len / (s * 1.4)));
-  const sa = (Math.PI * ra / narc) * 0.7, sl = (len / nl) * 0.7;
-  for (let i = 0; i < narc; i++) {
-    const ph = ((i + 0.5) / narc) * Math.PI;
-    const nx = Math.cos(ph), ny = Math.sin(ph);
-    const qq = quatUV(0, 0, 1, -ny, nx, 0);
-    for (let j = 0; j < nl; j++) {
-      const dd = dc - len / 2 + ((j + 0.5) / nl) * len;
-      const rib = Math.abs(((dd / 2.2) % 1 + 1) % 1 - 0.5) < 0.08;
-      let c = shade([0.76, 0.78, 0.76], nx, ny, 0.15, 0.6, 0.45);
-      if (rib) c = mul3(c, 0.82);
-      out(x + nx * ra, y0 + ny * ra * 1.05, -dd, sl, sa, 0.06, c[0], c[1], c[2], 1, qq[0], qq[1], qq[2], qq[3], kind, MOVE.STILL);
-    }
-    if (out.due()) yield;
-  }
-  // the end walls: half discs facing along the tunnel
-  for (const sg of [-1, 1]) {
-    const dd = dc + sg * len / 2;
-    const ne = Math.max(2, Math.round(ra / (s * 1.3)));
-    for (let a = 0; a < ne; a++) for (let b = 0; b < ne * 2; b++) {
-      const u = ((b + 0.5) / (ne * 2)) * 2 - 1, v = (a + 0.5) / ne;
-      if (u * u + v * v > 1) continue;
-      const door = Math.abs(u) < 0.25 && v < 0.65;
-      const c = door ? [0.35, 0.37, 0.35] : mul3([0.74, 0.76, 0.74], sg < 0 ? 0.95 : 0.72);
-      out(x + u * ra, y0 + v * ra * 1.05, -dd, ra / ne * 0.72, ra / ne * 0.72, 0.05, c[0], c[1], c[2], 1, 0, 0, 0, 1, kind, MOVE.STILL);
-    }
+function* teaHills(ctx, out, W, dLo, dHi) {
+  for (const { i } of cellsAround(ctx, THC, 260)) {
+    const h = teaHill(W, i);
+    if (!h || h.dc - h.rd > dHi || h.dc + h.rd < dLo) continue;
+    if (h.wx + h.rx < ctx.x0 - 5 || h.wx - h.rx > ctx.x0 + ctx.length + 5) continue;
+    if (wOf(W, h.wx, K.TERRACE) < 0.3 && wOf(W, h.wx - h.rx, K.TERRACE) < 0.3 && wOf(W, h.wx + h.rx, K.TERRACE) < 0.3) continue;
+    yield* teaRows(ctx, out, W, h, dLo, dHi);
   }
 }
-
-// A golf driving range: tall poles carrying a net of cables, along the front and down both sides.
-function* golfNets(ctx, out, W, dLo, dHi) {
-  const i0 = Math.floor((ctx.x0 - 400) / GCELL), i1 = Math.floor((ctx.x0 + ctx.length + 100) / GCELL);
-  for (let i = i0; i <= i1; i++) {
-    const g = golfSite(W, i);
-    if (!g) continue;
-    // the net's planes: front (along x) and two sides (along d)
-    const planes = [[g.wx, g.d, g.wx + g.len, g.d], [g.wx, g.d, g.wx, g.d + g.deep], [g.wx + g.len, g.d, g.wx + g.len, g.d + g.deep]];
-    for (const [ax, ad, bx, bd] of planes) {
-      const L = Math.hypot(bx - ax, bd - ad), np = Math.max(1, Math.round(L / 25));
-      for (let p = 0; p <= np; p++) {
-        const t = p / np, px = lerp(ax, bx, t), pd = lerp(ad, bd, t);
-        if (!inD(pd, dLo, dHi) || !inX(ctx, px, 1)) continue;
-        const y = W.H(px, pd);
-        strut(out, px - ctx.x0, y - 0.3, -pd, px - ctx.x0, y + g.H, -pd, Math.max(0.28, 0.0007 * pd), [0.32, 0.35, 0.33], Math.max(4, Math.round(g.H / 3)), 1, KIND.MAST);
-        if (p === np) continue;
-        // the net to the next pole: horizontal cables and vertical ones
-        const qx = lerp(ax, bx, (p + 1) / np), qd = lerp(ad, bd, (p + 1) / np), yq = W.H(qx, qd);
-        const nr = Math.max(0.05, 0.0005 * pd), nc = [0.2, 0.28, 0.22];
-        for (let hy = 3; hy < g.H; hy += 3.5) strut(out, px - ctx.x0, y + hy, -pd, qx - ctx.x0, yq + hy, -qd, nr, nc, 5, 0.6, KIND.WIRE);
-        for (let v = 1; v < 6; v++) {
-          const tv = v / 6, vx = lerp(px, qx, tv), vd = lerp(pd, qd, tv), vy = lerp(y, yq, tv);
-          strut(out, vx - ctx.x0, vy, -vd, vx - ctx.x0, vy + g.H - 0.5, -vd, nr, nc, 4, 0.6, KIND.WIRE);
-        }
-      }
-      if (out.due()) yield;
-    }
-  }
-}
-
-// The high-speed line's viaduct: a box girder on concrete piers every 25 m, with sound walls and
-// catenary masts on top. Level with the plain however the ground swells beneath it.
-function* viaduct(ctx, out, W, dLo, dHi) {
-  const PC = 25, cg = C.concrete;
-  for (const { i, wx0 } of cellsAround(ctx, PC, 0)) {
-    if (!viaOn(W, wx0) || !viaOn(W, wx0 + PC)) continue;
-    const d = viaD(W, wx0), dn = viaD(W, wx0 + PC);
-    if (!inD(d, dLo, dHi)) continue;
-    const deck = (wx) => 13 + 0.5 * Math.round(Math.max(0, W.H(Math.round(wx / 400) * 400, viaD(W, wx))) / 0.5);
-    const yA = deck(wx0), yB = deck(wx0 + PC);
-    const s = Math.max(0.8, detail(out, d, 1.2)), x = wx0 - ctx.x0, r = makeRng(hashInts(W.ws, 1951, i));
-    // the pier
-    const yg = W.H(wx0, d) - 0.5;
-    for (const [nx, nz, ox, oz, u, len] of [[0, 1, -1.1, 1.8, [1, 0, 0], 2.2], [-1, 0, -1.1, -1.8, [0, 0, 1], 3.6], [1, 0, 1.1, -1.8, [0, 0, 1], 3.6]]) {
-      const c = faceTone(cg, nx, nz);
-      yield* quad(out, [x + ox, yg, -d + oz], u, [0, 1, 0], len, yA - yg, s, () => jitter(c, r, 0.04), KIND.OTHER, r);
-    }
-    // the girder: front face, soffit, back face; sound walls on both edges
-    const front = faceTone(cg, 0, 1), soffit = mul3(cg, 0.5), back = faceTone(cg, 0, -1);
-    const P = (t, y, off) => [x + t * PC, lerp(yA, yB, t) + y, -(lerp(d, dn, t) - off)];
-    const n = Math.max(2, Math.round(PC / (s * 1.4))), su = PC / n * 0.68;
-    for (let k = 0; k < n; k++) {
-      const t = (k + 0.5) / n;
-      for (let yy = 0.3; yy < 2.6; yy += Math.max(0.6, s * 1.2)) { const p = P(t, yy, 5.5); out(p[0], p[1], p[2], su, Math.max(0.45, s * 0.66), 0.1, front[0], front[1], front[2], 1, 0, 0, 0, 1, KIND.OTHER); }
-      for (let oz = -5; oz <= 5; oz += Math.max(1, s * 1.3)) { const p = P(t, 0, oz); out(p[0], p[1], p[2], su, 0.1, Math.max(0.6, s * 0.7), soffit[0], soffit[1], soffit[2], 1, 0, 0, 0, 1, KIND.OTHER); }
-      for (const [off, c] of [[5.5, mul3(front, 1.05)], [-5.5, back]]) {
-        for (let yy = 2.8; yy < 4.6; yy += Math.max(0.6, s * 1.2)) { const p = P(t, yy, off); out(p[0], p[1], p[2], su, Math.max(0.45, s * 0.66), 0.1, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER); }
-      }
-      if (out.due()) yield;
-    }
-    // a dark line of shadow under the parapet, and the catenary masts every other pier
-    if (i % 2 === 0) {
-      for (const off of [4.8, -4.8]) {
-        const p = P(0, 4.5, off);
-        strut(out, p[0], p[1], p[2], p[0], p[1] + 5, p[2], Math.max(0.15, 0.0005 * d), [0.4, 0.42, 0.42], 3, 1, KIND.MAST);
-      }
-      const a = P(0, 9.3, 4.8), b = P(0, 9.3, -4.8);
-      strut(out, a[0], a[1], a[2], b[0], b[1], b[2], Math.max(0.12, 0.0004 * d), [0.4, 0.42, 0.42], 3, 1, KIND.MAST);
-    }
-  }
-}
-
-// Can a figure standing at (wx, d) be seen from the line: nothing tall between it and the track
-// (a village, a wooded or tea hill, greenhouses), and not down behind the river's levee?
-function openTo(W, wx, d) {
-  if (riverAmt(W, wx) > 0.2 && d > riverN(W, wx) - 1) return false;
-  // (nor may it stand on a shrine's forecourt, which has its own visitors)
-  for (let i = Math.floor(wx / HILLCELL) - 1; i <= Math.floor(wx / HILLCELL) + 1; i++) {
-    const h = hillSite(W, i);
-    if (!h || !h.shrine) continue;
-    const sx = h.wx + (makeRng(hashInts(h.seed, 3))() - 0.5) * h.rx * 0.3, dT = h.dc - h.rd * 0.93 - 6;
-    if (Math.abs(wx - sx) < 62 && d > dT - 26 && d < dT + 8) return false;
-  }
-  for (let dd = 24; dd < d - 4; dd += 8) {
-    const S = surface(W, wx, dd);
-    if (S.t === T.VILLAGE || ((S.t === T.WOOD || S.t === T.TEA) && S.hh > 2) || (S.t === T.PADDY && S.info.t === P.HOUSE)) return false;
-  }
-  return true;
-}
-// The kind of paddy panel at a point (a P value), or -1 where the ground is not paddy.
-function paddyAt(W, wx, d) { const S = surface(W, wx, d); return S.t === T.PADDY ? S.info.t : -1; }
-// Is distance d on or beside a farm lane (whose own traffic the field workers must keep clear of)?
-// m widens the margin either side (trees, whose crowns spread over it).
-function onLane(W, d, m = 0) { for (const q of W.rows) { if (q.D > d + 4 + m) break; if (q.lane && d > q.D - 2 - m && d < q.D + laneW(q.D) + 1.5 + m) return true; } return false; }
-
-// --- Riders (MOVE.RIDE: see kit.js rideCell). The shader carries a rider along the line, in view by up
-// to about a quarter of its distance (more on the widest screens), so it may only ride where its way
-// runs straight, level and clear for RIDE_REACH either side of where it stands.
-const RIDE_REACH = 72;
-const RIDE_LEVEL = 0.15;      // metres the way may rise or fall over that reach (the shader moves along x only)
-// Can a rider standing at (wx, d) be carried along its way? way: 'lane' (D: the lane's row
-// boundary), 'road', 'river'. Straight: the lane is drawn all along (paddy on both hands, no yard,
-// road, village or hill across it), the road and the river path stay within a few tens of
-// centimetres of the same distance.
-function rideable(W, way, wx, d, D = 0) {
-  const hd = way === 'lane' ? D + 0.6 : d, h0 = W.H(wx, hd);
-  const a0 = way === 'road' ? roadD(W, wx) : way === 'river' ? riverN(W, wx) : 0;
-  for (let t = -RIDE_REACH; t <= RIDE_REACH; t += 6) {
-    const x = wx + t;
-    if (way === 'lane') {
-      const S = surface(W, x, hd);
-      if (S.t !== T.PADDY || S.info.t === P.HOUSE) return false;
-      // (nor the road's poles and vending machines, which stand up to 5.6 m beyond its middle)
-      if (roadOn(W, x) && Math.abs(roadD(W, x) + 1.5 - (D + laneW(D) / 2)) < laneW(D) / 2 + 5.6) return false;
-    } else if (way === 'road') { if (!roadOn(W, x) || Math.abs(roadD(W, x) - a0) > 0.7) return false; }
-    else if (riverAmt(W, x) < 0.98 || Math.abs(riverN(W, x) - a0) > 0.5) return false;
-    if (Math.abs(W.H(x, hd) - h0) > RIDE_LEVEL) return false;
-  }
-  // the river path runs under the trees of the near levee (riverside(), every 9 m where there are
-  // any): a rider drawn twice life size would ride with its head through their crowns
-  if (way === 'river') for (let i = Math.floor((wx - RIDE_REACH - 12) / 9); i <= Math.floor((wx + RIDE_REACH + 12) / 9); i++) if (riversideTree(W, i)) return false;
-  return true;
-}
-// Is there a tree on the near levee in riverside()'s 9 m cell i (as it draws them)?
-function riversideTree(W, i) {
-  const wx = i * 9 + 4.5;
-  if (riverAmt(W, wx) < 0.6) return false;
-  return makeRng(hashInts(W.ws, 1904, i, 0))() <= (noise1(wx / 2600, W.ws + 1903) > 0.3 ? 0.92 : 0.25);
-}
-// What the farm lanes' own ladder (laneLife) puts in its 90 m cell i of lane kq: the first two draws.
-const LANE_U = { ride: 0.08, school: 0.15, cart: 0.21, truck: 0.26, walk: 0.31, sit: 0.36 };
-function laneSlot(W, kq, i) { const r = makeRng(hashInts(W.ws, 2401, kq, i)); const u = r(); return { u, wx: i * 90 + 8 + 74 * r() }; }
-// The cyclists on farm lane kq: at most one (or a pair) in each LRCELL of it, standing on the middle
-// of one of the ride cells inside it (so no two share a cell), riding with the train on the near
-// half of the track and against it on the far half (walkers keep to the middle). Only where the lane
-// runs straight, level and clear for RIDE_REACH both ways: no cart or kei truck (they fill the
-// lane), nobody sitting on the near bank on the near side, nobody at all where it stands.
-const LRCELL = 240;           // ten ride cells
-function laneRider(W, kq, i) {
-  return cget(W.misc, 'lr' + kq + ':' + i, () => {
-    const q = W.rows[kq], r = makeRng(hashInts(W.ws, 2405, kq, i));
-    if (r() > 0.6) return null;
-    const lw = laneW(q.D), n = LRCELL / 24;
-    for (let tr = 0; tr < 3; tr++) {
-      const fc = rideCell((i * n + 1 + Math.floor(r() * (n - 1))) * 24), wx = fc.wx, dir = fc.dir;
-      const d = q.D + lw * (dir > 0 ? 0.12 : 0.76);
-      if (!rideable(W, 'lane', wx, d, q.D) || !openTo(W, wx, d)) continue;
-      let clear = true;
-      for (let j = Math.floor((wx - RIDE_REACH - 90) / 90); j <= Math.floor((wx + RIDE_REACH + 8) / 90) && clear; j++) {
-        const s = laneSlot(W, kq, j), dx = Math.abs(s.wx - wx);
-        if (s.u < LANE_U.ride || s.u >= LANE_U.sit) continue;
-        if (dx < 10) clear = false;
-        else if (dx < RIDE_REACH + 8 && ((s.u >= LANE_U.school && s.u < LANE_U.truck) || (dir > 0 && s.u >= LANE_U.walk))) clear = false;
-      }
-      if (clear) return { wx, d, dir, pair: r() < 0.35, seed: hashInts(W.ws, 2406, kq, i) };
-    }
-    return null;
-  });
-}
-// What the road holds in its 170 m cell i (as roadLife draws it), for the riders' checks.
-function roadSlot(W, i) {
-  const r = makeRng(hashInts(W.ws, 2411, i));
-  if (r() > 0.5) return null;
-  const wx = i * 170 + 15 + 140 * r();
-  if (!roadOn(W, wx) || !roadOn(W, wx - 12) || !roadOn(W, wx + 12)) return null;
-  const dir = r() < 0.5 ? 1 : -1;
-  return { wx, dir, truck: r() < 0.65 };
-}
-// What the river path holds in its 44 m cell i: is it a cyclist (as riverLife draws it)?
-function riverCyclist(W, i) {
-  const r = makeRng(hashInts(W.ws, 2421, i));
-  const wx = i * 44 + 6 + 32 * r(), u = r(), sakura = noise1(wx / 2600, W.ws + 1903) > 0.3;
-  if ((sakura && u < 0.3) || u >= (sakura ? 0.58 : 0.14)) return null;
-  r();
-  return r() >= 0.84 ? wx : null;
-}
-
-// Life in the paddies: farmers at work, planting teams bent double in a row across a flooded field,
-// somebody hoeing a vegetable plot; egrets, now and then a grey heron or a pair of cranes.
-function* paddyLife(ctx, out, W, dLo, dHi) {
-  for (const { i, wx0 } of cellsAround(ctx, 90, 40)) {
-    const r = makeRng(hashInts(W.ws, 2001, i));
-    if (r() < 0.3) {
-      const wx = wx0 + 90 * r(), d = 45 + 65 * r();
-      if (inD(d, dLo, dHi)) {
-        const S = surface(W, wx, d), pt = S.t === T.PADDY ? S.info.t : -1, y = S.y - 0.1;
-        if (pt >= 0 && pt !== P.HOUSE && pt !== P.DRY && !onLane(W, d) && openTo(W, wx, d)) {
-          const bentAll = r() < 0.7;
-          const n = 1 + Math.floor(r() * 3), k = figK(d);
-          for (let j = 0; j < n; j++) {
-            const px = wx + j * (2.2 + r() * 1.5) * k / 1.3, pd = d + (r() - 0.5) * 3;
-            const yaw = (r() - 0.5) * 2.4 + (r() < 0.5 ? Math.PI : 0), bent = r() < 0.85 && bentAll, shirt = SHIRTS[Math.floor(r() * 5)], tool = r() < 0.4;
-            yield* farmer(ctx, out, px, y, pd, { yaw, bent, shirt, tool, k });
-          }
-        }
-      }
-    }
-    const r2 = makeRng(hashInts(W.ws, 2002, i));
-    if (r2() < 0.35) {
-      const wx = wx0 + 90 * r2(), d = 42 + 75 * r2();
-      if (!inD(d, dLo - 10, dHi + 10)) continue;
-      const S = surface(W, wx, d);
-      if (S.t !== T.PADDY || (S.info.t !== P.WATER && S.info.t !== P.YOUNG) || onLane(W, d)) continue;
-      const y = S.y - 0.05, heron = r2() < 0.2;
-      const crane = !heron && h01(W.ws, 2006, i) < 0.22;
-      const n = heron ? 1 : crane ? 2 : 2 + Math.floor(r2() * 6);
-      for (let j = 0; j < n; j++) {
-        const px = wx + (r2() - 0.5) * 18, pd = d + (r2() - 0.5) * 8;
-        const yaw = r2() * 6.28, hunch = r2() < 0.3;
-        if (inD(pd, dLo, dHi) && !onLane(W, pd)) yield* egret(ctx, out, px, y, pd, { yaw: crane ? (yaw < 3.14 ? 0.3 : 2.84) : yaw, heron, crane, hunch: hunch && !crane });
-      }
-    }
-  }
-  // planting teams: four to seven in a line along the field, all bent to the water, one standing on
-  // the bund with a tray of seedlings
-  for (const { i, wx0 } of cellsAround(ctx, 180, 40)) {
-    const r = makeRng(hashInts(W.ws, 2003, i));
-    if (r() > 0.55) continue;
-    let wx = 0, d = 0, ok = false;
-    for (let tr = 0; tr < 5 && !ok; tr++) {
-      wx = wx0 + 20 + 140 * r(); d = 36 + 50 * r();
-      const pt = paddyAt(W, wx, d);
-      ok = (pt === P.WATER || pt === P.YOUNG) && paddyAt(W, wx + 6, d) === pt && paddyAt(W, wx - 6, d) === pt && !onLane(W, d) && openTo(W, wx, d);
-    }
-    if (!ok || !inD(d, dLo, dHi)) continue;
-    const k = figK(d), n = 4 + Math.floor(r() * 4), gap = 1.45 * k, face = r() < 0.5 ? 0 : Math.PI;
-    const y = W.H(wx, d) - 0.05;
-    for (let j = 0; j < n; j++) {
-      const px = wx + (j - (n - 1) / 2) * gap + (r() - 0.5) * 0.5, pd = d + (r() - 0.5) * 1.6;
-      const up = r() < 0.12;
-      yield* person(ctx, out, px, y, pd, { what: 'planting', k, yaw: face + (r() - 0.5) * 0.7, pose: up ? 'stand' : 'bent', top: SHIRTS[Math.floor(r() * SHIRTS.length)], hat: 'kasa', tool: up ? 'tray' : null, arms: up ? 'fwd' : null });
-    }
-  }
-  // vegetable plots and standing rice: somebody hoeing, somebody crouched over a basket
-  for (const { i, wx0 } of cellsAround(ctx, 220, 20)) {
-    const r = makeRng(hashInts(W.ws, 2004, i));
-    if (r() > 0.5) continue;
-    let wx = 0, d = 0, ok = false;
-    for (let tr = 0; tr < 5 && !ok; tr++) {
-      wx = wx0 + 200 * r(); d = 36 + 54 * r();
-      const pt = paddyAt(W, wx, d);
-      ok = (pt === P.DRY || pt === P.RICE) && !onLane(W, d) && openTo(W, wx, d);
-    }
-    if (!ok || !inD(d, dLo, dHi)) continue;
-    const k = figK(d), y = W.H(wx, d) + 0.1, yaw = r() < 0.5 ? 0.3 : 2.84;
-    yield* person(ctx, out, wx, y, d, { what: 'field', k, yaw, pose: 'stoop', top: SHIRTS[Math.floor(r() * SHIRTS.length)], hat: 'kasa', tool: 'hoe', arms: 'fwd' });
-    if (r() < 0.6) yield* person(ctx, out, wx + (yaw < 1 ? -1 : 1) * 2.2 * k, y, d + 1, { what: 'field', k, yaw: Math.PI - yaw, pose: 'crouch', top: SHIRTS[Math.floor(r() * SHIRTS.length)], hat: 'cap', hatC: [0.76, 0.6, 0.66], basket: C.veg });
-  }
-}
-
-// The farm lanes: cyclists, schoolchildren walking home in file under umbrellas, a farmer pulling a
-// handcart, a kei truck drawn up with its driver beside it, somebody out with the dog, an old woman
-// with a stick, somebody sitting on the bank.
-function* laneLife(ctx, out, W, dLo, dHi) {
-  const night = isNight(ctx);
-  for (let kq = 1; kq < W.rows.length; kq++) {
-    const q = W.rows[kq];
-    if (q.D > Math.min(dHi, 130)) break;
-    if (!q.lane || q.D < dLo + 2) continue;
-    const d = q.D + laneW(q.D) * 0.45, top = laneTop(q.D), k = figK(d);
-    // the cyclists, riding (see laneRider): a pupil in a white helmet, or somebody in a straw hat
-    // with the shopping; now and then two pupils riding together
-    for (const { i } of cellsAround(ctx, LRCELL, 12)) {
-      const c = laneRider(W, kq, i);
-      if (!c || !inX(ctx, c.wx, 12)) continue;
-      const r = makeRng(c.seed), yaw = c.dir > 0 ? 0 : Math.PI, kr = figK(c.d), y = W.H(c.wx, q.D + 0.6) + top + 0.05;
-      const pupil = c.pair || r() < 0.5, lead = c.pair ? c.wx + c.dir * 1.3 * kr : c.wx;
-      yield* cyclist(ctx, out, lead, y, c.d, { what: 'rider-lane', ride: true, k: kr, yaw, night, top: pupil ? WHITE : SHIRTS[Math.floor(r() * SHIRTS.length)], legs: TROUS, hat: pupil ? 'cap' : 'kasa', hatC: WHITE, frame: pupil ? [0.6, 0.62, 0.64] : [0.6, 0.2, 0.18], pack: pupil ? [0.14, 0.14, 0.2] : null });
-      if (c.pair) yield* cyclist(ctx, out, c.wx - c.dir * 1.3 * kr, y, c.d + 0.15, { what: 'rider-lane', ride: true, k: kr, yaw, night, top: WHITE, legs: TROUS, hat: 'cap', hatC: WHITE, frame: [0.2, 0.36, 0.6], pack: [0.72, 0.14, 0.14] });
-    }
-    for (const { i, wx0 } of cellsAround(ctx, 90, 30)) {
-      const r = makeRng(hashInts(W.ws, 2401, kq, i));
-      const u = r(), wx = wx0 + 8 + 74 * r();
-      // (u below LANE_U.ride was a cyclist: they have their own places now, above)
-      if (u >= LANE_U.sit || u < LANE_U.ride) continue;
-      if (paddyAt(W, wx, d) < 0 || paddyAt(W, wx - 7, d) < 0 || paddyAt(W, wx + 7, d) < 0 || !openTo(W, wx, d)) continue;
-      const y = W.H(wx, d) + top + 0.05, dir = r() < 0.5 ? 1 : -1, yaw = dir > 0 ? 0 : Math.PI;
-      const shirt = () => SHIRTS[Math.floor(r() * SHIRTS.length)];
-      if (u < LANE_U.school) {
-        // schoolchildren in file: yellow hats, satchels, umbrellas
-        const n = 2 + Math.floor(r() * 3);
-        for (let j = 0; j < n; j++) {
-          const girl = r() < 0.5, um = r() < 0.7;
-          yield* person(ctx, out, wx + (j - (n - 1) / 2) * 1.25 * k, y, d + (r() - 0.5) * 0.8, { what: 'school', k, size: 0.72 + 0.1 * r(), yaw: yaw + (r() - 0.5) * 0.3, pose: 'walk', top: r() < 0.5 ? WHITE : [0.16, 0.18, 0.34], legs: [0.14, 0.15, 0.26], hat: 'cap', hatC: [0.8, 0.7, 0.1], pack: girl ? [0.72, 0.14, 0.14] : [0.1, 0.1, 0.12], umbrella: um ? UMBRELLAS[Math.floor(r() * UMBRELLAS.length)] : null, lamp: night && j === 0 });
-        }
-      } else if (u < 0.21) {
-        yield* handcart(ctx, out, wx, y, d, { k, yaw, top: shirt(), load: [C.youngRice, [0.7, 0.62, 0.36], C.veg][Math.floor(r() * 3)] });
-      } else if (u < 0.26) {
-        // a kei truck drawn up on the lane, its driver beside it
-        const kt = k * 0.82;
-        yield* keiTruck(ctx, out, wx, y, d, { k: kt, yaw, seed: hashInts(W.ws, 2402, kq, i), body: r() < 0.75 ? WHITE : [0.5, 0.6, 0.66], load: [C.veg, [0.72, 0.6, 0.2], [0.7, 0.62, 0.36], null][Math.floor(r() * 4)], night: false });
-        yield* person(ctx, out, wx + dir * 2.6 * kt + dir * 0.8 * k, y, d - 0.3, { what: 'driver', k, yaw: yaw + Math.PI * 0.85, pose: 'stand', top: shirt(), hat: 'kasa', arms: 'fwd', tool: 'tray' });
-      } else if (u < 0.31) {
-        // out with the dog, or an old woman bent over her stick
-        if (r() < 0.55) {
-          yield* person(ctx, out, wx, y, d, { what: 'walker', k, yaw, pose: 'walk', top: shirt(), legs: [0.3, 0.3, 0.36], hat: r() < 0.5 ? 'cap' : null, hatC: WHITE, lamp: night });
-          yield* dog(ctx, out, wx + dir * 1.5 * k, y, d - 0.2, yaw, k);
-        } else yield* person(ctx, out, wx, y, d, { what: 'walker', k, yaw, pose: 'stoop', robe: [0.3, 0.26, 0.4], top: [0.42, 0.36, 0.5], hat: 'cap', hatC: WHITE, tool: 'staff', arms: 'fwd' });
-      } else {
-        // resting on the bank, facing the train, with somebody standing by
-        yield* person(ctx, out, wx, y - top * 0.3, d - laneW(q.D) * 0.4, { what: 'walker', k, yaw: -1.57 + (r() - 0.5), pose: 'sit', top: shirt(), hat: 'kasa' });
-        if (r() < 0.6) yield* person(ctx, out, wx + 1.6 * k, y, d, { what: 'walker', k, yaw: Math.PI + 0.4, pose: 'stand', top: shirt(), hat: 'kasa', tool: 'hoe' });
-      }
-    }
-  }
-}
-
-// The road: now and then a kei truck on its way, or a cyclist. (A band draws what stands wholly
-// inside it: the caller passes the distances.)
-function* roadLife(ctx, out, W, dLo, dHi, scale) {
-  const night = isNight(ctx);
-  for (const { i, wx0 } of cellsAround(ctx, 170, 12)) {
-    const r = makeRng(hashInts(W.ws, 2411, i));
-    if (r() > 0.5) continue;
-    const wx = wx0 + 15 + 140 * r();
-    if (!roadOn(W, wx) || !roadOn(W, wx - 12) || !roadOn(W, wx + 12)) continue;
-    const rd = roadD(W, wx);
-    if (!inD(rd, dLo, dHi)) continue;
-    const dir = r() < 0.5 ? 1 : -1, yaw = dir > 0 ? 0 : Math.PI, y = W.H(wx, rd) + 0.24, k = figK(rd) * scale;
-    if (r() < 0.65) yield* keiTruck(ctx, out, wx, y, rd - dir * 1.1, { k: k * 0.85, yaw, seed: hashInts(W.ws, 2412, i), body: r() < 0.7 ? WHITE : [0.5, 0.6, 0.66], load: [C.veg, [0.72, 0.6, 0.2], [0.7, 0.62, 0.36], null][Math.floor(r() * 4)], night });
-    else {
-      // a cyclist: riding on its own side of the road (with the train on the near side), from the
-      // middle of its ride cell, where the road runs straight and level and nothing else stands on
-      // that side within reach; otherwise drawn up where it is
-      const fc = rideCell(wx), rdc = roadD(W, fc.wx), dc = rdc - fc.dir * 1.5;
-      let ride = inD(dc, dLo, dHi) && rideable(W, 'road', fc.wx, dc);
-      for (let j = i - 1; j <= i + 1 && ride; j += 2) { const s = roadSlot(W, j); if (s && s.dir === fc.dir && Math.abs(s.wx - fc.wx) < RIDE_REACH + 10) ride = false; }
-      const o = { what: 'rider-road', k, night, top: SHIRTS[Math.floor(r() * SHIRTS.length)], hat: 'kasa', frame: [0.6, 0.2, 0.18] };
-      if (ride) yield* cyclist(ctx, out, fc.wx, W.H(fc.wx, rdc) + 0.24, dc, { ...o, ride, yaw: fc.dir > 0 ? 0 : Math.PI });
-      else yield* cyclist(ctx, out, wx, y, rd - dir * 1.5, { ...o, yaw });
-    }
-  }
-}
-
-// The river under the cherries: picnics on the grass slope of the near levee, people strolling the
-// path along its top (a couple, a parent and child, a woman in a kimono with a parasol, somebody
-// with a dog, a cyclist), anglers at the water's edge with long rods.
-function* riverLife(ctx, out, W, dLo, dHi) {
-  const night = isNight(ctx);
-  for (const { i, wx0 } of cellsAround(ctx, 44, 16)) {
-    const r = makeRng(hashInts(W.ws, 2421, i));
-    const wx = wx0 + 6 + 32 * r(), u = r();
-    if (riverAmt(W, wx) < 0.98 || riverAmt(W, wx - 8) < 0.98 || riverAmt(W, wx + 8) < 0.98) continue;
-    const rn = riverN(W, wx), sakura = noise1(wx / 2600, W.ws + 1903) > 0.3;
-    if (!inD(rn - 10, dLo, dHi) || !openTo(W, wx, rn - 12)) continue;
-    const shirt = () => SHIRTS[Math.floor(r() * SHIRTS.length)];
-    if (sakura && u < 0.3) yield* picnic(ctx, out, W, wx, rn - 10, hashInts(W.ws, 2422, i), night);
-    else if (u < (sakura ? 0.58 : 0.14)) {
-      // (strollers keep to the middle of the levee top, between the riders' two sides)
-      const d = rn - 6.2, k = figK(d), dir = r() < 0.5 ? 1 : -1, yaw = dir > 0 ? 0 : Math.PI, v = r();
-      const y = (px) => W.H(px, d) + 0.05;
-      if (v < 0.3) {
-        // a couple
-        yield* person(ctx, out, wx, y(wx), d, { what: 'stroller', k, yaw, pose: 'walk', top: shirt(), legs: TROUS, lamp: night });
-        yield* person(ctx, out, wx + dir * 0.4 * k, y(wx), d + 1.1, { what: 'stroller', k, yaw, pose: 'walk', top: shirt(), robe: [0.3, 0.3, 0.4], longHair: true, umbrella: r() < 0.4 ? UMBRELLAS[Math.floor(r() * UMBRELLAS.length)] : null });
-      } else if (v < 0.5) {
-        // a parent and a child
-        yield* person(ctx, out, wx, y(wx), d, { what: 'stroller', k, yaw, pose: 'walk', top: shirt(), legs: [0.3, 0.3, 0.36], longHair: r() < 0.6 });
-        yield* person(ctx, out, wx + dir * 1.1 * k, y(wx), d - 0.4, { what: 'stroller', k, size: 0.62, yaw, pose: 'walk', top: [0.8, 0.7, 0.1], legs: TROUS, hat: 'cap', hatC: [0.72, 0.2, 0.2] });
-      } else if (v < 0.68) {
-        // in a kimono, under a paper parasol
-        yield* person(ctx, out, wx, y(wx), d, { what: 'stroller', k, yaw, pose: 'walk', top: KIMONO[Math.floor(r() * KIMONO.length)], robe: KIMONO[Math.floor(r() * KIMONO.length)], sash: [0.76, 0.66, 0.3], longHair: true, umbrella: r() < 0.5 ? [0.78, 0.2, 0.16] : [0.76, 0.7, 0.56] });
-      } else if (v < 0.84) {
-        yield* person(ctx, out, wx, y(wx), d, { what: 'stroller', k, yaw, pose: 'walk', top: shirt(), legs: [0.3, 0.3, 0.36], hat: 'cap', hatC: WHITE, lamp: night });
-        yield* dog(ctx, out, wx + dir * 1.5 * k, y(wx), d - 0.3, yaw, k);
-      } else {
-        // a cyclist on the levee path: riding from the middle of its ride cell, with the train on the
-        // near edge and against it on the far edge, where the river runs straight for the reach,
-        // with no trees along the levee and no other cyclist on the path within it (rare: mostly
-        // the path runs under cherries or pines); otherwise drawn up where it is
-        const fc = rideCell(wx), rnc = riverN(W, fc.wx), dc = rnc - (fc.dir > 0 ? 7.4 : 3.7);
-        let ride = inD(dc, dLo, dHi) && rideable(W, 'river', fc.wx, dc) && openTo(W, fc.wx, rnc - 12);
-        for (let j = i - 2; j <= i + 2 && ride; j++) { const cx = j === i ? null : riverCyclist(W, j); if (cx != null && Math.abs(cx - wx) < RIDE_REACH + 10) ride = false; }
-        const o = { what: 'rider-river', k, night, top: shirt(), hat: r() < 0.5 ? 'cap' : null, hatC: WHITE };
-        if (ride) yield* cyclist(ctx, out, fc.wx, W.H(fc.wx, dc) + 0.05, dc, { ...o, ride, k: figK(dc), yaw: fc.dir > 0 ? 0 : Math.PI });
-        else yield* cyclist(ctx, out, wx, y(wx), d, { ...o, yaw });
-      }
-    } else if (u > (sakura ? 0.92 : 0.84)) {
-      // an angler on the lip of the levee, the rod out over the river
-      const d = rn - 2.4, k = figK(d), side = r() < 0.5 ? 1 : -1;
-      yield* person(ctx, out, wx, W.H(wx, d) + 0.05, d, { what: 'angler', k, yaw: side > 0 ? 0.5 : Math.PI - 0.5, pose: r() < 0.3 ? 'sit' : 'stand', top: r() < 0.5 ? [0.72, 0.34, 0.12] : [0.2, 0.36, 0.62], legs: [0.2, 0.2, 0.24], hat: r() < 0.6 ? 'kasa' : 'cap', hatC: r() < 0.5 ? STRAW : WHITE, arms: 'fwd', tool: 'rod' });
-      out(wx - side * 0.9 * k - ctx.x0, W.H(wx, d) + 0.28 * k, -d, 0.2 * k, 0.2 * k, 0.2 * k, 0.16, 0.36, 0.66, 1, 0, 0, 0, 1, KIND.OTHER, MOVE.STILL);
-    }
-  }
-}
-
-// A shrine's visitors: a paved approach and forecourt before the torii, banners either side, a
-// shrine maiden in white and scarlet sweeping, somebody bowing to the gate, and either a festival
-// procession (a banner, the portable shrine on its bearers' shoulders, followers) or a family in
-// their best coming to pray.
-function* shrineLife(ctx, out, W, dLo, dHi) {
-  const night = isNight(ctx);
-  const i0 = Math.floor((ctx.x0 - 300) / HILLCELL), i1 = Math.floor((ctx.x0 + ctx.length + 300) / HILLCELL);
-  for (let i = i0; i <= i1; i++) {
-    const h = hillSite(W, i);
-    if (!h || !h.shrine) continue;
-    const wx = h.wx + (makeRng(hashInts(h.seed, 3))() - 0.5) * h.rx * 0.3;       // as shrines() places the torii
-    const dT = h.dc - h.rd * 0.93 - 6, dP = dT - 9;
-    if (!inX(ctx, wx, 60) || !inD(dP, dLo, dHi) || dT > 270) continue;
-    const r = makeRng(hashInts(h.seed, 21)), k = figK(dP), x = wx - ctx.x0;
-    const yAt = (px, pd) => Math.max(W.H(px, pd), W.H(px, pd + 2)) + 0.16;
-    // the approach (along d) and the forecourt path (along the line), pale gravel just proud of the fields
-    const gs = Math.max(0.7, detail(out, dP, 2.4));
-    for (let dd = dT - 15; dd < dT + 3; dd += gs) {
-      for (const u of [-1.3, 1.3]) { const c = jitter(C.gravel, ctx.rng, 0.06); out(x + u, yAt(wx + u, dd) - 0.04, -dd, 1.5, 0.06, gs * 0.75, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND); }
-    }
-    for (let u = -34; u <= 16; u += gs) {
-      const c = jitter(C.gravel, ctx.rng, 0.06);
-      out(x + u, yAt(wx + u, dP) - 0.04, -dP, gs * 0.75, 0.06, 1.7, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
-    }
-    if (out.due()) yield;
-    for (const sg of [-1, 1]) for (const dd of [dT - 13, dT - 6]) yield* nobori(ctx, out, wx + sg * 5.6, yAt(wx + sg * 5.6, dd), dd, k * 0.9, sg * (dd - dT + 9) > 0 ? C.vermilion : [0.3, 0.2, 0.5]);
-    // the maiden, sweeping; somebody bowing to the gate
-    yield* person(ctx, out, wx + 3.2 * k, yAt(wx + 3.2 * k, dT - 2.5), dT - 2.5, { what: 'shrine', k, yaw: Math.PI - 0.3, pose: 'stand', top: WHITE, robe: C.vermilion, longHair: true, tool: 'broom', arms: 'fwd' });
-    yield* person(ctx, out, wx - 1.2 * k, yAt(wx - 1.2 * k, dT - 5), dT - 5, { what: 'shrine', k, yaw: 0.7, pose: 'bow', top: SHIRTS[Math.floor(r() * SHIRTS.length)], legs: TROUS, arms: 'pray' });
-    const yP = (px) => yAt(px, dP);
-    if (r() < 0.55) {
-      // the procession, coming along the forecourt toward the gate
-      const lead = wx - 5 * k;
-      yield* person(ctx, out, lead, yP(lead), dP, { what: 'shrine', k, yaw: 0, pose: 'walk', top: WHITE, robe: [0.24, 0.3, 0.56], hat: 'cap', hatC: lacquer, arms: 'fwd', lamp: night });
-      yield* nobori(ctx, out, lead + 0.5 * k, yP(lead), dP + 0.2, k * 0.8, [0.42, 0.2, 0.5]);
-      const mx = lead - 3.6 * k;
-      yield* mikoshi(ctx, out, mx, yP(mx), dP, 0, k, night);
-      for (let j = 0; j < 3; j++) {
-        const px = mx - (3.3 + j * 1.3) * k, kid = j === 2;
-        yield* person(ctx, out, px, yP(px), dP + (j % 2 ? 0.7 : -0.5), { what: 'shrine', k, size: kid ? 0.66 : 1, yaw: 0, pose: 'walk', top: kid ? [0.2, 0.3, 0.62] : WHITE, robe: kid ? null : KIMONO[Math.floor(r() * KIMONO.length)], legs: SKIN, sash: kid ? WHITE : [0.76, 0.66, 0.3], hat: kid ? 'cap' : null, hatC: WHITE, longHair: !kid, lamp: night && j === 0 });
-      }
-    } else {
-      // a family coming to pray, the women in kimono
-      for (let j = 0; j < 3; j++) {
-        const px = wx - (4 + j * 1.5) * k, kid = j === 1;
-        yield* person(ctx, out, px, yP(px), dP + (j % 2 ? 0.6 : -0.4), { what: 'shrine', k, size: kid ? 0.62 : 1, yaw: 0, pose: 'walk', top: j === 2 ? [0.2, 0.2, 0.26] : KIMONO[Math.floor(r() * KIMONO.length)], robe: j === 2 ? null : KIMONO[Math.floor(r() * KIMONO.length)], legs: TROUS, sash: j === 2 ? null : [0.76, 0.66, 0.3], longHair: j !== 2, umbrella: j === 0 ? [0.78, 0.2, 0.16] : null, lamp: night && j === 2 });
-      }
-    }
-  }
-}
-const lacquer = [0.09, 0.07, 0.07];
-
-// A temple's monks: three in file in black robes and ochre stoles crossing before the pagoda, the
-// first under a wide hat with a staff, and one sweeping by the hall.
-function* templeLife(ctx, out, W, dLo, dHi) {
-  const i0 = Math.floor((ctx.x0 - 200) / TCELL), i1 = Math.floor((ctx.x0 + ctx.length + 200) / TCELL);
-  for (let i = i0; i <= i1; i++) {
-    const t = templeSite(W, i);
-    if (!t || t.d > 320) continue;
-    const d = t.d - 17;
-    if (!inD(d, dLo, dHi) || !inX(ctx, t.wx, 60)) continue;
-    const k = figK(d) * 1.15, robe = [0.1, 0.1, 0.12], stole = [0.76, 0.56, 0.14], yaw = t.side > 0 ? 0 : Math.PI;
-    for (let j = 0; j < 3; j++) {
-      const px = t.wx + t.side * (2 - j * 1.5 * k);
-      yield* person(ctx, out, px, W.H(px, d) + 0.05, d, { what: 'monk', k, yaw, pose: 'walk', top: robe, robe, sash: stole, hat: j === 0 ? 'kasa' : 'bald', tool: j === 0 ? 'staff' : null, arms: j === 0 ? 'fwd' : 'pray' });
-    }
-    const sx = t.wx + t.side * 20;
-    yield* person(ctx, out, sx, W.H(sx, d + 4) + 0.05, d + 4, { what: 'monk', k, yaw: t.side > 0 ? Math.PI - 0.4 : 0.4, pose: 'stoop', top: [0.76, 0.5, 0.12], robe: [0.76, 0.5, 0.12], hat: 'bald', tool: 'broom', arms: 'fwd' });
-  }
-}
-
-// Tea pickers on the tea hills: in twos to fives along a row on the slope facing the line, in indigo
-// with red sashes and white headcloths or straw hats, a basket on the back, stooped to the bushes.
-// They stand between the rows, so the row in front hides them to the knee.
-function* teaLife(ctx, out, W, dLo, dHi) {
-  const i0 = Math.floor((ctx.x0 - 260) / HILLCELL), i1 = Math.floor((ctx.x0 + ctx.length + 260) / HILLCELL);
-  for (let i = i0; i <= i1; i++) {
-    const h = hillSite(W, i);
-    if (!h || !h.tea || h.dc - h.rd > Math.min(dHi, 300)) continue;
-    if (h.wx + h.rx < ctx.x0 - 20 || h.wx - h.rx > ctx.x0 + ctx.length + 20) continue;
-    // the bamboo at the foot (as hills() places it): keep clear of those bearings
-    const clumps = [], nb = Math.round(h.rx / 50);
-    for (let b = 0; b < nb; b++) { const br = makeRng(hashInts(h.seed, 10, b)); const a = (br() - 0.5) * 2.2; br(); if (br() >= 0.35) clumps.push(a); }
+// Tea pickers in their rows, and farmers in the terraces: bent planting in the flooded fields,
+// standing with a hoe in the others; egrets wading.
+function* terraceLife(ctx, out, W, dLo, dHi) {
+  for (const { i } of cellsAround(ctx, THC, 260)) {
+    const h = teaHill(W, i);
+    if (!h || h.dc - h.rd > Math.min(dHi, 300) || !inX(ctx, h.wx, h.rx + 20)) continue;
     const qTop = hillContour(0.8), qBot = hillContour(0.04);
-    const nRows = Math.max(2, Math.floor(((qBot - qTop) * h.rd) / 2.4));
+    const nRows = Math.max(2, Math.floor(((qBot - qTop) * h.rd) / 2.3));
     const r = makeRng(hashInts(h.seed, 31));
     const groups = 2 + Math.floor(r() * 3);
     for (let g = 0; g < groups; g++) {
-      const row = 1 + Math.floor(r() * Math.min(nRows - 1, 12)), a0 = (r() - 0.5) * 1.5, n = 2 + Math.floor(r() * 4);
+      const row = 1 + Math.floor(r() * Math.min(nRows - 1, 14)), a0 = (r() - 0.5) * 1.6, n = 2 + Math.floor(r() * 4);
       const q = qBot - (row / nRows) * (qBot - qTop);
-      if (row < 5 && clumps.some((c) => Math.abs(c - a0) < 0.3)) continue;
-      const dd = h.dc - Math.cos(a0) * h.rd * q, k = figK(dd) * 1.15, da = (1.5 * k) / (((h.rx + h.rd) / 2) * q);
+      const dd = h.dc - Math.cos(a0) * h.rd * q, k = figK(dd) * 1.2, da = (1.5 * k) / (((h.rx + h.rd) / 2) * q);
       for (let j = 0; j < n; j++) {
         const a = a0 + (j - (n - 1) / 2) * da, sa = Math.sin(a), ca = Math.cos(a);
         const px = h.wx + sa * h.rx * q, pd = h.dc - ca * h.rd * q;
         const u1 = r(), u2 = r(), u3 = r();
         if (!inD(pd, dLo, dHi) || !inX(ctx, px, 6)) continue;
         const S = surface(W, px, pd);
-        if (S.t !== T.TEA) continue;
-        // facing along the row, a little uphill
+        if (S.t !== T.TEA || wOf(W, px, K.TERRACE) < 0.9) continue;
         const yaw = Math.atan2(sa * h.rd, ca * h.rx) + (u1 < 0.5 ? 0 : Math.PI) + 0.5;
-        yield* person(ctx, out, px, S.y, pd, { what: 'tea', k, yaw, pose: u2 < 0.75 ? 'stoop' : 'stand', top: INDIGO, robe: [0.12, 0.14, 0.3], sash: [0.72, 0.16, 0.14], hat: u3 < 0.55 ? 'cap' : 'kasa', hatC: u3 < 0.55 ? WHITE : STRAW, basket: C.teaLit, arms: 'fwd' });
+        yield* person(ctx, out, px, S.y + 0.25, pd, { what: 'tea', k, yaw, pose: u2 < 0.75 ? 'stoop' : 'stand', top: INDIGO, robe: [0.12, 0.14, 0.3], sash: [0.72, 0.16, 0.14], hat: u3 < 0.5 ? 'cap' : 'kasa', hatC: u3 < 0.5 ? WHITE : STRAW, basket: C.teaLit, arms: 'fwd' });
       }
     }
   }
+  for (const { i, wx0 } of cellsAround(ctx, 70, 10)) {
+    const r = makeRng(hashInts(W.ws, 891, i));
+    if (r() > 0.5) continue;
+    const wx = wx0 + 70 * r();
+    if (!inX(ctx, wx, 6) || wOf(W, wx, K.TERRACE) < 0.95) continue;
+    const kr = Math.floor(r() * 9), q = W.trows[kr];
+    if (!q) continue;
+    const d = q.D + terrWave(W, wx) + 2 + 3 * r();
+    if (!inD(d, dLo, dHi) || teaBump(W, wx, d).h > 0.3) continue;
+    const f = terrField(W, kr, wx), y = W.H(wx, d);
+    if (f.t === RP.WATER || f.t === RP.YOUNG) {
+      const n = f.t === RP.WATER ? 1 + Math.floor(r() * 3) : 1;
+      for (let j = 0; j < n; j++) yield* farmer(ctx, out, wx + j * 1.6 * figK(d), y, d + (r() - 0.5), { yaw: -1.57 + (r() - 0.5) * 0.6, bent: true, shirt: SHIRTS[Math.floor(r() * SHIRTS.length)], k: figK(d) * 1.1 });
+      if (r() < 0.6) yield* egret(ctx, out, wx + 8 + 6 * r(), y, d + 2, { yaw: r() * 6.28, hunch: r() < 0.4, crane: false, heron: r() < 0.2 });
+    } else if (r() < 0.6) yield* farmer(ctx, out, wx, y, d, { yaw: -1.57 + (r() - 0.5) * 1.2, bent: false, tool: true, shirt: SHIRTS[Math.floor(r() * SHIRTS.length)], k: figK(d) * 1.1 });
+  }
 }
 
-// A small station's passengers: a handful waiting on the platform under and beside the shelter, life
-// size (they are seven metres from the window).
+// ---------------------------------------------------------------------------------------------
+// The coast
+// ---------------------------------------------------------------------------------------------
+// The shore: rocks along the water's edge, wet and dark at the foot, and broken lines of foam where
+// the swell runs in.
+function* shoreline(ctx, out, W, dLo, dHi) {
+  const st = 2.4;
+  for (let x = st / 2; x < ctx.length; x += st) {
+    const wx = ctx.x0 + x;
+    if (wOf(W, wx, K.COAST) < 0.35) continue;
+    const ds = shoreD(W, wx);
+    const hb = harbourNear(W, wx), quay = hb && Math.abs(wx - hb.hx) < 170;
+    for (let j = 0; j < 3; j++) {
+      const fd = ds + 1.5 + j * (4 + 3 * j) + 2 * noise1(wx / 30 + j, W.ws + 901);
+      if (!inD(fd, dLo, dHi) || W.H(wx, fd) > SEA) continue;
+      const on = noise1(wx / (14 + 10 * j) + j * 7, W.ws + 902 + j) > 0.42 + 0.1 * j;
+      if (!on || (quay && j > 0)) continue;
+      const c = mix3(C.foam, C.seaMid, 0.15 * j);
+      out(x, SEA + 0.05, -fd, st * 0.9, 0.06, 0.35 + 0.2 * j, c[0], c[1], c[2], 0.9 - 0.2 * j, 0, 0, 0, 1, KIND.GROUND);
+    }
+    if (quay) {
+      // the quay's face: concrete standing out of the water
+      if (inD(ds, dLo, dHi)) for (let k = 0; k < 2; k++) out(x, SEA + 0.4 + k * 0.6, -ds, st * 0.7, 0.35, 0.2, 0.52, 0.52, 0.5, 1, 0, 0, 0, 1, KIND.GROUND);
+      continue;
+    }
+    // rocks: a lump every few metres, more where the shore is wild
+    const r = makeRng(hashInts(W.ws, 903, Math.floor(wx / st)));
+    if (r() < 0.55) {
+      const rd = ds - 3 + 7 * r();
+      if (inD(rd, dLo, dHi)) {
+        const rr = 0.8 + 2.2 * r() * r();
+        facetRock(out, x + (r() - 0.5) * st, Math.max(SEA - 0.3, W.H(wx, rd)) - 0.2, rd, rr * 1.3, rr * 0.8, rr, { rng: r, n: 150, color: mix3(C.shoreRock, C.wetRock, 0.5 * r()), kind: KIND.ROCK });
+      }
+    }
+    if (out.due()) yield;
+  }
+}
+// Rock islets and stacks out in the water, each with a few windswept pines on its top. Some at level
+// 1 (topology) float clear of the sea.
+const ICELL = 230;
+function isletSite(W, i) {
+  return site(W, 'isl', i, () => {
+    const r = makeRng(hashInts(W.ws, 911, i));
+    if (r() > 0.55) return null;
+    const wx = (i + 0.2 + 0.6 * r()) * ICELL;
+    if (wOf(W, wx, K.COAST) < 0.95) return null;
+    const d = shoreD(W, wx) + 60 + 1800 * Math.pow(r(), 1.8);
+    const hb = harbourNear(W, wx);
+    if (hb && Math.abs(wx - hb.hx) < 200 && d < hb.db + 60) return null;
+    const big = d > 400 ? 1.5 + 2 * r() : 1;
+    return { i, wx, d, R: (5 + 12 * r()) * big, Hh: (5 + 18 * r()) * Math.sqrt(big), pines: 1 + Math.floor(r() * 5), seed: hashInts(W.ws, 912, i), lift: r() };
+  });
+}
+function* islets(ctx, out, W, dLo, dHi, topo) {
+  for (const { i } of cellsAround(ctx, ICELL, 60)) {
+    const s = isletSite(W, i);
+    if (!s || !inD(s.d, dLo - s.R, dHi + s.R) || !inX(ctx, s.wx, s.R + 10)) continue;
+    const r = makeRng(s.seed), x = s.wx - ctx.x0;
+    const lift = topo > 0 && s.lift < 0.5 ? topo * (12 + 30 * s.lift) : 0;
+    const y0 = SEA - 1 + lift;
+    // the stack: a few great blocks, the widest at the foot
+    const nb = 2 + Math.floor(r() * 3);
+    for (let k = 0; k < nb; k++) {
+      const f = k / nb, rx = s.R * (1 - 0.45 * f) * (0.8 + 0.3 * r()), ry = s.Hh / nb * 0.9;
+      facetRock(out, x + (r() - 0.5) * s.R * 0.4, y0 + s.Hh * f, s.d + (r() - 0.5) * s.R * 0.3, rx, ry * 1.2, rx * 0.8, { rng: r, n: 380, s: Math.max(0.0012 * s.d, 0.09 * Math.sqrt(rx * Math.max(ry, rx * 0.5))), color: mix3(C.shoreRock, [0.4, 0.36, 0.3], 0.5 * r()), kind: KIND.ROCK });
+      yield;
+    }
+    if (lift > 0) facetRock(out, x, y0 - s.Hh * 0.3, s.d, s.R * 0.5, s.Hh * 0.4, s.R * 0.4, { rng: r, n: 300, color: C.wetRock, kind: KIND.SURREAL });
+    // foam round its foot
+    if (!lift) for (let k = 0; k < 10; k++) { const a = Math.PI * (1 + k / 9); out(x + Math.cos(a) * s.R * 1.05, SEA + 0.05, -(s.d + Math.sin(a) * s.R * 0.8), s.R * 0.32, 0.05, 0.6, C.foam[0], C.foam[1], C.foam[2], 0.8, 0, 0, 0, 1, KIND.GROUND); }
+    // its pines, leaning with the wind
+    const top = y0 + s.Hh * 1.05;
+    for (let k = 0; k < s.pines; k++) {
+      const px = s.wx + (r() - 0.5) * s.R * 0.9, pd = s.d + (r() - 0.5) * s.R * 0.5;
+      if (!inD(pd, dLo, dHi)) continue;
+      const g = placedGroup(true, px, pd), P = 1158 * 8 / pd;
+      if (P > 30) yield* pine(ctx, groveOut(out, g), px - ctx.x0, pd, top - 0.5, r);
+      else yield* crownOf(out, px - ctx.x0, top - 0.5, pd, 8 + 4 * r(), 7, P, P < 7 ? 1 : 3, SP.PINE, [0.15, 0.23, 0.12], [0.06, 0.11, 0.07], grove(g), false, r());
+    }
+    if (out.due()) yield;
+  }
+}
+// The black pines along the coast's bank between the line and the shore, leaning seaward.
+function* coastPines(ctx, out, W, dLo, dHi) {
+  for (const { i, wx0 } of cellsAround(ctx, 10, 10)) {
+    const r = makeRng(hashInts(W.ws, 921, i));
+    if (r() > 0.7) continue;
+    const wx = wx0 + 10 * r();
+    if (wOf(W, wx, K.COAST) < 0.7) continue;
+    const ds = shoreD(W, wx), hb = harbourNear(W, wx);
+    if (hb && Math.abs(wx - hb.hx) < 200) continue;
+    const d = 14 + Math.max(4, ds - 19) * r();
+    if (!inD(d, dLo, dHi) || !inX(ctx, wx, 8)) continue;
+    yield* pine(ctx, groveOut(out, placedGroup(true, wx, d)), wx - ctx.x0, d, W.H(wx, d), r);
+  }
+}
+// A torii standing in the sea, a little way out: one in most coast sections.
+function seaToriiOf(W, s) {
+  return site(W, 'stor', s, () => {
+    if (kindOf(W, s) !== K.COAST) return null;
+    const r = makeRng(hashInts(W.ws, 931, s));
+    if (r() > 0.9) return null;
+    // (well clear of the harbour: on the far side of the section from it)
+    const a = bnd(W, s), b = bnd(W, s + 1), hb = harbourOf(W, s);
+    let wx = a + (b - a) * (0.15 + 0.7 * r());
+    if (hb && Math.abs(wx - hb.hx) < 350) wx = hb.hx - a > b - hb.hx ? a + (hb.hx - a) * 0.4 : b - (b - hb.hx) * 0.4;
+    if ((hb && Math.abs(wx - hb.hx) < 350) || wOf(W, wx, K.COAST) < 0.999) return null;
+    return { wx, d: shoreD(W, wx) + 30 + 60 * r(), H: 11 + 3 * r(), seed: hashInts(W.ws, 932, s) };
+  });
+}
+function* seaTorii(ctx, out, W, dLo, dHi, topo) {
+  const s0 = Math.floor(ctx.x0 / SECL);
+  for (let s = s0 - 1; s <= s0 + 2; s++) {
+    const t = seaToriiOf(W, s);
+    if (!t || !inD(t.d, dLo, dHi) || !inX(ctx, t.wx, 12)) continue;
+    const y0 = SEA - 0.4 + (topo > 0 ? topo * 18 : 0);
+    yield* torii(ctx, groveOut(out, 1 + 2 * (s & 1)), t.wx - ctx.x0, y0, t.d, t.H, KIND.BUILDING, Math.max(0.25, 0.0012 * t.d));
+    // its reflection: the pillars' colour broken in the water below them
+    for (const sg of [-1, 1]) for (let k = 0; k < 6; k++) out(t.wx - ctx.x0 + sg * t.H * 0.33 + (h01(t.seed, k, sg + 2) - 0.5) * 0.6, SEA + 0.03, -(t.d - 1 - k * 1.4), t.H * 0.05, 0.03, 0.6, 0.6, 0.22, 0.14, 0.7 - 0.08 * k, 0, 0, 0, 1, KIND.GROUND);
+  }
+}
+// A fishing boat: a white or blue hull, a wheelhouse, a mast with a lamp; rigid (MOVE.STILL).
+function* boat(ctx, out, x, d, o) {
+  const so = moveOut(out, MOVE.STILL), k = o.k || 1.5, L = o.L * k, B = L * 0.3, r = o.rng, z = -d;
+  const hull = o.hull || (r() < 0.5 ? [0.76, 0.76, 0.74] : [0.2, 0.32, 0.56]), dir = o.dir || 1;
+  const s = Math.max(0.2, detail(out, d, 1.4)), y0 = SEA + 0.1;
+  const n = Math.max(4, Math.round(L / (s * 1.3)));
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n, w = B * (t > 0.7 ? Math.sqrt(Math.max(0.05, (1 - t) / 0.3)) : 1) * 0.5;
+    const px = x + dir * (t - 0.5) * L, sheer = 0.35 * k * smooth(0.6, 1, t);
+    const c = faceTone(hull, 0, 1);
+    so(px, y0 + 0.35 * k + sheer * 0.5, z + w * 0.9, L / n * 0.7, 0.42 * k + sheer * 0.4, 0.06, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER);
+    so(px, y0 + 0.08 * k, z + w * 0.9, L / n * 0.7, 0.08 * k, 0.06, 0.3, 0.12, 0.1, 1, 0, 0, 0, 1, KIND.OTHER);
+    so(px, y0 + 0.75 * k + sheer, z, L / n * 0.7, 0.05, w * 0.85, 0.42, 0.4, 0.38, 1, 0, 0, 0, 1, KIND.OTHER);
+  }
+  const cx = x - dir * L * 0.18, cw = L * 0.16;
+  for (const [u, v, c] of [[0, 1, WHITE], [1, 0, mul3(WHITE, 0.8)], [-1, 0, mul3(WHITE, 0.95)]]) so(cx + u * cw, y0 + 1.5 * k, z + v * B * 0.3, u ? 0.06 : cw, 0.65 * k, v ? 0.06 : B * 0.3, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER);
+  so(cx, y0 + 1.25 * k, z + B * 0.31, cw * 0.8, 0.22 * k, 0.04, 0.14, 0.16, 0.2, 1, 0, 0, 0, 1, KIND.OTHER);
+  so(cx, y0 + 2.2 * k, z, cw * 1.1, 0.07 * k, B * 0.36, 0.3, 0.3, 0.32, 1, 0, 0, 0, 1, KIND.OTHER);
+  const mr = Math.max(0.05, 0.0006 * d);
+  strutM(so, x + dir * L * 0.12, y0 + 0.8 * k, z, x + dir * L * 0.12, y0 + 4.5 * k, z, mr, [0.5, 0.5, 0.5], 3, KIND.OTHER, MOVE.STILL);
+  if (o.flag) out(x + dir * L * 0.12 - dir * 0.5 * k, y0 + 4.2 * k, z, 0.5 * k, 0.3 * k, 0.03, o.flag[0], o.flag[1], o.flag[2], 1, 0, 0, 0, 1, KIND.OTHER, MOVE.FLAG);
+  if (o.night) out(x + dir * L * 0.12, y0 + 4.6 * k, z, 0.15 * k, 0.15 * k, 0.15 * k, 1, 0.97, 0.85, 1, 0, 0, 0, 1, KIND.LIGHT);
+  // its wake or its reflection: a darker smear on the water
+  out(x, SEA + 0.03, z + B * 0.3, L * 0.55, 0.03, B * 0.4, 0.06, 0.12, 0.14, 0.6, 0, 0, 0, 1, KIND.GROUND);
+  if (out.due()) yield;
+}
+const FLAGS = [[0.78, 0.14, 0.1], [0.12, 0.3, 0.7], [0.8, 0.7, 0.12], [0.78, 0.78, 0.76]];
+// The harbour: a breakwater of concrete armoured with tetrapods, a little lighthouse at its end, boats
+// moored inside, sheds and drying nets on the quay, people at work and fishing off the wall.
+function* harbour(ctx, out, W, dLo, dHi) {
+  const night = isNight(ctx);
+  const s0 = Math.floor(ctx.x0 / SECL);
+  for (let s = s0 - 1; s <= s0 + 2; s++) {
+    const h = harbourOf(W, s);
+    if (!h || !inX(ctx, h.hx, h.len + 60)) continue;
+    const r = makeRng(h.seed), so = moveOut(out, MOVE.STILL);
+    const bx0 = h.hx - h.len * 0.55, bx1 = h.hx + h.len * 0.45;
+    // the breakwater: its face to the harbour, its top, and the tetrapods heaped on its sea side
+    if (inD(h.db, dLo - 6, dHi + 6)) {
+      const st = Math.max(0.8, detail(out, h.db, 1.8));
+      for (let wx = Math.max(bx0, ctx.x0); wx < Math.min(bx1, ctx.x0 + ctx.length); wx += st) {
+        const x = wx - ctx.x0;
+        for (let k = 0; k < 3; k++) so(x, SEA + 0.5 + k * 0.9, -(h.db - 3), st * 0.7, 0.5, 0.2, 0.56 - 0.05 * k, 0.56 - 0.05 * k, 0.53 - 0.05 * k, 1, 0, 0, 0, 1, KIND.OTHER);
+        so(x, SEA + 3.1, -h.db, st * 0.7, 0.12, 2.9, 0.66, 0.66, 0.63, 1, 0, 0, 0, 1, KIND.OTHER);
+        const tr = makeRng(hashInts(h.seed, Math.floor(wx / st)));
+        for (let k = 0; k < 2; k++) { const c = mul3([0.6, 0.6, 0.57], 0.75 + 0.3 * tr()); so(x + (tr() - 0.5) * st, SEA + 3 + 1.2 * tr(), -(h.db + 3.5 + 3 * tr()), 1.3, 1.0, 1.2, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER); }
+      }
+      // the short arm back to the shore at the near end
+      for (let d = h.qd; d < h.db; d += st) if (inD(d, dLo, dHi) && inX(ctx, bx0, 0)) {
+        so(bx0 - ctx.x0 + 1.5, SEA + 2, -d, 0.15, 1.5, st * 0.7, 0.62, 0.62, 0.6, 1, 0, 0, 0, 1, KIND.OTHER);
+        so(bx0 - ctx.x0, SEA + 3.1, -d, 2.8, 0.12, st * 0.7, 0.66, 0.66, 0.63, 1, 0, 0, 0, 1, KIND.OTHER);
+      }
+      // the lighthouse at the open end: a white tower with a red band (or all red), its lamp
+      const lx = bx1 - 3 - ctx.x0, red = r() < 0.4;
+      if (inX(ctx, bx1, 4)) {
+        const ly = SEA + 3.2, lr = 1.3;
+        for (let k = 0; k < 9; k++) {
+          const c = red || k === 6 ? [0.74, 0.14, 0.1] : [0.78, 0.78, 0.76];
+          for (const [u, v, tn] of [[0, 1, 1], [-0.7, 0.7, 1.05], [0.7, 0.7, 0.8]]) so(lx + u * lr * (1 - k * 0.03), ly + 0.45 + k * 0.9, -(h.db - v * lr * (1 - k * 0.03)), lr * 0.62, 0.55, 0.06, c[0] * tn, c[1] * tn, c[2] * tn, 1, 0, 0, 0, 1, KIND.OTHER);
+        }
+        so(lx, ly + 8.7, -h.db, lr * 1.1, 0.15, lr * 1.1, 0.2, 0.2, 0.22, 1, 0, 0, 0, 1, KIND.OTHER);
+        if (night) { out(lx, ly + 9.3, -h.db, 0.6, 0.5, 0.6, 1, 0.9, 0.6, 1, 0, 0, 0, 1, KIND.LIGHT); out(lx, ly + 9.3, -h.db + 0.4, 3, 3, 1, 1, 0.9, 0.6, 0.18, 0, 0, 0, 1, KIND.LIGHT); }
+        else so(lx, ly + 9.3, -h.db, 0.6, 0.5, 0.6, 0.5, 0.6, 0.62, 1, 0, 0, 0, 1, KIND.OTHER);
+        so(lx, ly + 10.2, -h.db, lr * 0.7, 0.35, lr * 0.7, 0.74, 0.16, 0.1, 1, 0, 0, 0, 1, KIND.OTHER);
+      }
+      // two anglers on the wall
+      for (let k = 0; k < 2; k++) { const px = h.hx + (r() - 0.3) * h.len * 0.6; yield* person(ctx, out, px, SEA + 3.2, h.db - 1, { what: 'angler', k: figK(h.db), yaw: -1.57, top: SHIRTS[k + 2], hat: 'cap', hatC: [0.3, 0.4, 0.3], tool: 'rod' }); }
+    }
+    // boats moored inside, in a row along the quay and a few further out
+    const nb = 5 + Math.floor(r() * 5);
+    for (let k = 0; k < nb; k++) {
+      const bxw = bx0 + 12 + (h.len - 24) * (k + 0.5) / nb + (r() - 0.5) * 6, bd = k % 3 === 2 ? h.qd + 25 + (h.db - h.qd - 40) * r() : h.qd + 6 + 2 * r();
+      if (!inD(bd, dLo, dHi) || !inX(ctx, bxw, 12)) { r(); r(); continue; }
+      yield* boat(ctx, out, bxw - ctx.x0, bd, { L: 7 + 5 * r(), rng: r, dir: r() < 0.5 ? 1 : -1, k: 1.4, flag: r() < 0.5 ? FLAGS[k % 4] : null, night });
+    }
+    // on the quay apron: stacks of fish crates, a kei truck, rigid (MOVE.STILL)
+    for (let k = 0; k < 8; k++) {
+      const cr = makeRng(hashInts(h.seed, 40, k)), wx = h.hx + (cr() - 0.5) * 300, d = 13 + 14 * cr();
+      if (!inD(d, dLo, dHi) || !inX(ctx, wx, 6) || Math.abs(wx - h.hx) > 190) continue;
+      const y = W.H(wx, d), x = wx - ctx.x0;
+      if (k === 0) { yield* keiTruck(ctx, tagOut(out, MOVE.STILL), wx, y, d, { k: 1.3, yaw: cr() < 0.5 ? 0 : Math.PI, seed: hashInts(h.seed, 41), body: WHITE, load: [0.2, 0.4, 0.7], night }); continue; }
+      const cc = [[0.16, 0.36, 0.7], [0.78, 0.4, 0.1], [0.7, 0.7, 0.68]][k % 3], nx = 1 + Math.floor(cr() * 3), ny = 1 + Math.floor(cr() * 4);
+      for (let a2 = 0; a2 < nx; a2++) for (let b2 = 0; b2 < ny; b2++) { const t = faceTone(cc, 0, 1); so(x + a2 * 1.0, y + 0.2 + b2 * 0.42, -d, 0.48, 0.2, 0.36, t[0], t[1], t[2], 1, 0, 0, 0, 1, KIND.OTHER); }
+    }
+    // on the quay: sheds, nets drying on poles (MOVE.FLAG), crates, people mending nets
+    for (let k = 0; k < 4; k++) {
+      const wx = h.hx + (k - 1.5) * 45 + (r() - 0.5) * 10, d = LANE_D + 9 + 3 * r();
+      if (!inD(d, dLo, dHi) || !inX(ctx, wx, 10)) { r(); r(); continue; }
+      yield* jhouse(ctx, groveOut(out, 2 * (k & 1)), wx - ctx.x0, d, { w: 8 + 3 * r(), dep: 6, storeys: 1, yaw: 0, style: 3, hip: false, y: W.H(wx, d), s: Math.max(0.25, detail(out, d, 1.8)), rng: r, lit: litShare(ctx), seed: hashInts(h.seed, k), roofCol: [0.3, 0.38, 0.46] });
+    }
+    for (let k = 0; k < 3; k++) {
+      const wx = h.hx + (k - 1) * 55 + 18, d = h.qd - 5;
+      if (!inD(d, dLo, dHi) || !inX(ctx, wx, 8)) continue;
+      const x = wx - ctx.x0, y = W.H(wx, d), nc = [[0.2, 0.45, 0.32], [0.2, 0.3, 0.6], [0.6, 0.5, 0.2]][k];
+      for (const u of [-3, 3]) strutM(so, x + u, y, -d, x + u, y + 2.6, -d, 0.06, WOODC, 2, KIND.OTHER, MOVE.STILL);
+      for (let u = -2.7; u <= 2.7; u += 0.9) for (let v = 0; v < 3; v++) out(x + u, y + 2.2 - v * 0.55, -d, 0.5, 0.32, 0.04, nc[0], nc[1], nc[2], 0.85, 0, 0, 0, 1, KIND.OTHER, MOVE.FLAG);
+      yield* person(ctx, out, wx + 1, y, d - 2.2, { what: 'fisher', k: figK(d), yaw: 1.57, pose: 'crouch', top: [0.2, 0.3, 0.42], hat: 'cap', hatC: WHITE });
+    }
+  }
+}
+// Boats out on the water, beyond the shore.
+function* seaBoats(ctx, out, W, dLo, dHi) {
+  for (const { i, wx0 } of cellsAround(ctx, 300, 40)) {
+    const r = makeRng(hashInts(W.ws, 941, i));
+    if (r() > 0.5) continue;
+    const wx = wx0 + 300 * r();
+    if (wOf(W, wx, K.COAST) < 0.95) continue;
+    const d = shoreD(W, wx) + 90 + 1600 * Math.pow(r(), 1.5);
+    if (!inD(d, dLo, dHi) || !inX(ctx, wx, 20)) continue;
+    yield* boat(ctx, out, wx - ctx.x0, d, { L: 9 + 8 * r(), rng: r, dir: r() < 0.5 ? 1 : -1, k: 1.6 + d / 500, flag: FLAGS[i & 3], night: isNight(ctx) });
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The town
+// ---------------------------------------------------------------------------------------------
+// The town is laid in blocks along the line, each 60-110 m long with a cross street of 7 m at its
+// start; the front row of houses and shops faces the street that runs along the line (LANE_D), the
+// rows behind are seen over the lower roofs and down the cross streets.
+const TBC = 85;
+const SIGNS = [[0.78, 0.12, 0.1], [0.12, 0.3, 0.7], [0.8, 0.66, 0.1], [0.14, 0.5, 0.26], [0.78, 0.78, 0.76], [0.7, 0.3, 0.5]];
+function townBlock(W, i) {
+  return site(W, 'tb', i, () => {
+    const x0 = i * TBC;
+    if (wOf(W, x0, K.TOWN) < 0.5 || wOf(W, x0 + TBC, K.TOWN) < 0.5) return null;
+    const r = makeRng(hashInts(W.ws, 951, i));
+    const houses = [], trees = [];
+    const tp = templeNear(W, x0 + TBC / 2);
+    for (let row = 0, d = LANE_D + 4.8; d < TOWN_D - 20; row++) {
+      const dep = 7 + 2 * r(), dc = d + dep / 2;
+      let x = x0 + 8;
+      while (x < x0 + TBC - 4) {
+        const w = 7 + 4 * r(), wx = x + w / 2;
+        x += w + 0.6 + 1.8 * r();
+        if (x > x0 + TBC) break;
+        if (tp && Math.abs(wx - tp.wx) < 34 && Math.abs(dc - tp.d) < 30) continue;
+        const u = r();
+        // (beyond the third row the town thins out to houses among gardens)
+        if (row > 2 && u < 0.35) continue;
+        if (u < (row === 0 ? 0.12 : 0.08)) { trees.push({ wx, d: dc, seed: hashInts(W.ws, 953, i, Math.round(wx * 4), Math.round(dc)) }); continue; }
+        if (row === 0 && u < 0.18) { houses.push({ wx, d: dc, vend: true, seed: hashInts(W.ws, 954, i, Math.round(wx)) }); continue; }
+        houses.push({ wx, d: dc, w, dep, row, storeys: r() < (row === 0 ? 0.65 : 0.75) ? 2 : 1, style: Math.floor(r() * 4), hip: r() < 0.5, shop: row === 0 && r() < 0.5, sign: SIGNS[Math.floor(r() * SIGNS.length)], seed: hashInts(W.ws, 952, i, Math.round(wx * 4), row) });
+      }
+      d += dep + (row % 2 ? 4.5 : 1.5) + 2 * r();
+    }
+    return { i, x0, houses, trees, front: houses.filter((h) => h.row === 0 && !h.vend) };
+  });
+}
+// The height of a town house's ridge above its ground (as jhouse() builds it).
+function ridgeOf(h) { return (h.storeys || 1) * 2.8 + 0.2 + h.dep * (h.hip ? 0.3 : 0.34); }
+// Can a house behind the front row be seen from the line? Along the ray square to the line and
+// rays 36 degrees either side (the window sees it from all of them as the train passes), is there a
+// gap in the front row, or a front house whose ridge stands lower in the window than this one's?
+function seenBehind(W, h, y) {
+  const aB = (y + ridgeOf(h) - CAMY) / (h.d - h.dep / 2);
+  for (const u of [-0.72, 0, 0.72]) {
+    const dF = LANE_D + 8, xr = h.wx - u * (h.d - dF), b = townBlock(W, Math.floor(xr / TBC));
+    if (!b) return true;
+    let blocked = false;
+    for (const f of b.front) {
+      if (Math.abs(xr - f.wx) > f.w / 2 + 0.3) continue;
+      const aF = (W.H(f.wx, f.d) + ridgeOf(f) - CAMY) / (f.d - f.dep / 2);
+      if (aF > aB) blocked = true;
+      break;
+    }
+    if (!blocked) return true;
+  }
+  return false;
+}
+// The temple: one in most town sections, with its five-storey pagoda over the roofs.
+function templeOf(W, s) {
+  return site(W, 'tmp', s, () => {
+    if (kindOf(W, s) !== K.TOWN) return null;
+    const r = makeRng(hashInts(W.ws, 961, s));
+    if (r() > 0.8) return null;
+    const a = bnd(W, s), b = bnd(W, s + 1);
+    return { wx: a + (b - a) * (0.25 + 0.5 * r()), d: 110 + 60 * r(), H: 30 + 6 * r(), seed: hashInts(W.ws, 962, s) };
+  });
+}
+function templeNear(W, wx) { const s0 = Math.floor(wx / SECL); for (let s = s0 - 1; s <= s0 + 1; s++) { const t = templeOf(W, s); if (t && Math.abs(t.wx - wx) < 120) return t; } return null; }
+function* town(ctx, out, W, dLo, dHi, opts = {}) {
+  const lit = litShare(ctx), night = isNight(ctx);
+  const hidden = skyline(ctx, W, 20, Math.max(dHi, 60));
+  yield* temple(ctx, out, W, dLo, dHi, opts);
+  for (const { i } of cellsAround(ctx, TBC, 20)) {
+    const b = townBlock(W, i);
+    if (!b) continue;
+    for (const h of b.houses) {
+      if (!inD(h.d, dLo - 6, dHi + 6) || !inX(ctx, h.wx, 8)) continue;
+      const y = W.H(h.wx, h.d), x = h.wx - ctx.x0;
+      if (h.vend) { yield* vending(ctx, out, x, y, h.d - 2, h.seed); continue; }
+      // (a house behind the front row: only where it can be seen, over a lower roof or down a street)
+      if (h.row > 0 && (hidden(x, h.d, y + ridgeOf(h)) || !seenBehind(W, h, y))) continue;
+      const g = placedGroup(false, h.wx, h.d) ^ 1;
+      const s = Math.max(h.row === 0 ? 0.3 : 0.45, detail(out, h.d, h.row === 0 ? 2.2 : 2.8));
+      yield* jhouse(ctx, groveOut(out, g), x, h.d, { w: h.w, dep: h.dep, storeys: h.storeys, yaw: 0, style: h.style, hip: h.hip, y, s, rng: makeRng(h.seed), lit: h.row === 0 ? lit * 1.4 : lit, seed: h.seed });
+      if (h.shop) yield* shopFront(ctx, out, W, h, x, y, night);
+    }
+    for (const t of b.trees) {
+      if (!inD(t.d, dLo, dHi) || !inX(ctx, t.wx, 8)) continue;
+      const r = makeRng(t.seed), se = seasonAt(W, t.wx), go = groveOut(out, placedGroup(false, t.wx, t.d)), y = W.H(t.wx, t.d);
+      if (se === 2 && r() < 0.6) yield* maple(ctx, go, t.wx - ctx.x0, t.d, y, r, se);
+      else if (r() < 0.7) yield* cherry(ctx, go, t.wx - ctx.x0, t.d, y, r, 1.1, se);
+      else yield* pine(ctx, groveOut(out, placedGroup(true, t.wx, t.d)), t.wx - ctx.x0, t.d, y, r);
+    }
+  }
+}
+function* temple(ctx, out, W, dLo, dHi, opts) {
+  const s0 = Math.floor(ctx.x0 / SECL);
+  for (let s = s0 - 1; s <= s0 + 1; s++) {
+    const t = templeOf(W, s);
+    if (!t) continue;
+    const r = makeRng(t.seed);
+    if (inD(t.d, dLo, dHi) && inX(ctx, t.wx, 20)) {
+      const y = W.H(t.wx, t.d), sr = Math.max(0.25, detail(out, t.d, 1.4));
+      const tall = (opts.scale || 0) > 0;
+      yield* pagoda5(ctx, groveOut(out, 2 * (s & 1)), t.wx - ctx.x0, t.d, y - 0.3, tall ? { H: 320 * opts.scale + 40, tiers: 50, s: Math.max(sr, 1.2), kind: KIND.SURREAL, rng: r } : { H: t.H, tiers: 5, s: sr, rng: r });
+    }
+    const hx = t.wx + 26, hd = t.d + 4;
+    if (inD(hd, dLo, dHi) && inX(ctx, hx, 14)) yield* jhouse(ctx, groveOut(out, 1 + 2 * (s & 1)), hx - ctx.x0, hd, { w: 17, dep: 13, storeys: 1, yaw: 0, style: 1, hip: true, y: W.H(hx, hd), s: Math.max(0.3, detail(out, hd, 1.8)), rng: makeRng(hashInts(t.seed, 2)), windows: false, seed: t.seed });
+    for (let k = 0; k < 5; k++) {
+      const pr = makeRng(hashInts(t.seed, 3, k)), px = t.wx - 20 + 50 * pr(), pd = t.d - 16 + 10 * pr();
+      if (!inD(pd, dLo, dHi) || !inX(ctx, px, 8) || Math.abs(px - t.wx) < 7) continue;
+      const se = seasonAt(W, px);
+      if (se === 0 && k < 3) yield* cherry(ctx, groveOut(out, placedGroup(false, px, pd)), px - ctx.x0, pd, W.H(px, pd), pr, 1.2, 0);
+      else yield* pine(ctx, groveOut(out, placedGroup(true, px, pd)), px - ctx.x0, pd, W.H(px, pd), pr);
+    }
+  }
+}
+// A shop's front: a sign board over the door, a noren curtain in the doorway (MOVE.FLAG), a red paper
+// lantern by it; lit by night (the sign and the lantern are lights).
+function* shopFront(ctx, out, W, h, x, y, night) {
+  const z = -(h.d - h.dep / 2 - 0.15), r = makeRng(hashInts(h.seed, 71)), c = h.sign;
+  const sw = Math.min(h.w * 0.8, 6), sy = y + 3.4;
+  const glow = night && r() < 0.85;
+  for (let u = -sw / 2 + 0.3; u < sw / 2; u += 0.6) out(x + u, sy, z, 0.36, 0.32, 0.05, glow ? Math.max(c[0], 0.3) * 1.25 : c[0], glow ? Math.max(c[1], 0.3) * 1.25 : c[1], glow ? 1 : c[2], 1, 0, 0, 0, 1, glow ? KIND.LIGHT : KIND.BUILDING);
+  // white characters on it
+  for (let k = 0; k < 3; k++) out(x - sw / 4 + k * sw / 4, sy, z + 0.03, 0.2, 0.16, 0.03, glow ? 1 : 0.78, glow ? 0.99 : 0.78, glow ? 0.97 : 0.76, 1, 0, 0, 0, 1, glow ? KIND.LIGHT : KIND.BUILDING);
+  const nc = [INDIGO, [0.6, 0.14, 0.1], [0.3, 0.24, 0.2]][Math.floor(r() * 3)];
+  for (let u = -0.8; u <= 0.81; u += 0.4) out(x + u, y + 2.05, z + 0.08, 0.18, 0.38, 0.03, nc[0], nc[1], nc[2], 1, 0, 0, 0, 1, KIND.OTHER, MOVE.FLAG);
+  const lx = x + h.w * 0.32;
+  if (night) { out(lx, y + 2.4, z + 0.3, 0.25, 0.32, 0.25, 1, 0.3, 0.12, 1, 0, 0, 0, 1, KIND.LIGHT); out(lx, y + 2.4, z + 0.4, 1.3, 1.3, 0.5, 1, 0.35, 0.15, 0.16, 0, 0, 0, 1, KIND.LIGHT); }
+  else out(lx, y + 2.4, z + 0.3, 0.25, 0.32, 0.25, 0.72, 0.16, 0.1, 1, 0, 0, 0, 1, KIND.OTHER);
+  // flowers in pots by the door: a chorus group each
+  for (let k = 0; k < 3; k++) { const g = (h.seed + k) & 7, fc = [[0.8, 0.2, 0.3], [0.8, 0.7, 0.2], [0.7, 0.4, 0.7]][k]; out(x - h.w * 0.35 + k * 0.5, y + 0.35, z + 0.5, 0.22, 0.2, 0.22, fc[0], fc[1], fc[2], 1, 0, 0, 0, 1, KIND.OTHER, chorus(g)); }
+}
+// The street: people on foot, schoolchildren, a kei truck parked, now and then.
+function* townLife(ctx, out, W, dLo, dHi) {
+  for (const { i, wx0 } of cellsAround(ctx, 30, 6)) {
+    const r = makeRng(hashInts(W.ws, 971, i));
+    if (r() > 0.45) continue;
+    const wx = wx0 + 30 * r();
+    if (wOf(W, wx, K.TOWN) < 0.9 || !inX(ctx, wx, 6)) continue;
+    const d = LANE_D + 1.2 + 1.6 * r();
+    if (!inD(d, dLo, dHi)) continue;
+    const v = r(), yaw = (r() < 0.5 ? 0 : Math.PI) + (r() - 0.5) * 0.5, y = W.H(wx, d), k = figK(d);
+    if (v < 0.3) for (let j = 0; j < 2 + Math.floor(r() * 3); j++) yield* person(ctx, out, wx + j * 0.9 * k, y, d + (r() - 0.5) * 0.6, { what: 'school', k, size: 0.72, yaw, pose: 'walk', top: WHITE, legs: [0.14, 0.15, 0.26], hat: 'cap', hatC: [0.8, 0.7, 0.1], pack: j % 2 ? [0.72, 0.14, 0.14] : [0.1, 0.1, 0.12] });
+    else if (v < 0.55) yield* person(ctx, out, wx, y, d, { what: 'walker', k, yaw, pose: 'walk', top: SHIRTS[Math.floor(r() * SHIRTS.length)], umbrella: r() < 0.3 ? UMBRELLAS[Math.floor(r() * UMBRELLAS.length)] : null, longHair: r() < 0.5 });
+    else if (v < 0.7) yield* person(ctx, out, wx, y, d, { what: 'elder', k, yaw, pose: 'stoop', top: KIMONO[Math.floor(r() * KIMONO.length)], robe: [0.3, 0.28, 0.32], hat: 'cap', hatC: WHITE, tool: 'staff' });
+    else if (v < 0.8) yield* keiTruck(ctx, out, wx, y, d + 0.6, { k: 1.4, yaw: r() < 0.5 ? 0 : Math.PI, seed: hashInts(W.ws, 972, i), body: WHITE, load: C.veg, night: isNight(ctx) });
+  }
+}
+// The station: a platform along the line in the middle of most towns, under a canopy on posts, with
+// its name board, a bench, vending machines, lamps (MOVE.CHASE) and passengers.
+function stationOf(W, s) {
+  return site(W, 'stn', s, () => {
+    if (kindOf(W, s) !== K.TOWN) return null;
+    const r = makeRng(hashInts(W.ws, 981, s));
+    if (r() > 0.85) return null;
+    const a = bnd(W, s), b = bnd(W, s + 1);
+    return { x0: a + (b - a) * (0.35 + 0.2 * r()), len: 110 + 40 * r(), seed: hashInts(W.ws, 982, s) };
+  });
+}
+function stationNear(W, wx, m = 0) { const s0 = Math.floor(wx / SECL); for (let s = s0 - 1; s <= s0 + 1; s++) { const st = stationOf(W, s); if (st && wx > st.x0 - m && wx < st.x0 + st.len + m) return st; } return null; }
+function* station(ctx, out, W, pf) {
+  const night = isNight(ctx), go = groveOut(out, 2 * (pf.seed & 1));
+  const a = Math.max(0, pf.x0 - ctx.x0), b = Math.min(ctx.length, pf.x0 + pf.len - ctx.x0);
+  if (b <= a) return;
+  yield* platformLife(ctx, out, pf);
+  const st = 0.45;
+  for (let x = a + st / 2; x < b; x += st) {
+    out(x, 0.5, -2.75, st * 0.7, 0.5, 0.1, 0.52, 0.51, 0.48, 1, 0, 0, 0, 1, KIND.OTHER);
+    for (let d = 2.9; d < 8.6; d += 0.5) {
+      const c = d > 3.3 && d < 3.65 ? [0.78, 0.66, 0.1] : d < 3.05 ? [0.76, 0.76, 0.74] : jitter([0.56, 0.55, 0.52], ctx.rng, 0.04);
+      out(x, 1.02, -d, st * 0.7, 0.04, 0.32, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER);
+    }
+    if (out.due()) yield;
+  }
+  // the canopy over the middle of the platform: posts, a sloping roof, its dark underside
+  const ca = pf.x0 + pf.len * 0.3, cb = pf.x0 + pf.len * 0.65;
+  for (let wx = Math.ceil(ca / 9) * 9; wx < cb; wx += 9) {
+    const x = wx - ctx.x0;
+    if (x < -1 || x > ctx.length + 1) continue;
+    strutM(go, x, 1.0, -8.0, x, 4.7, -8.0, 0.09, [0.3, 0.32, 0.36], 3, KIND.BUILDING, 0);
+  }
+  for (let wx = ca; wx < cb; wx += 0.7) {
+    const x = wx - ctx.x0;
+    if (x < 0 || x >= ctx.length) continue;
+    for (let dd = 6.6; dd < 9.4; dd += 0.7) { const t = (dd - 6.6) / 2.8; go(x, 4.6 + 0.4 * t, -dd, 0.48, 0.06, 0.48, 0.38 - 0.1 * (1 - t), 0.4 - 0.1 * (1 - t), 0.44 - 0.1 * (1 - t), 1, 0, 0, 0, 1, KIND.BUILDING); }
+    go(x, 4.55, -6.6, 0.48, 0.14, 0.08, 0.72, 0.72, 0.7, 1, 0, 0, 0, 1, KIND.BUILDING);
+    if (out.due()) yield;
+  }
+  // lamps under the canopy and along the platform (MOVE.CHASE)
+  for (let wx = Math.ceil(pf.x0 / 15) * 15; wx < pf.x0 + pf.len; wx += 15) {
+    const x = wx - ctx.x0, cov = wx > ca && wx < cb;
+    if (x < 0 || x >= ctx.length) continue;
+    if (!cov) strutM(go, x, 1.0, -7.2, x, 4.6, -7.2, 0.06, [0.4, 0.42, 0.44], 3, KIND.BUILDING, 0);
+    const ly = cov ? 4.45 : 4.5;
+    if (night) { out(x, ly, -6.6, 0.6, 0.05, 0.12, 1, 0.97, 0.9, 1, 0, 0, 0, 1, KIND.LIGHT, MOVE.CHASE); out(x, ly - 0.1, -6.5, 1.3, 0.8, 0.5, 1, 0.97, 0.9, 0.12, 0, 0, 0, 1, KIND.LIGHT, MOVE.CHASE); }
+    else out(x, ly, -6.6, 0.6, 0.05, 0.12, 0.7, 0.7, 0.68, 1, 0, 0, 0, 1, KIND.OTHER);
+  }
+  // the name board: white with a black band, on two posts
+  const bx = pf.x0 + pf.len * 0.12 - ctx.x0;
+  if (bx > -3 && bx < ctx.length + 3) {
+    for (const u of [-1.3, 1.3]) strutM(go, bx + u, 1.0, -6.8, bx + u, 3.2, -6.8, 0.05, [0.4, 0.4, 0.42], 2, KIND.BUILDING, 0);
+    for (let u = -1.5; u <= 1.51; u += 0.3) for (let v = 0; v < 3; v++) {
+      const c = v === 1 ? [0.12, 0.12, 0.14] : v === 0 ? [0.1, 0.5, 0.3] : [0.78, 0.78, 0.76];
+      out(u + bx, 2.6 + v * 0.24, -6.78, 0.2, 0.13, 0.03, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER);
+    }
+  }
+  for (let u = -5; u <= 5; u += 0.5) out(pf.x0 + pf.len * 0.5 + u - ctx.x0, 1.5, -8.0, 0.35, 0.06, 0.25, 0.3, 0.28, 0.24, 1, 0, 0, 0, 1, KIND.OTHER);
+  yield* vending(ctx, out, pf.x0 + pf.len * 0.62 - ctx.x0, 1.0, 8.2, pf.seed);
+  // the station building behind the platform's end
+  const hx = pf.x0 + pf.len * 0.85;
+  if (inX(ctx, hx, 10)) yield* jhouse(ctx, go, hx - ctx.x0, 12.5, { w: 12, dep: 6, storeys: 1, yaw: 0, style: 2, hip: false, y: 0.9, s: 0.3, rng: makeRng(pf.seed), lit: night ? 0.8 : 0, seed: pf.seed });
+}
+// A small station's passengers: a handful waiting on the platform, life size (they are seven
+// metres from the window).
 function* platformLife(ctx, out, pf) {
   const r = makeRng(hashInts(pf.seed, 61)), sx = pf.x0 + pf.len * 0.45;
   const n = 4 + Math.floor(r() * 4);
@@ -2653,22 +2884,28 @@ function* platformLife(ctx, out, pf) {
     else yield* person(ctx, out, wx, 1.04, d, { what: 'platform', k: 1, yaw, pose: 'stoop', top, robe: [0.36, 0.3, 0.3], hat: 'cap', hatC: WHITE, tool: 'staff', arms: 'fwd' });
   }
 }
-
-// A level crossing: a lane over the line between striped posts with their saltires and red lamps
-// (lit: the train is passing), the striped barriers down, and somebody waiting behind them.
-const CXCELL = 2300;
+// Level crossings: one beyond each station, and now and then one in the terraces.
+const CXCELL = 1900;
 function crossingSite(W, i) {
-  return cget(W.misc, 'x' + i, () => {
+  return site(W, 'cx', i, () => {
     const r = makeRng(hashInts(W.ws, 1751, i));
-    if (r() > 0.7) return null;
-    const wx = (i + 0.15 + 0.7 * r()) * CXCELL;
-    for (let j = Math.floor(wx / PFCELL) - 1; j <= Math.floor(wx / PFCELL); j++) { const pf = platformSite(W, j); if (pf && wx > pf.x0 - 30 && wx < pf.x0 + pf.len + 30) return null; }
+    // (beyond the end of a station's platform, if one ends in this cell)
+    for (let s = Math.floor(i * CXCELL / SECL) - 1; s <= Math.floor((i + 1) * CXCELL / SECL) + 1; s++) {
+      const st = stationOf(W, s);
+      if (!st) continue;
+      const cx = st.x0 + st.len + 45;
+      if (cx >= i * CXCELL && cx < (i + 1) * CXCELL) return { wx: cx, seed: hashInts(W.ws, 1752, i) };
+    }
+    const wx = (i + 0.15 + 0.7 * r()) * CXCELL, k = kindAt(W, wx);
+    if (stationNear(W, wx, 260)) return null;
+    if (k !== K.TERRACE || r() > 0.4 || !pure(W, wx, K.TERRACE, 30)) return null;
     return { wx, seed: hashInts(W.ws, 1752, i) };
   });
 }
 function crossingNear(W, wx, m) {
-  const i = Math.floor(wx / CXCELL), c = crossingSite(W, i);
-  return c && Math.abs(c.wx - wx) < m ? c : null;
+  const i = Math.floor(wx / CXCELL);
+  for (let k = i - 1; k <= i + 1; k++) { const c = crossingSite(W, k); if (c && Math.abs(c.wx - wx) < m) return c; }
+  return null;
 }
 function* crossing(ctx, out, W) {
   for (let i = Math.floor((ctx.x0 - 20) / CXCELL); i <= Math.floor((ctx.x0 + ctx.length + 20) / CXCELL); i++) {
@@ -2703,160 +2940,6 @@ function* crossing(ctx, out, W) {
     for (let j = 0; j < 2; j++) {
       if (r() < 0.3) continue;
       yield* person(ctx, out, c.wx + 0.6 + j * 0.9, yL(9.6), 9.7 + j * 0.5, { what: 'crossing', k, size: 0.74, yaw: -1.57 + (r() - 0.5) * 0.6, top: WHITE, legs: [0.14, 0.15, 0.26], hat: 'cap', hatC: [0.8, 0.7, 0.1], pack: j ? [0.72, 0.14, 0.14] : [0.1, 0.1, 0.12], umbrella: r() < 0.6 ? UMBRELLAS[Math.floor(r() * UMBRELLAS.length)] : null });
-    }
-  }
-}
-
-// Scattered things in the fields: persimmons and broadleaves by the bunds, bamboo clumps, a carp
-// streamer pole by a farmhouse, a lone cherry.
-function* fieldTrees(ctx, out, W, dLo, dHi) {
-  for (const { i, wx0 } of cellsAround(ctx, 60, 12)) {
-    const r = makeRng(hashInts(W.ws, 2101, i));
-    if (r() > 0.28) continue;
-    const wx = wx0 + 60 * r(), d = dLo + (dHi - dLo) * Math.pow(r(), 1.2);
-    if (!inX(ctx, wx, 12) || !inD(d, dLo, dHi)) continue;
-    const S = surface(W, wx, d);
-    // (not on a farm lane, nor so close that its crown hangs over the riders)
-    if ((S.t !== T.PADDY && S.t !== T.BANK) || onLane(W, d, 3)) continue;
-    const y = S.y - 0.1, u = r();
-    if (u < 0.35) yield* persimmon(ctx, out, wx - ctx.x0, d, y, r);
-    else if (u < 0.6) yield* bamboo(ctx, out, wx - ctx.x0, d, { rng: r, height: 8 + 5 * r(), width: 5 + 5 * r(), y });
-    else if (u < 0.72) yield* cherry(ctx, out, wx - ctx.x0, d, y, r);
-    else yield* treeOf(ctx, out, { wx, type: 'broad' }, d, y, r);
-  }
-}
-
-// Lake shores: pines and broadleaves round the near shore.
-function* lakeShores(ctx, out, W, dLo, dHi) {
-  const i0 = Math.floor((ctx.x0 - 1000) / LCELL), i1 = Math.floor((ctx.x0 + ctx.length + 1000) / LCELL);
-  for (let i = i0; i <= i1; i++) {
-    const l = lakeSite(W, i);
-    if (!l) continue;
-    const n = Math.round((l.rx + l.rd) * 2.2 / 22);
-    for (let k = 0; k < n; k++) {
-      const r = makeRng(hashInts(l.seed, 4, k));
-      const a = (k / n) * Math.PI * 2 + 0.3 * r(), e = 1.14 + 0.08 * r();
-      const tx = l.wx + Math.sin(a) * l.rx * e, td = l.dc - Math.cos(a) * l.rd * e;
-      const pick = r();
-      if (!inD(td, dLo, dHi) || !inX(ctx, tx, 10) || pick < 0.3 || blocked(W, tx, td, -1.3)) continue;
-      yield* treeOf(ctx, out, { wx: tx, type: pick < 0.6 ? 'pine' : pick < 0.75 ? 'cherry' : 'broad' }, td, W.H(tx, td) - 0.1, r);
-    }
-  }
-}
-
-// Mid-distance groves of dark cedar and broadleaf on the plain.
-function* groves(ctx, out, W, dLo, dHi) {
-  for (const { i, wx0 } of cellsAround(ctx, 120, 30)) {
-    const r = makeRng(hashInts(W.ws, 2201, i));
-    for (let k = 0; k < 2; k++) {
-      if (r() > 0.42) { r(); r(); r(); r(); continue; }
-      const wx = wx0 + r() * 120, d = dLo + (dHi - dLo) * Math.pow(r(), 1.4);
-      const S = surface(W, wx, d);
-      if (S.t !== T.PADDY && S.t !== T.FUJI) { r(); continue; }
-      const y = S.y, Wd = 15 + 35 * r(), gh = 7 + 5 * r();
-      const gs = detail(out, d, 0.9);
-      // (a grove is one mass 15 to 50 m across: it keeps still. Swelling, it would heave like a hill;
-      // the trees that answer the beat are the ones drawn as trees.)
-      yield* blob(ctx, out, wx - ctx.x0, y + gh * 0.8, d, Wd, gh, Wd * 0.35, { n: Math.round(clamp(Wd * gh * 3 / (gs * gs), 24, 500)), color: r() < 0.5 ? C.cedar : C.wood, rng: r, kind: KIND.HEDGE, inner: 0.3, amb: 0.55 });
-    }
-  }
-}
-
-// Raised bunds along the paddy rows (parallel to the line): a flat strip there is far less than a
-// pixel tall from rail level, so they are drawn as low ridges.
-function* bunds(ctx, out, W, dLo, dHi) {
-  const Pc = 20;
-  for (let k = 1; k < W.rows.length; k++) {
-    const q = W.rows[k];
-    if (q.D < dLo - 2) continue;
-    if (q.D > dHi) break;
-    const st = Math.max(0.5, detail(out, q.D, 2.2)), d = q.D;
-    for (const { wx0 } of cellsAround(ctx, Pc, 0)) {
-      for (let wx = wx0 + st / 2; wx < wx0 + Pc; wx += st) {
-        const S = surface(W, wx, d + 0.6);
-        if (S.t !== T.PADDY) continue;
-        if (q.lane) {
-          // a farm lane: a grass bank with the pale track along its top
-          const top = laneTop(d), lw = laneW(d), g = jitter(C.bundLit, ctx.rng, 0.12), c = jitter(C.lane, ctx.rng, 0.05);
-          out(wx - ctx.x0, S.y + top * 0.45, -(d + lw * 0.5), st * 0.75, top * 0.5, lw * 0.5, g[0], g[1], g[2], 1, 0, 0, 0, 1, KIND.GROUND);
-          out(wx - ctx.x0, S.y + top + 0.03, -(d + lw * 0.42), st * 0.75, 0.05, lw * 0.4, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
-          continue;
-        }
-        const bh = 0.2 + 0.0012 * d;
-        const c = jitter(S.info.t === P.DRY ? C.soil : C.bundLit, ctx.rng, 0.12);
-        out(wx - ctx.x0, S.y + bh, -d, st * 0.75, bh, Math.max(0.3, st * 0.25), c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
-      }
-      if (out.due()) yield;
-    }
-  }
-}
-
-// The lineside: cable trough, a platform now and then, a post-and-wire fence.
-function* lineside(ctx, out, W) {
-  const tStep = 0.45 / Math.min(1, Math.sqrt(out.density));
-  for (let x = tStep / 2; x < ctx.length; x += tStep) {
-    const y = Math.max(W.H(ctx.x0 + x, 4.5), -0.6) + 0.12;
-    out(x, y, -4.5, tStep * 0.68, 0.1, 0.22, 0.6, 0.59, 0.55, 1, 0, 0, 0, 1, KIND.OTHER);
-    if (out.due()) yield;
-  }
-  const night = isNight(ctx);
-  const i0 = Math.floor((ctx.x0 - 200) / PFCELL), i1 = Math.floor((ctx.x0 + ctx.length) / PFCELL);
-  let onPf = null;
-  for (let i = i0; i <= i1; i++) {
-    const pf = platformSite(W, i);
-    if (!pf) continue;
-    const a = Math.max(0, pf.x0 - ctx.x0), b = Math.min(ctx.length, pf.x0 + pf.len - ctx.x0);
-    if (b <= a) continue;
-    onPf = pf;
-    yield* platformLife(ctx, out, pf);
-    const st = 0.4;
-    for (let x = a + st / 2; x < b; x += st) {
-      out(x, 0.5, -2.75, st * 0.7, 0.5, 0.1, 0.52, 0.51, 0.48, 1, 0, 0, 0, 1, KIND.OTHER);
-      for (let d = 2.9; d < 8.6; d += 0.45) {
-        const c = d > 3.3 && d < 3.65 ? [0.78, 0.66, 0.1] : d < 3.05 ? [0.76, 0.76, 0.74] : jitter([0.56, 0.55, 0.52], ctx.rng, 0.04);
-        out(x, 1.02, -d, st * 0.7, 0.04, 0.3, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER);
-      }
-      if (out.due()) yield;
-    }
-    for (let wx = Math.ceil(pf.x0 / 18) * 18; wx < pf.x0 + pf.len; wx += 18) {
-      const x = wx - ctx.x0;
-      if (x < 0 || x >= ctx.length) continue;
-      strut(out, x, 1.0, -6.6, x, 5.4, -6.6, 0.07, [0.42, 0.44, 0.45], 4, 1, KIND.OTHER);
-      if (night) {
-        out(x, 5.3, -6.3, 0.5, 0.06, 0.12, 1, 0.97, 0.9, 1, 0, 0, 0, 1, KIND.LIGHT, MOVE.CHASE);
-        out(x, 5.2, -6.2, 1.2, 0.8, 0.5, 1, 0.97, 0.9, 0.12, 0, 0, 0, 1, KIND.LIGHT, MOVE.CHASE);
-      } else out(x, 5.3, -6.4, 0.5, 0.06, 0.12, 0.7, 0.7, 0.68, 1, 0, 0, 0, 1, KIND.OTHER);
-    }
-    const sx = pf.x0 + pf.len * 0.45 - ctx.x0;
-    if (sx > -20 && sx < ctx.length + 20) {
-      // shelter: posts, a flat canopy, a bench; the station name board; vending machines
-      for (let u = -9; u <= 9; u += 4.5) strut(out, sx + u, 1.0, -7.4, sx + u, 3.9, -7.4, 0.08, [0.36, 0.38, 0.4], 3, 1, KIND.OTHER);
-      for (let u = -10; u <= 10; u += 0.6) for (let dd = 6.6; dd < 8.6; dd += 0.6) out(sx + u, 3.95, -dd, 0.42, 0.07, 0.42, 0.44, 0.46, 0.48, 1, 0, 0, 0, 1, KIND.OTHER);
-      for (let u = -5; u <= 5; u += 0.5) out(sx + u, 1.5, -8.0, 0.35, 0.06, 0.25, 0.3, 0.28, 0.24, 1, 0, 0, 0, 1, KIND.OTHER);
-      const bx = sx + 16;
-      for (const u of [-1, 1]) strut(out, bx + u, 1.0, -6.8, bx + u, 3.1, -6.8, 0.05, [0.4, 0.4, 0.42], 2, 1, KIND.OTHER);
-      for (let u = -1.4; u <= 1.41; u += 0.35) for (let v = 0; v < 3; v++) {
-        const c = v === 1 ? [0.12, 0.12, 0.14] : [0.78, 0.78, 0.76];
-        out(bx + u, 2.55 + v * 0.22, -6.78, 0.24, 0.12, 0.03, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER);
-      }
-      yield* vending(ctx, out, sx - 15, 1.0, 7.4, pf.seed);
-    }
-  }
-  // the boundary fence (beyond 6 m), posts as struts, wires between
-  if (!onPf) {
-    const FD = 7.6;
-    for (const { x } of cellsAround(ctx, 2.6, 0)) {
-      if (x < 0 || x >= ctx.length || crossingNear(W, ctx.x0 + x, 4.4)) continue;
-      const y0 = W.H(ctx.x0 + x, FD);
-      strut(out, x, y0 - 0.1, -FD, x, y0 + 1.25, -FD, 0.05, [0.5, 0.5, 0.48], 2, 1, KIND.FENCE);
-      if (out.due()) yield;
-    }
-    const mStep = 0.35 / Math.min(1, Math.sqrt(out.density));
-    for (let x = mStep / 2; x < ctx.length; x += mStep) {
-      if (crossingNear(W, ctx.x0 + x, 4.2)) continue;
-      const y0 = W.H(ctx.x0 + x, FD);
-      for (const t of [0.5, 1.1]) out(x, y0 + t, -FD, mStep * 0.66, 0.012, 0.012, 0.3, 0.3, 0.28, 0.9, 0, 0, 0, 1, KIND.FENCE);
-      if (out.due()) yield;
     }
   }
 }
@@ -2917,20 +3000,274 @@ function* risingLanterns(ctx, out, W, v, dLo, dHi, topo) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Along the line: the lane and its poles, people and vehicles on it, flowers, birds
+// ---------------------------------------------------------------------------------------------
+// Utility poles along the lane every 32 m in every land section, strung with a tangle of wires
+// (more in the towns, with transformers and street lamps by night).
+function* poles(ctx, out, W, dLo, dHi) {
+  const night = isNight(ctx), PC = 32;
+  for (const { i, wx0 } of cellsAround(ctx, PC, PC + 2)) {
+    const wx = wx0 + 3, wn = wx + PC;
+    if (wOf(W, wx, K.COAST) > 0.4 || stationNear(W, wx, 10)) continue;
+    const pd = LANE_D + 3.4;
+    if (!inD(pd, dLo, dHi)) continue;
+    const townish = wOf(W, wx, K.TOWN) > 0.5;
+    const y = W.H(wx, pd), x = wx - ctx.x0, z = -pd;
+    const pr = Math.max(0.15, 0.0006 * pd), cg = [0.6, 0.6, 0.58];
+    if (inX(ctx, wx, 3)) {
+      strut(out, x, y - 0.3, z, x, y + 11.5, z, pr, cg, 6, 1, KIND.MAST);
+      for (const [ay, al] of [[10.6, 1.0], [9.6, 0.8]]) strut(out, x, y + ay, z + al, x, y + ay, z - al, 0.07, [0.35, 0.35, 0.36], 2, 1, KIND.MAST);
+      if (townish && (i % 3) === 0) for (const sz of [-1, 1]) out(x + 0.35, y + 8, z + sz * 0.35, 0.28, 0.42, 0.28, 0.5, 0.52, 0.5, 1, 0, 0, 0, 1, KIND.MAST);
+      if (night && (townish || (i % 4) === 0)) {
+        strut(out, x, y + 7.5, z, x, y + 7.8, z + 1.4, 0.05, [0.4, 0.4, 0.4], 2, 1, KIND.MAST);
+        out(x, y + 7.75, z + 1.45, 0.14, 0.07, 0.14, LAMP[0], LAMP[1], LAMP[2], 1, 0, 0, 0, 1, KIND.LIGHT, MOVE.CHASE);
+        out(x, y + 7.6, z + 1.5, 0.8, 0.8, 0.4, LAMP[0], LAMP[1], LAMP[2], 0.15, 0, 0, 0, 1, KIND.LIGHT, MOVE.CHASE);
+      }
+    }
+    if (wOf(W, wn, K.COAST) > 0.4 || stationNear(W, wn, 10)) continue;
+    const yn = W.H(wn, pd), xn = wn - ctx.x0, wr = Math.max(0.022, 0.00045 * pd);
+    const set = townish ? [[10.6, 0.8, 0.5, 1], [10.6, 0.25, 0.5, 1], [10.6, -0.6, 0.5, 1], [9.6, 0.6, 0.4, 1], [9.6, -0.5, 0.4, 1], [7.0, 0.15, 0.7, 2.2], [6.2, -0.2, 0.9, 1.6]] : [[10.6, 0.8, 0.5, 1], [10.6, -0.6, 0.5, 1], [7.0, 0.15, 0.7, 2]];
+    for (const [ay, dz, sag, rr] of set) {
+      const NS = 8;
+      for (let s = 0; s < NS; s++) {
+        const t0 = s / NS, t1 = (s + 1) / NS;
+        const ya = lerp(y, yn, t0) + ay - sag * 4 * t0 * (1 - t0), yb = lerp(y, yn, t1) + ay - sag * 4 * t1 * (1 - t1);
+        strut(out, lerp(x, xn, t0), ya, z + dz, lerp(x, xn, t1), yb, z + dz, wr * rr, [0.12, 0.12, 0.12], 1, 1, KIND.WIRE);
+      }
+    }
+    // the service drops to the front row of a town's houses
+    if (townish && (i % 2) === 0) for (let s = 0; s < 3; s++) strut(out, x + s * 0.5, y + 6.2 - s, z, x + 4 + s * 3, y + 5.6, z - 4.5, wr, [0.12, 0.12, 0.12], 3, 1, KIND.WIRE);
+    if (out.due()) yield;
+  }
+}
+// On the lane: cyclists riding (MOVE.RIDE: each within a few metres of its ride cell's middle, facing
+// the cell's way, on that way's side of the lane, only where the lane runs level for 72 m each side,
+// which it does in every land section: it is dead level), kei trucks parked by fields (MOVE.STILL).
+function* laneLife(ctx, out, W, dLo, dHi) {
+  const night = isNight(ctx);
+  for (const { i, wx0 } of cellsAround(ctx, 24, 8)) {
+    const c = rideCell(wx0 + 12), r = makeRng(hashInts(W.ws, 2401, i));
+    const k = kindAt(W, c.wx), p = k === K.TOWN ? 0.16 : 0.08;
+    if (r() > p || !inX(ctx, c.wx, 6)) continue;
+    if (wOf(W, c.wx - 76, K.COAST) > 0 || wOf(W, c.wx + 76, K.COAST) > 0 || wOf(W, c.wx, K.COAST) > 0) continue;
+    const ride = !crossingNear(W, c.wx, 80) && !stationNear(W, c.wx, 80);
+    const d = LANE_D + (c.dir > 0 ? -0.7 : 0.7), wx = c.wx + (r() - 0.5) * 6;
+    if (!inD(d, dLo, dHi)) continue;
+    const u = r();
+    yield* cyclist(ctx, out, wx, W.H(wx, d), d, { ride, yaw: c.dir > 0 ? 0 : Math.PI, night, top: u < 0.3 ? WHITE : SHIRTS[Math.floor(r() * SHIRTS.length)], hat: u < 0.3 ? 'cap' : u < 0.5 ? 'kasa' : null, hatC: WHITE, pack: u < 0.3 ? [0.1, 0.1, 0.12] : null, size: u < 0.3 ? 0.8 : 1, k: figK(d) * 1.1, frame: [[0.6, 0.62, 0.64], [0.7, 0.2, 0.2], [0.2, 0.3, 0.6]][i % 3] });
+  }
+  for (const { i, wx0 } of cellsAround(ctx, 170, 10)) {
+    const r = makeRng(hashInts(W.ws, 2411, i));
+    if (r() > 0.35) continue;
+    const wx = wx0 + 20 + 130 * r(), k = kindAt(W, wx);
+    if (k === K.COAST || k === K.TOWN || wOf(W, wx, k) < 0.95 || !inX(ctx, wx, 6)) continue;
+    const d = LANE_D + 0.4;
+    if (!inD(d, dLo, dHi)) continue;
+    yield* keiTruck(ctx, tagOut(out, MOVE.STILL), wx, W.H(wx, d) + 0.02, d, { k: 1.4, yaw: r() < 0.5 ? 0 : Math.PI, seed: hashInts(W.ws, 2412, i), body: WHITE, load: k === K.TERRACE ? C.teaLit : C.veg, night });
+    if (r() < 0.6) yield* farmer(ctx, out, wx + 3.5, W.H(wx, d + 3), d + 3, { yaw: -1.57, bent: false, shirt: SHIRTS[i % 6], k: figK(d) * 1.1 });
+  }
+}
+// Flowers in chorus groups: along the lane's far edge and the valley stream's banks, rape blossom in
+// spring, hydrangeas in summer, red spider lilies in autumn. Each clump answers the beat as one of
+// eight groups, by its place.
+const BLOOMS = [[[0.8, 0.72, 0.1], [0.78, 0.66, 0.08]], [[0.42, 0.48, 0.78], [0.62, 0.45, 0.72], [0.76, 0.5, 0.62]], [[0.8, 0.12, 0.06], [0.78, 0.18, 0.08]]];
+function* flowers(ctx, out, W, dLo, dHi) {
+  for (const { i, wx0 } of cellsAround(ctx, 5, 2)) {
+    const r = makeRng(hashInts(W.ws, 2421, i));
+    if (r() > 0.4) continue;
+    const wx = wx0 + 5 * r(), k = kindAt(W, wx);
+    if (k === K.COAST || (k === K.TOWN && r() < 0.7) || !inX(ctx, wx, 1)) continue;
+    let d = LANE_D + 2.6 + 0.8 * r();
+    if (k === K.VALLEY && r() < 0.6) { const d0 = valleyFoot(W, wx), sd = streamD(W, wx, d0), sw = streamW(W, wx); d = sd + (r() < 0.5 ? -1 : 1) * (sw / 2 + 0.8 + r()); }
+    if (!inD(d, dLo, dHi)) continue;
+    const se = seasonAt(W, wx), list = BLOOMS[se], c0 = list[Math.floor(r() * list.length)], g = chorus(hashInts(Math.floor(wx / 5), Math.round(d), 3) & 7);
+    const sz = Math.max(se === 1 ? 0.35 : 0.22, 0.0014 * d), y = W.H(wx, d), n = se === 1 ? 3 : 5;
+    for (let j = 0; j < n; j++) {
+      const c = jitter(c0, r, 0.1);
+      out(wx - ctx.x0 + (r() - 0.5) * 1.6, y + 0.3 + 0.35 * r(), -(d + (r() - 0.5) * 0.8), sz, sz * 0.8, sz, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER, g);
+    }
+  }
+}
+// Birds on the wing within 84 m of the line: a kite soaring over the valley, herons and egrets
+// beating slowly along the streams and terraces, gulls over the shore, crows over the town.
+function* birds(ctx, out, W, dLo, dHi) {
+  for (const { i, wx0 } of cellsAround(ctx, FLY_CELL, 0)) {
+    const c = flightCell(wx0 + FLY_CELL / 2), r = makeRng(hashInts(W.ws, 2431, i));
+    if (!inX(ctx, c.wx, 0)) continue;
+    const k = kindAt(W, c.wx), u = r();
+    const p = k === K.COAST ? 0.09 : k === K.TOWN ? 0.03 : 0.06;
+    if (u > p) continue;
+    const d = 42 + 36 * r();
+    if (!inD(d, dLo, dHi)) continue;
+    const x = c.wx - ctx.x0 + (r() - 0.5) * 6, gy = Math.max(SEA, W.H(c.wx, d));
+    if (k === K.VALLEY && r() < 0.5) bird(out, x, gy + 22 + 20 * r(), d, c.dir, 2.4, [0.3, 0.22, 0.16], [0.24, 0.18, 0.13], FLIGHT.SOAR, 1.6);
+    else if (k === K.VALLEY) bird(out, x, gy + 6 + 6 * r(), d, c.dir, 2.4, [0.5, 0.52, 0.56], [0.42, 0.44, 0.48], FLIGHT.STEADY, 1.5);
+    else if (k === K.TERRACE) bird(out, x, gy + 7 + 8 * r(), d, c.dir, 2.4, [0.8, 0.8, 0.78], [0.78, 0.78, 0.76], FLIGHT.STEADY, 1.4);
+    else if (k === K.COAST) {
+      const n = 1 + Math.floor(r() * 3);
+      for (let j = 0; j < n; j++) bird(out, x + (j - 1) * 4, gy + 5 + 12 * r(), d + (r() - 0.5) * 6, c.dir, 2.2, [0.78, 0.78, 0.76], [0.55, 0.57, 0.6], FLIGHT.STEADY, 1.3);
+    } else bird(out, x, gy + 14 + 8 * r(), d, c.dir, 2.2, [0.08, 0.08, 0.09], [0.07, 0.07, 0.08], FLIGHT.BURST, 1.1);
+  }
+  if (out.due()) yield;
+}
+function bird(out, x, y, d, dir, k, body, wing, flight, span) {
+  const z = -d, kind = KIND.OTHER;
+  flyBody(out, x, y, z, 0.32 * k, 0.1 * k, body, undefined, kind, flight);
+  flyBody(out, x + dir * 0.36 * k, y + 0.04 * k, z, 0.1 * k, 0.08 * k, body, undefined, kind, flight);
+  flyBody(out, x - dir * 0.4 * k, y, z, 0.15 * k, 0.05 * k, wing, undefined, kind, flight);
+  const soar = flight === FLIGHT.SOAR, up = soar ? 0.12 * span * k : 0.35 * span * k;
+  for (const sg of [-1, 1]) {
+    const ax = x + dir * 0.04 * k, ay = y + 0.05 * k, az = z + sg * 0.08 * k;
+    const bx = x - dir * 0.2 * span * k, by = y + up, bz = z + sg * span * k;
+    flyWing(out, ax, ay, az, bx, by, bz, 0.1 * k, wing, 3, soar ? y : ay, kind, flight);
+    // the wing's trailing half, a little behind, so it reads as a wing and not a stick
+    flyWing(out, ax - dir * 0.15 * k, ay, az, bx - dir * 0.18 * k, by - 0.04 * k, bz * 0.92 + z * 0.08, 0.08 * k, mul3(wing, 0.85), 3, soar ? y : ay, kind, flight);
+  }
+}
+
+// The line's own edge: a pale cess strip, the boundary fence (beyond 6 m), posts as struts.
+function* lineside(ctx, out, W) {
+  const tStep = 0.45 / Math.min(1, Math.sqrt(out.density));
+  for (let x = tStep / 2; x < ctx.length; x += tStep) {
+    const y = Math.max(W.H(ctx.x0 + x, 4.5), -0.6) + 0.12;
+    out(x, y, -4.5, tStep * 0.68, 0.1, 0.22, 0.6, 0.59, 0.55, 1, 0, 0, 0, 1, KIND.OTHER);
+    if (out.due()) yield;
+  }
+  const FD = 7.6;
+  for (const { x } of cellsAround(ctx, 2.6, 0)) {
+    const wx = ctx.x0 + x;
+    if (x < 0 || x >= ctx.length || crossingNear(W, wx, 4.4) || stationNear(W, wx, 2)) continue;
+    const y0 = W.H(wx, FD);
+    strut(out, x, y0 - 0.1, -FD, x, y0 + 1.25, -FD, 0.05, [0.5, 0.5, 0.48], 2, 1, KIND.FENCE);
+    if (out.due()) yield;
+  }
+  const mStep = 0.35 / Math.min(1, Math.sqrt(out.density));
+  for (let x = mStep / 2; x < ctx.length; x += mStep) {
+    const wx = ctx.x0 + x;
+    if (crossingNear(W, wx, 4.2) || stationNear(W, wx, 2)) continue;
+    const y0 = W.H(wx, FD);
+    for (const t of [0.5, 1.1]) out(x, y0 + t, -FD, mStep * 0.66, 0.012, 0.012, 0.3, 0.3, 0.28, 0.9, 0, 0, 0, 1, KIND.FENCE);
+    if (out.due()) yield;
+  }
+}
+function* stations(ctx, out, W) {
+  const s0 = Math.floor(ctx.x0 / SECL);
+  for (let s = s0 - 1; s <= s0 + 1; s++) { const pf = stationOf(W, s); if (pf) yield* station(ctx, out, W, pf); }
+}
+
+// Houses in the mid distance: clusters among the fields of the terrace and town sections and on the
+// floors of the side valleys.
+const MHC = 420;
+function hamlet(W, i) {
+  return site(W, 'ham', i, () => {
+    const r = makeRng(hashInts(W.ws, 1801, i));
+    const cx = (i + 0.2 + 0.6 * r()) * MHC, k = kindAt(W, cx);
+    if (k === K.COAST || r() > (k === K.TOWN ? 0.95 : k === K.TERRACE ? 0.55 : 0.2)) return null;
+    const dc = 330 + 1600 * Math.pow(r(), 1.3);
+    const s = surface(W, cx, dc);
+    if (s.t === T.SEA || s.t === T.WOOD) return null;
+    const n = (k === K.TOWN ? 10 : 4) + Math.floor(r() * 10), R = 40 + 60 * r(), houses = [];
+    for (let j = 0; j < n; j++) houses.push({ wx: cx + (r() - 0.5) * 2 * R, d: dc + (r() - 0.5) * R, w: 9 + 4 * r(), dep: 7 + 3 * r(), yaw: (r() - 0.5) * 0.2, style: Math.floor(r() * 4), seed: hashInts(W.ws, 1802, i, j) });
+    return { cx, dc, R, Rd: R / 2, houses, seed: hashInts(W.ws, 1803, i) };
+  });
+}
+function* hamlets(ctx, out, W, dLo, dHi, topo) {
+  const lit = litShare(ctx);
+  for (const { i } of cellsAround(ctx, MHC, 150)) {
+    const h = hamlet(W, i);
+    if (!h) continue;
+    for (const hs of h.houses) {
+      if (!inD(hs.d, dLo, dHi) || !inX(ctx, hs.wx, 12)) continue;
+      const S = surface(W, hs.wx, hs.d);
+      if (S.t === T.SEA || S.t === T.WOOD) continue;
+      yield* jhouse(ctx, groveOut(out, placedGroup(false, hs.wx, hs.d) ^ 1), hs.wx - ctx.x0, hs.d, { w: hs.w, dep: hs.dep, storeys: 2, yaw: hs.yaw, style: hs.style, hip: true, y: S.y, s: Math.max(0.5, detail(out, hs.d, 1.6)), rng: makeRng(hs.seed), lit, seed: hs.seed, windows: lit > 0 });
+    }
+    if (topo > 0 && isNight(ctx) && h.houses.length > 6) yield* risingLanterns(ctx, out, W, { seed: h.seed, cx: h.cx, R: h.R, dc: h.dc, Rd: h.Rd }, dLo, dHi, topo);
+  }
+}
+
+// The far band: ridges in aerial perspective and the sea, sampled by distance. The terrain and the
+// colour fields are tabulated on a grid over the chunk and interpolated per splat (they change over
+// hundreds of metres, and the sums are dear).
+function* fillFar(ctx, out, W) {
+  out.limit = Infinity;
+  const n = out.left();
+  const rng = ctx.rng, L = ctx.length, dn = ctx.zNear, df = ctx.zFar;
+  const Z = Math.log(df / dn);
+  const GX = 100, NX = Math.ceil(L / GX) + 2, GQ = 1.02, ND = Math.ceil(Math.log((df + 700) / dn) / Math.log(GQ)) + 2;
+  const gy = new Float32Array(NX * ND), gf = new Float32Array(NX * ND), gt = new Float32Array(NX * ND);
+  const dOf = (b) => dn * Math.pow(GQ, b);
+  for (let a = 0; a < NX; a++) {
+    const wx = ctx.x0 + (a - 0.5) * GX;
+    for (let b = 0; b < ND; b++) {
+      const d = dOf(b), k = a * ND + b;
+      gy[k] = W.H(wx, d);
+      gf[k] = noise2(wx / 1300, d / 900, W.ws + 1301);
+      gt[k] = smooth(0.66, 0.74, noise2(wx / 2300, d / 1500, W.ws + 1302)) * (1 - wOf(W, wx, K.COAST));
+    }
+    if ((a & 7) === 7) yield;
+  }
+  const iLogQ = 1 / Math.log(GQ);
+  for (let i = 0; i < n; i++) {
+    const d = dn * Math.pow(df / dn, (i + rng()) / n), x = rng() * L, wx = ctx.x0 + x;
+    const dens = (n / d / Z) / L;
+    const r = clamp(Math.sqrt(2.8 / (Math.PI * dens)), 0.0012 * d, 0.03 * d);
+    const fa = x / GX + 0.5, a0 = Math.min(NX - 2, Math.floor(fa)), ua = fa - a0;
+    const fb = Math.log(d / dn) * iLogQ, b0 = Math.min(ND - 2, Math.max(0, Math.floor(fb))), ub = fb - b0;
+    const k00 = a0 * ND + b0, k10 = k00 + ND, k01 = k00 + 1, k11 = k10 + 1;
+    const bil = (g) => (g[k00] * (1 - ua) + g[k10] * ua) * (1 - ub) + (g[k01] * (1 - ua) + g[k11] * ua) * ub;
+    const y = bil(gy);
+    if (y < SEA) {
+      const c = seaColor(W, wx, d, rng);
+      out(x, SEA, -d, r * 1.8, r * 0.04, r * 0.6, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
+      if (out.due()) yield;
+      continue;
+    }
+    const dd = dOf(b0 + 1) - dOf(b0);
+    const sx = ((gy[k10] - gy[k00]) * (1 - ub) + (gy[k11] - gy[k01]) * ub) / GX;
+    const sd = ((gy[k01] - gy[k00]) * (1 - ua) + (gy[k11] - gy[k10]) * ua) / dd;
+    let nx = -sx, ny = 1, nz = sd;
+    const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
+    const t = bil(gf);
+    let c0 = lerp(C.farField[0], C.farField2[0], t), c1 = lerp(C.farField[1], C.farField2[1], t), c2 = lerp(C.farField[2], C.farField2[2], t);
+    const town = bil(gt);
+    if (town > 0 && rng() < town * 0.8) { const kk = 0.85 + 0.3 * rng(); c0 = C.farTown[0] * kk; c1 = C.farTown[1] * kk; c2 = C.farTown[2] * kk; }
+    const hl = smooth(6, 50, y - SEA);
+    c0 = lerp(c0, C.farHill[0], hl); c1 = lerp(c1, C.farHill[1], hl); c2 = lerp(c2, C.farHill[2], hl);
+    // (the woods on the ridges: a darker mottle, crowns too small to draw one by one)
+    if (hl > 0.5 && rng() < 0.4) { c0 *= 0.75; c1 *= 0.8; c2 *= 0.8; }
+    const lt = (0.45 + 0.7 * Math.max(0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2])) * (0.95 + 0.1 * rng());
+    const w = 1 + ny, ql = Math.hypot(nz, nx, w);
+    out(x, y, -d, r * 1.2, r * 0.15, r * 0.7, c0 * lt, c1 * lt, c2 * lt, 1, nz / ql, 0, -nx / ql, w / ql, KIND.GROUND);
+    if (out.due()) yield;
+  }
+}
+// (the cone lattice reads the land's height under the backdrop's foot; there is no Fuji in the
+// scrolling world, so no cones to leave room for)
+function fujisFor() { return []; }
+function baseAt(W, wx, d) { return W.H(wx, d); }
+
+// ---------------------------------------------------------------------------------------------
 // Bands
 // ---------------------------------------------------------------------------------------------
 function* trackside(ctx0, emit) {
   const [ctx, W] = local(ctx0);
   const out = makeOut(ctx, emit, { zMargin: 1, detailK: 1.2 });
-  out.limit = ctx.count * 0.5;
+  const dz = ctx.dials || {};
+  out.limit = ctx.count * 0.55;
   yield* overheadLine(ctx, out, ctx.beatMetres || 56, { d: 3.7 });
-  // the people first (a few hundred splats at most): nothing later may crowd them out
+  // the people first: nothing later may crowd them out
   yield* crossing(ctx, out, W);
-  yield* roadLife(ctx, out, W, ctx.zNear, 28.4, 0.75);
+  yield* stations(ctx, out, W);
+  yield* laneLife(ctx, out, W, ctx.zNear, ctx.zFar);
+  yield* townLife(ctx, out, W, ctx.zNear, ctx.zFar);
   yield* lineside(ctx, out, W);
-  yield* bunds(ctx, out, W, 9, ctx.zFar);
-  yield* roadside(ctx, out, W, ctx.zNear, ctx.zFar);
-  yield* villages(ctx, out, W, 22, ctx.zFar, { small: true });
+  yield* poles(ctx, out, W, ctx.zNear, ctx.zFar);
+  yield* flowers(ctx, out, W, 8, ctx.zFar);
+  yield* coastPines(ctx, out, W, 8, ctx.zFar);
+  yield* streamTrees(ctx, out, W, 20, ctx.zFar, dz.matter || 0);
+  yield* town(ctx, out, W, 26, ctx.zFar, {});
+  yield* harbour(ctx, out, W, 20, ctx.zFar);
   out.limit = Infinity;
   const rest = out.left();
   yield* fillStrip(ctx, out, W, Math.round(rest * 0.06), 2.5, 4.2, (wx, d, rng) => jitter(C.ballast, rng, 0.25), 0, 0.12);
@@ -2943,27 +3280,32 @@ function* near(ctx0, emit) {
   const out = makeOut(ctx, emit, { detailK: 1.15 });
   const dz = ctx.dials || {};
   const lo = ctx.zNear, hi = ctx.zFar;
-  // the hills first: their skins must never be cut short
-  yield* hills(ctx, out, W, lo, hi);
-  // the people next, before the limit on props: a few hundred splats, never crowded out
-  yield* paddyLife(ctx, out, W, lo, hi);
-  yield* laneLife(ctx, out, W, lo, hi);
-  yield* roadLife(ctx, out, W, 33, 60, 1);
-  yield* riverLife(ctx, out, W, lo, hi);
-  yield* shrineLife(ctx, out, W, lo, hi);
-  yield* templeLife(ctx, out, W, lo, hi);
-  yield* teaLife(ctx, out, W, lo, hi);
-  out.limit = Math.min(ctx.count * 0.88, out.n + ctx.count * 0.55);
-  yield* bunds(ctx, out, W, lo, 140);
-  yield* roadside(ctx, out, W, lo, hi);
-  yield* villages(ctx, out, W, lo, hi, { small: true, topo: dz.topology || 0 });
+  // the woods first: their crowns are what covers the hillsides and must never be cut short
+  out.limit = ctx.count * 0.5;
+  yield* crowns(ctx, out, W, lo, hi, { kd: 0.0062, min: CROWN_MIN, max: ctx.count * 0.4 });
+  out.limit = Infinity;
+  yield* terraceRisers(ctx, out, W, lo, hi);
+  // the people and the birds next, before the limit on props
+  yield* terraceLife(ctx, out, W, lo, hi);
+  yield* birds(ctx, out, W, lo, hi);
+  out.limit = Math.min(ctx.count * 0.9, out.n + ctx.count * 0.45);
+  yield* teaHills(ctx, out, W, lo, hi);
   yield* shrines(ctx, out, W, lo, hi);
-  yield* temples(ctx, out, W, lo, hi, dz.scale || 0);
-  yield* riverside(ctx, out, W, lo, hi, dz.matter || 0);
-  yield* greenhouses(ctx, out, W, lo, hi);
-  yield* golfNets(ctx, out, W, lo, hi);
-  yield* fieldTrees(ctx, out, W, lo, hi);
-  yield* lakeShores(ctx, out, W, lo, hi);
+  yield* bridges(ctx, out, W, lo, hi);
+  yield* streamWater(ctx, out, W, lo, hi);
+  yield* bambooFoot(ctx, out, W, lo, hi);
+  yield* streamTrees(ctx, out, W, lo, hi, dz.matter || 0);
+  yield* farms(ctx, out, W, lo, hi);
+  yield* hasa(ctx, out, W, lo, hi);
+  yield* flowers(ctx, out, W, lo, hi);
+  yield* seaTorii(ctx, out, W, lo, hi, dz.topology || 0);
+  yield* harbour(ctx, out, W, lo, hi);
+  yield* islets(ctx, out, W, lo, hi, dz.topology || 0);
+  yield* shoreline(ctx, out, W, lo, hi);
+  yield* coastPines(ctx, out, W, lo, hi);
+  yield* seaBoats(ctx, out, W, lo, hi);
+  yield* town(ctx, out, W, lo, hi, { scale: 0 });
+  yield* mist(ctx, out, W, lo, hi, 90);
   yield* fillSurface(ctx, out, W, { power: 1.5, cover: 3.2 });
 }
 
@@ -2972,22 +3314,22 @@ function* mid(ctx0, emit) {
   const out = makeOut(ctx, emit, { detailK: 1.6, zMargin: 120 });
   const dz = ctx.dials || {};
   const lo = ctx.zNear, hi = ctx.zFar;
-  yield* hills(ctx, out, W, lo, hi);
-  out.limit = Math.min(ctx.count * 0.85, out.n + ctx.count * 0.55);
-  yield* viaduct(ctx, out, W, lo, hi);
-  yield* villages(ctx, out, W, lo, hi, { coarse: 1.3, topo: dz.topology || 0 });
+  out.limit = ctx.count * 0.6;
+  yield* crowns(ctx, out, W, lo, hi, { kd: 0.016, min: 6.5, max: ctx.count * 0.5 });
+  out.limit = Math.min(ctx.count * 0.85, out.n + ctx.count * 0.3);
+  yield* teaHills(ctx, out, W, lo, hi);
   yield* shrines(ctx, out, W, lo, hi);
-  yield* temples(ctx, out, W, lo, hi, dz.scale || 0);
-  yield* golfNets(ctx, out, W, lo, hi);
-  yield* lakeShores(ctx, out, W, lo, hi);
-  yield* hamlets(ctx, out, W, lo, hi);
-  yield* groves(ctx, out, W, lo, hi);
+  yield* farms(ctx, out, W, lo, hi);
+  yield* islets(ctx, out, W, lo, hi, dz.topology || 0);
+  yield* seaBoats(ctx, out, W, lo, hi);
+  yield* hamlets(ctx, out, W, lo, hi, dz.topology || 0);
+  yield* town(ctx, out, W, lo, hi, { scale: dz.scale || 0 });
+  yield* mist(ctx, out, W, lo, hi, 260);
   if ((dz.scale || 0) > 0) yield* giantTorii(ctx, out, W, lo, hi, dz.scale);
   if ((dz.topology || 0) > 0) yield* skyCarp(ctx, out, W, lo, hi, dz.topology);
   yield* fillSurface(ctx, out, W, { power: 1.2, cover: 3, maxR: 0.05 });
 }
 
-const FUJI_SHARE = 0.62;
 function* far(ctx0, emit) {
   const [ctx, W] = local(ctx0);
   const out = makeOut(ctx, emit, { zMargin: 600 });
@@ -3046,16 +3388,13 @@ export const fujiBiome = {
   terrain: TERRAIN,
   // a clear day: Fuji, 11 km out, keeps about half its contrast
   hazeDist: 16000,
-  // the trackside is mostly ground under motion blur
   shares: { trackside: 0.13, near: 0.35, mid: 0.24, far: 0.17 },
   // the mountain itself: one mesh that stays with the journey
   backdrop: { share: 0.11, ...BD, generate: backdrop, pose: backdropPose },
-  // Fuji stays still on the beat: trees (KIND.TREE), buildings (houses, pagoda, torii, lanterns,
-  // viaduct) and lights answer it, as do the hills' emergent broadleaves and the groves (KIND.HEDGE
-  // blobs tagged MOVE.BEAT); tea rows and hedges do not. The greenhouse tunnels, carts, the portable
-  // shrine, picnic boxes and the angler's bucket are rigid (MOVE.STILL); people and birds flash on it
-  // (MOVE.FLASH) and cyclists ride (MOVE.RIDE)
-  beatKinds: [KIND.TREE, KIND.BUILDING, KIND.LIGHT],
+  // Nothing answers the beat in unison but the lights: every tree, house, shrine and gate carries its
+  // own grove group (see the header), tea rows and flowers their chorus groups, people and birds
+  // flash, vehicles and boats are still.
+  beatKinds: [KIND.LIGHT],
   sky: { clear: 0.55 },
   generators: { trackside, near, mid, far },
 };
@@ -3063,33 +3402,31 @@ export const fujiBiome = {
 // ---------------------------------------------------------------------------------------------
 // For scripts that inspect the layout, e.g.
 //   const { _debug } = await import('./src/window/biomes/fuji.js');
-//   _debug.layout('7', 0, 80000)   -> { fujis, hills, lakes, villages, ... }
-// Each entry has world x (wx) and distance (d); jump=<wx> in the previewer centres it.
+//   _debug.layout('7', 0, 30000)   -> { sections, shrines, harbours, stations, temples, ... }
+// Each entry has world x (wx); jump=<wx> in the previewer centres it.
 // ---------------------------------------------------------------------------------------------
 function at(seedStr) {
   const terrain = makeTerrain(hashString(String(seedStr)), TERRAIN);
   const W = world({ terrain });
   return { W, ctx: { terrain: W.terr, x0: 0, length: 1 } };
 }
+const KN = ['valley', 'terrace', 'coast', 'town'];
 function layout(seedStr, x0, x1) {
   const { W } = at(seedStr);
-  const list = (cell, fn, map) => { const res = []; for (let i = Math.floor(x0 / cell); i <= Math.floor(x1 / cell); i++) { const o = fn(W, i); if (o) res.push(map(o)); } return res; };
   const r = (v) => Math.round(v);
+  const sections = [];
+  for (let s = Math.floor(x0 / SECL) - 1; s <= Math.floor(x1 / SECL) + 1; s++) sections.push({ s, kind: KN[kindOf(W, s)], wx0: r(bnd(W, s)), wx1: r(bnd(W, s + 1)), season: ['spring', 'summer', 'autumn'][seasonAt(W, (bnd(W, s) + bnd(W, s + 1)) / 2)] });
+  const list = (cell, fn, map) => { const res = []; for (let i = Math.floor(x0 / cell); i <= Math.floor(x1 / cell); i++) { const o = fn(W, i); if (o) res.push(map(o)); } return res; };
   return {
-    fujis: list(FCELL, fujiSite, (f) => ({ wx: r(f.wx), d: r(f.d), H: r(f.H), R: r(f.R), belt: f.belt, cap: f.cap, bank: f.bank })),
-    hills: list(HILLCELL, hillSite, (h) => ({ wx: r(h.wx), d: r(h.dc), H: r(h.Hh), tea: h.tea, shrine: h.shrine })),
-    lakes: list(LCELL, lakeSite, (l) => ({ wx: r(l.wx), d: r(l.dc), rx: r(l.rx), rd: r(l.rd) })),
-    villages: list(VCELL, village, (v) => ({ wx: r(v.cx), d: r(v.dc), houses: v.houses.length })),
-    houses: list(VCELL, village, (v) => v.houses.map((h) => ({ wx: r(h.wx), d: r(h.d), storeys: h.storeys, hip: h.hip, koi: h.koi }))).flat(),
-    torii: list(HILLCELL, hillSite, (h) => (h.shrine ? { wx: r(h.wx + (makeRng(hashInts(h.seed, 3))() - 0.5) * h.rx * 0.3), d: r(h.dc - h.rd * 0.93 - 6) } : null)).filter(Boolean),
-    temples: list(TCELL, templeSite, (t) => ({ wx: r(t.wx), d: r(t.d), hallWx: r(t.wx + t.side * 26) })),
-    golf: list(GCELL, golfSite, (g) => ({ wx: r(g.wx), d: r(g.d), len: r(g.len) })),
-    platforms: list(PFCELL, platformSite, (p) => ({ wx: r(p.x0), len: r(p.len) })),
+    sections,
+    shrines: list(SHC, shrineSite, (s) => ({ wx: r(s.sx), d: r(s.d0), top: r(s.dTop) })),
+    gaps: list(GAPC, gapSite, (g) => ({ wx: r(g.gx), bridge: g.bridge && wOf(W, g.gx, K.VALLEY) > 0.999 })).filter((g) => wOf(W, g.wx, K.VALLEY) > 0.5),
+    harbours: list(SECL, harbourOf, (h) => ({ wx: r(h.hx), db: r(h.db) })),
+    seaTorii: list(SECL, seaToriiOf, (t) => ({ wx: r(t.wx), d: r(t.d) })),
+    stations: list(SECL, stationOf, (p) => ({ wx: r(p.x0), len: r(p.len) })),
+    temples: list(SECL, templeOf, (t) => ({ wx: r(t.wx), d: r(t.d) })),
     crossings: list(CXCELL, crossingSite, (c) => ({ wx: r(c.wx) })),
-    lanes: W.rows.filter((q) => q.lane).map((q) => r(q.D)),
-    hamlets: list(HMCELL, hamlet, (h) => ({ wx: r(h.cx), d: r(h.dc), houses: h.houses.length })),
-    river: (() => { const res = []; let on = false, a = 0; for (let x = x0; x <= x1; x += 50) { const v = riverAmt(W, x) > 0.6; if (v && !on) a = x; if (!v && on) res.push({ wx0: a, wx1: x, d: r(riverN(W, a)) }); on = v; } return res; })(),
-    viaduct: (() => { const res = []; let on = false, a = 0; for (let x = x0; x <= x1; x += 100) { const v = viaOn(W, x); if (v && !on) a = x; if (!v && on) res.push({ wx0: a, wx1: x, d: r(viaD(W, a)) }); on = v; } return res; })(),
+    teaHills: list(THC, teaHill, (h) => ({ wx: r(h.wx), d: r(h.dc), H: r(h.Hh) })).filter((h) => wOf(W, h.wx, K.TERRACE) > 0.5),
   };
 }
-export const _debug = { world, at, layout, heightAt, surface, fujiSite, fujiAt, coneHeight, groupLoad, coneRows };
+export const _debug = { world, at, layout, heightAt, surface, secAt, kindOf, bnd, valleyFoot, shoreD, townBlock, coneHeight, groupLoad, coneRows };

@@ -34,6 +34,8 @@ export const PATCH_UNIFORMS = () => ({
   uSway: { value: 0 },              // radians, wrapped at 2 pi: one sway for every two beats of the music (see engine.js)
   uFly: { value: 0 },               // metres travelled, wrapped at 2048 flight cells of 24 m
   uMoveDebug: { value: 0 },         // 1 paints each motion class a flat colour, to check the tagging
+  uLightBig: { value: 0 },          // 0..1: lights take the big pulse (the kick) instead of the small one (a biome's lightsOnKick)
+  uMidHue: { value: 0 },            // 0..1: how far the mid band turns the lights' hue (a biome's midHue); 0 leaves them be
 });
 
 const EDITS = [
@@ -67,7 +69,9 @@ uniform vec3 uFlowWith;
 uniform vec3 uFlowAgainst;
 uniform vec2 uFall;
 uniform float uFly;
-uniform float uSway;`,
+uniform float uSway;
+uniform float uLightBig;
+uniform float uMidHue;`,
   },
   {
     // scatter and breathe, before the splat is moved into view space
@@ -82,6 +86,8 @@ uniform float uSway;`,
     int mvA = int(floor(rgba.a * 127.5 + 0.5));
     bool mvHi = (mvA & 1) == 1;                                   // classes 8 and up: see kit.js MOVE
     float chaseLvl = 1.0, chaseSz = 1.0;                          // a chasing lamp's brightness and size (class 14)
+    float rigid = 0.0;                                            // 1: a vehicle's body, which nothing swells
+    float lamplit = 1.0;                                          // a vehicle's body stands in the road's own light
     if (mvHi) {
         if (uMove > 0.0 && mv == 1) {
             // Riders (class 9: see kit.js rideCell). Like flight, without wings and much slower:
@@ -122,6 +128,10 @@ uniform float uSway;`,
             float flare = 1.0 - smoothstep(0.0, 0.16, min(cp, 1.0 - cp));   // peaks on its beat, gone a third of a beat (34 m) either side
             chaseLvl = mix(1.0, 0.55 + 0.45 * flare, uChaseOn);
             chaseSz = mix(1.0, 0.85 + 0.65 * flare, uChaseOn);
+        } else if (mv == 2 && ((mvA >> 1) & 1) == 1) {
+            // Solid and sharp (class 10 with its extra bit: events.js SHARP): something that keeps
+            // pace with the train, or rides the same wind, and so is hardly smeared by its speed.
+            mvBlur = 0.12;
         }
     } else if (uMove > 0.0 && mv != 0) {
         // Things that move. Every phase is built from wrapped inputs whose wrap is a whole number of
@@ -169,8 +179,12 @@ uniform float uSway;`,
             // goose does 70 km/h, and at half the train's speed a skein looked slow. They must
             // keep within 84 m of the track.
             int wingKind = 3 - ((mvA >> 1) & 3);
-            float kWith = wingKind == 1 ? 0.68 + 0.06 * hf : 0.45 + 0.13 * hf;
-            float kf = (mod(cellI, 2.0) < 0.5 ? kWith : -(0.7 + 0.5 * hf)) * min(uMove, 1.0);
+            // Fast fliers (wing kind 3: parrots, macaws, swifts) nearly keep pace with the train
+            // going its way (0.76 to 0.84 of its speed, so they hang in the window, sharp against
+            // the smeared land, and must keep within 50 m of the track), and coming the other way
+            // they are gone in a blink (1.3 to 1.8). Their wings beat without a pause.
+            float kWith = wingKind == 1 ? 0.68 + 0.06 * hf : wingKind == 3 ? 0.76 + 0.08 * hf : 0.45 + 0.13 * hf;
+            float kf = (mod(cellI, 2.0) < 0.5 ? kWith : -(wingKind == 3 ? 1.3 + 0.5 * hf : 0.7 + 0.5 * hf)) * min(uMove, 1.0);
             center.x -= kf * home;
             mvBlur = 1.0 - kf;
             float lift = scales.z * 50.0;
@@ -183,6 +197,9 @@ uniform float uSway;`,
             } else if (wingKind == 2) {
                 float beats = smoothstep(0.78, 0.9, sin(0.5 * uMoveT + ph));
                 center.y += lift * beats * (0.75 * sin(5.5 * uMoveT + 2.0 * ph) - 0.4) * going;
+            } else if (wingKind == 3) {
+                center.y -= 1.7 * lift * step(0.0, sin(19.0 * uMoveT + 3.0 * ph)) * going;
+                center.y += 0.3 * sin(2.3 * uMoveT + ph) * going;
             } else {
                 float flap = step(0.15, sin(0.9 * uMoveT + ph)) * step(0.0, sin(11.0 * uMoveT + 3.0 * ph));
                 center.y -= 1.7 * lift * flap * going;
@@ -220,6 +237,52 @@ uniform float uSway;`,
             float lorry = step(lane == 2 ? 0.45 : 0.92, hc.z);
             float halfL = mix(2.1, 6.5, lorry);
             float f = (fract(u) - (0.25 + 0.5 * hc.y)) * 48.0 * dirS;      // metres ahead of the vehicle's middle
+            if (rgba.b > 0.9 && rgba.r < 0.5) {
+                // A vehicle's body (kit.js trafficBody): a line of marker splats laid along the lane
+                // beside its lamp line, one line for each part of a body. A marker shows only where
+                // a vehicle is, as that part of it, in that vehicle's paint; and it is slid along
+                // the lane to a fixed place in the vehicle's own frame, so the body glides as one
+                // rigid thing and never steps from splat to splat. The part is carried in the thin
+                // axis (a fiftieth of it): 1 the body's lower half, 2 the cabin (a car's glass, a
+                // lorry's cab), 3 a lorry's box, 4 a wheel. The way it runs is the marker's green.
+                sameWay = rgba.g < 0.35;
+                dirS = sameWay ? 1.0 : -1.0;
+                u = (center.x + (sameWay ? uFlowWith[lane] : uFlowAgainst[lane])) / 48.0;
+                cell = mod(floor(u), 4096.0);
+                hc = fract(sin(vec3(cell * 12.9898 + float(lane) * 37.7 + (sameWay ? 5.0 : 0.0), cell * 78.233 + float(lane) * 11.3, cell * 37.719 + float(lane) * 3.1)) * 43758.5453);
+                present = step(0.42, hc.x) * smoothstep(wT - 0.05, wT, hc.x);
+                lorry = step(lane == 2 ? 0.45 : 0.92, hc.z);
+                halfL = mix(2.1, 6.5, lorry);
+                f = (fract(u) - (0.25 + 0.5 * hc.y)) * 48.0 * dirS;
+                float spB = scales.x / 0.72;
+                float ft = floor(f / spB + 0.5) * spB;                      // its place in the vehicle's frame
+                int part = int(floor(scales.z * 50.0 + 0.5));
+                float show = 0.0;
+                vec3 base = fract(hc.yzx * vec3(5.3, 7.7, 3.1) + 0.17);
+                vec3 paint = mix(vec3(dot(base, vec3(0.333))), base, 0.6) * 0.62 + 0.1;
+                vec3 col = paint;
+                if (part == 1) {
+                    show = step(abs(ft), halfL - 0.3 * spB);
+                } else if (part == 2) {
+                    // a car's glass sits behind its middle; a lorry's cab is its front two metres
+                    show = mix(step(-1.5, ft) * step(ft, 0.55), step(halfL - 2.4, ft) * step(ft, halfL - 0.3 * spB), lorry);
+                    col = mix(vec3(0.05, 0.06, 0.08), paint, lorry);
+                } else if (part == 3) {
+                    show = lorry * step(-halfL + 0.3 * spB, ft) * step(ft, halfL - 2.9);
+                    col = mix(vec3(0.4, 0.4, 0.39), paint, 0.2 + 0.4 * step(0.5, hc.y));   // (a pale box under the full lamp-lit factor glowed like a screen)
+                } else {
+                    float ax = halfL - 1.0;
+                    show = step(abs(abs(ft) - ax), 0.5 * spB);
+                    col = vec3(0.03);
+                }
+                float kb = min(uMove, 1.0);
+                center.x += (ft - f) * dirS * kb;
+                rgba.rgb = col;
+                rgba.a = present * show * kb;
+                scales.z = 0.85;                                            // half a vehicle's width
+                rigid = 1.0;
+                lamplit = part == 3 ? 1.5 : 2.2;
+            } else {
             // A lamp is one lane splat, the one nearest the lamp, slid along the lane to the lamp's
             // exact place: so lamps glide instead of hopping between the fixed splats. The lane's
             // spacing is read off the splat's own baked length (0.72 of the spacing).
@@ -240,6 +303,7 @@ uniform float uSway;`,
             float point = head + tail + side;                               // 1 for a lamp, 0 for beam or dark lane
             scales.x = mix(scales.x, mix(scales.x, 0.3 + 0.12 * head, point), k);
             scales.yz *= mix(1.0, 0.9 + 1.0 * head + 0.5 * tail - 0.2 * side, k);
+            }
         } else if (mv == 5) {
             // Vapour (plumes, mist, cloud streamers): a slow billow, each splat on its own phase.
             float sz = max(scales.x, max(scales.y, scales.z));
@@ -269,6 +333,8 @@ uniform float uSway;`,
             float wKeep = 0.375 + 0.675 * uWeather;
             rgba.a *= smoothstep(-6.0, -4.8, yy) * (1.0 - smoothstep(8.8, 10.0, yy)) * (1.0 - smoothstep(wKeep - 0.05, wKeep, hp));
         }
+    } else if (!mvHi && mv >= 2 && mv <= 4 && rgba.b > 0.9 && rgba.r < 0.5) {
+        rgba.a = 0.0;   // with motion off there are no vehicles: a body's markers are not drawn
     }
     if (uDissolve > 0.0 && !(mvHi && mv == 2)) {
         // (Class 10, SOLID, is spared: a thing hanging alone in the sky has nothing behind it to
@@ -298,7 +364,7 @@ uniform float uSway;`,
     // The mid band (uMid: vocals, melody) warms the lights: each grows by up to 15% and its colour
     // leans warmer and fuller (less blue, a little less green), rescaled so that its brightest
     // channel stays where it was and it stays a light.
-    float raised = ((mvHi && mv != 6) ? 0.0 : uBeatRaised) * smoothstep(0.0, 0.07, center.y / max(length(center), 1.0));
+    float raised = ((mvHi && mv != 6) ? 0.0 : uBeatRaised) * (1.0 - rigid) * smoothstep(0.0, 0.07, center.y / max(length(center), 1.0));
     float isLight = smoothstep(0.86, 0.98, max(rgba.r, max(rgba.g, rgba.b)));
     {
         // (the rescale comes after the warming, so a light keeps its brightest channel at every uMid;
@@ -308,7 +374,22 @@ uniform float uSway;`,
         vec3 warm = rgba.rgb * mix(vec3(1.0), vec3(1.0, 0.92, 0.74), wm);
         rgba.rgb = mix(rgba.rgb, warm * (m0 / max(max(warm.r, max(warm.g, warm.b)), 0.0001)), sign(wm));
         scales *= 1.0 + 0.15 * wm;
+        // A biome may ask for more than warmth (midHue: the night city): the mid band turns each
+        // light's hue about the grey axis, by up to 100 degrees at uMid = 1, each light a little
+        // more or less than its neighbours by its distance, so a melody washes the city through
+        // other colours and lets it come back. Rescaled the same way, so a light stays a light.
+        if (uMidHue * wm > 0.0) {
+            // (turned the way that takes a warm window through rose to magenta: the other way it went lime)
+            float ang = -1.75 * uMidHue * wm * (0.7 + 0.6 * fract(sin(center.z * 12.9898) * 43758.5453));
+            vec3 kAx = vec3(0.57735);
+            vec3 turned = rgba.rgb * cos(ang) + cross(kAx, rgba.rgb) * sin(ang) + kAx * dot(kAx, rgba.rgb) * (1.0 - cos(ang));
+            turned = max(turned, vec3(0.0));
+            rgba.rgb = turned * (m0 / max(max(turned.r, max(turned.g, turned.b)), 0.0001));
+        }
     }
+    // (lights take the small pulse, the hats and snares; a biome whose lights are its scenery may put
+    // them on the kick instead: lightsOnKick)
+    float lightPulse = mix(uBeatSmall, uBeatBig, uLightBig);
     float picked = (!mvHi && mv == 6) ? 1.0 : 0.0;
     float flashed = (mvHi && mv <= 1) ? 1.0 - isLight : 0.0;
     // A chorus (class 11: see kit.js chorus()): the splat belongs to one of eight groups, carried in
@@ -329,10 +410,10 @@ uniform float uSway;`,
     // third of a metre, and lights up: by half as much again where it is dark, a seventh where
     // it is already bright, so a dark spruce shows it and a scarlet maple does not bleach.
     float grove = (mvHi && mv == 7) ? step(fract(float((mvA >> 1) & 3) * 0.25 + uBeatSeq * 0.382), 0.4) * (1.0 - isLight) : 0.0;
-    scales *= (1.0 + uBreath + uBeatBig * (0.1 * raised + 0.42 * picked * (1.0 - isLight) + 0.42 * grove) + uBeatSmall * (0.32 * isLight + 0.55 * chorus)) * chaseSz;
+    scales *= (1.0 + uBreath + uBeatBig * (0.1 * raised + 0.42 * picked * (1.0 - isLight) + 0.42 * grove) + lightPulse * 0.32 * isLight + uBeatSmall * 0.55 * chorus) * chaseSz;
     center.y += 0.3 * scales.y * (uBeatBig * (picked * (1.0 - isLight) + grove) + uBeatSmall * chorus) + 0.32 * uBeatBig * grove;
     float groveGlow = grove * mix(0.5, 0.14, smoothstep(0.1, 0.7, max(rgba.r, max(rgba.g, rgba.b))));
-    float shimmer = (1.0 + uBeatBig * (0.1 * picked * (1.0 - isLight) + groveGlow) + uBeat * 0.42 * flashed + uBeatSmall * 0.22 * chorus) * chaseLvl;
+    float shimmer = (1.0 + uBeatBig * (0.1 * picked * (1.0 - isLight) + groveGlow) + uBeat * 0.42 * flashed + uBeatSmall * 0.22 * chorus) * chaseLvl * lamplit;
     if (uSparkle > 0.0) {
         float tw = fract(sin(float(splatIndex) * 12.9898 + floor(uClock * 9.0) * 78.233) * 43758.5453);
         shimmer *= 1.0 + uSparkle * (tw - 0.5) * (0.2 * max(raised, max(picked, max(flashed, max(chorus, grove)))) + 0.6 * isLight);
@@ -396,11 +477,12 @@ export function buildVertexShader(defaultShader) {
 // byte, with the top three set: it is drawn opaque. A grove splat (class 15) carries its group,
 // 0..3, in the next two bits and keeps the top four bits of its opacity (sixteen levels). The
 // group arrives as cls >> 4. Class 4 (traffic, or flight on a splat that is not a light) carries
-// the way a bird beats its wings (kit.js FLIGHT, 0..2) in the same two bits, upside down: 0 is
-// stored as 3, so an opaque splat given no kind keeps the byte it always had.
+// the way a bird beats its wings (kit.js FLIGHT, 0..3) in the same two bits, upside down: 0 is
+// stored as 3, so an opaque splat given no kind keeps the byte it always had. Class 10 (SOLID)
+// carries one more bit there: set, the splat is also spared most of the motion blur.
 const tagWord = (w, cls) => {
   const c = cls & 15, g = cls >> 4;
-  const a8 = c === 11 ? (0xe2 | ((g & 7) << 2)) : c === 15 ? ((Math.min(w >>> 24, 254) & 0xf0) | ((g & 3) << 2) | 2) : c === 4 ? ((Math.min(w >>> 24, 254) & 0xf0) | ((3 - (g & 3)) << 2)) : (Math.min(w >>> 24, 254) & 0xfc) | (((cls >> 3) & 1) << 1);
+  const a8 = c === 11 ? (0xe2 | ((g & 7) << 2)) : c === 15 ? ((Math.min(w >>> 24, 254) & 0xf0) | ((g & 3) << 2) | 2) : c === 4 ? ((Math.min(w >>> 24, 254) & 0xf0) | ((3 - (g & 3)) << 2)) : c === 10 ? ((Math.min(w >>> 24, 254) & 0xf8) | ((g & 1) << 2) | 2) : (Math.min(w >>> 24, 254) & 0xfc) | (((cls >> 3) & 1) << 1);
   return (((w & 0x00fefefe) | (cls & 1) | (((cls >> 1) & 1) << 8) | (((cls >> 2) & 1) << 16)) | (a8 << 24)) >>> 0;
 };
 export function tagLast(packed, cls = 0) {

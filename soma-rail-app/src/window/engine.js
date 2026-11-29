@@ -393,7 +393,7 @@ export function createEngine({ canvas, params, reducedMotion = false, profile = 
       applyHorizon();
     }
 
-    sky.update({ hour: S.hour, level: S.level, dials: S.dials, time: S.time, dt, aspect: camera.aspect, fovDeg: fovNow, travelled: S.travelled, speed: S.speed, energy: S.energy, beat: params.beatPin >= 0 ? params.beatPin : S.beat, sparkle: S.sparkle, sky: biome.sky, shift: horizonShift,
+    sky.update({ hour: S.hour, level: S.level, dials: S.dials, time: S.time, dt, aspect: camera.aspect, fovDeg: fovNow, travelled: S.travelled, speed: S.speed, energy: S.energy, beat: params.beatPin >= 0 ? params.beatPin : S.beat, beatBig: params.beatPin >= 0 ? params.beatPin : S.beatBig, sparkle: S.sparkle, sky: biome.sky, shift: horizonShift,
       motionT: moveT, moving: !(S.speed === 0 && S.rate === 0), twinkle: reducedMotion ? 0 : Math.min(1, params.move) });
     const inTunnel = S.tunnel && S.tunnel.phase === 'inside';
     uniforms.uMotionMetres.value = S.speed * params.shutter * (reducedMotion ? 0.5 : 1);
@@ -416,14 +416,31 @@ export function createEngine({ canvas, params, reducedMotion = false, profile = 
       }
     }
     uniforms.uHazeDist.value = biome.hazeDist || 3000;
+    {
+      // what a show is doing to the light and the air (events.js look): lightning lights the land
+      // for an instant; a sandstorm draws the haze in to a couple of hundred metres and colours it
+      const look = events.look();
+      if (look && look.flash > 0) uniforms.uLightTint.value.multiplyScalar(1 + 1.5 * look.flash);
+      if (look && look.haze > 0) {
+        const k = Math.min(1, look.haze), t = uniforms.uLightTint.value, lum = Math.min(1, 0.3 * t.r + 0.59 * t.g + 0.11 * t.b);
+        uniforms.uHazeDist.value *= Math.pow(110 / uniforms.uHazeDist.value, k);
+        tmp.col.setRGB(look.color[0] * lum, look.color[1] * lum, look.color[2] * lum);
+        uniforms.uHazeColor.value.lerp(tmp.col, k); uniforms.uHazeHigh.value.lerp(tmp.col, k);
+        t.r *= 1 - 0.2 * k; t.g *= 1 - 0.3 * k; t.b *= 1 - 0.42 * k;
+      }
+    }
     uniforms.uDissolve.value = S.dissolve;
     uniforms.uBreath.value = S.breath;
-    uniforms.uBeat.value = params.beatPin >= 0 ? params.beatPin : S.beat;
+    // (a biome may ask for a stronger beat: beatGain, the deserts)
+    const beatGain = biome.beatGain || 1;
+    uniforms.uBeat.value = params.beatPin >= 0 ? params.beatPin : Math.min(1.6, S.beat * beatGain);
+    uniforms.uLightBig.value = biome.lightsOnKick ? 1 : 0;
+    uniforms.uMidHue.value = reducedMotion ? 0 : biome.midHue || 0;
     // music signals (director.js): each part's strength from the URL, 0 leaving the picture as it was
     {
       const pin = (p, v) => (p >= 0 ? p : v), beatNow = uniforms.uBeat.value, k = Math.min(1, Math.max(0, params.split));
-      uniforms.uBeatBig.value = pin(params.bigPin, params.beatPin >= 0 ? params.beatPin : beatNow + (S.beatBig - beatNow) * k);
-      uniforms.uBeatSmall.value = pin(params.smallPin, params.beatPin >= 0 ? params.beatPin : beatNow + (S.beatSmall - beatNow) * k);
+      uniforms.uBeatBig.value = pin(params.bigPin, params.beatPin >= 0 ? params.beatPin : beatNow + (Math.min(1.6, S.beatBig * beatGain) - beatNow) * k);
+      uniforms.uBeatSmall.value = pin(params.smallPin, params.beatPin >= 0 ? params.beatPin : beatNow + (Math.min(1.6, S.beatSmall * beatGain) - beatNow) * k);
       uniforms.uMid.value = pin(params.midPin, reducedMotion ? 0 : S.mid * params.mid);
       uniforms.uWeather.value = pin(params.weatherPin, 1 - (1 - S.weather) * Math.min(1, Math.max(0, params.weather)));
       uniforms.uChase.value = params.chasePin >= 0 ? params.chasePin % 1024 : S.chase % 1024;

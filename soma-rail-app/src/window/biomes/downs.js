@@ -26,8 +26,49 @@ import { makeTerrain } from '../terrain.js';
 import {
   KIND, makeOut, worldSeed, worldRng, worldHash, cellsAround, groundY, fillGround, strip, blob, broadleaf, conifer,
   bush, hedge, house, treeSplats, church, overheadLine, fence, floatingIsland, monolith, stick, jitter, mul3, mix3, shade, smooth, clamp, lerp, MOVE,
-  detail, quatXTo, quatYaw, quatAxis, quatMul, swayBlob, swayStrut,
+  detail, quatXTo, quatYaw, quatAxis, quatMul, swayBlob, swayStrut, grove,
 } from './kit.js';
+
+// ---------------------------------------------------------------------------------------------
+// The beat. The biome sets beatKinds (to none but the lights), which turns off the old rule that
+// had everything above eye level swell together: trees, hedges, houses, the church, the masts and
+// the chalk hills all breathed in unison, which is bland, and the masts and the land should not
+// breathe at all. Instead everything living or built answers in turns (MOVE.GROVE, kit grove()),
+// each kind on a pair of groups two apart that are never lit on the same beat, neighbours taking
+// one or the other so that a beat always lights half of a row of trees and not the other half:
+//   broadleaves (oaks, ash, beech, copse trees, village and farm trees)   0 / 2
+//   conifers, hedges (by 40 m piece), lineside scrub, houses, barns      1 / 3
+//   the church: 0 or 2 (by village), so it answers against the houses round it
+// Every splat of one tree (trunk and crown) or one building carries that thing's one group.
+// Crops sway (MOVE.SWAY), people and animals brighten (MOVE.FLASH), machines and bales keep still
+// (MOVE.STILL). Left still on purpose: the masts and wires, the fence, the ground, and the far
+// band's woods (each a dark clump of wood 50 to 120 m across, run together into woodland: a mass
+// that swelled would be one lump breathing; see the history doc, "Distant forest").
+// ---------------------------------------------------------------------------------------------
+// An out that tags every splat with one motion class (as autumn.js), cached per out and class.
+const moveOuts = new WeakMap();
+function withMove(out, move) {
+  let byMove = moveOuts.get(out);
+  if (!byMove) { byMove = new Map(); moveOuts.set(out, byMove); }
+  let m = byMove.get(move);
+  if (m) return m;
+  m = (x, y, z, sx, sy, sz, r, g, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, mv = 0) => out(x, y, z, sx, sy, sz, r, g, b, o, qx, qy, qz, qw, kind, mv || move);
+  m.q = (x, y, z, sx, sy, sz, c, o, q, k) => m(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, k);
+  m.due = out.due; m.density = out.density; m.detailK = out.detailK; m.ctx = out.ctx;
+  m.left = () => out.left();
+  Object.defineProperty(m, 'n', { get: () => out.n });
+  Object.defineProperty(m, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
+  byMove.set(move, m);
+  return m;
+}
+// The out for one thing of a pair of groups (base 0: broadleaves; base 1: conifers, hedges,
+// buildings) at world (wx, d): which of the two it takes is a world hash of its place, so it is
+// the same in every chunk and band that draws a piece of it, and neighbours differ about half
+// the time. `flip` (0/1) forces the choice where a layout gives a better alternation.
+function groveOut(ctx, out, base, wx, d, flip) {
+  const h = flip != null ? flip : worldHash(ctx, 991, Math.floor(wx), Math.floor(d)) < 0.5 ? 0 : 1;
+  return withMove(out, grove(base + 2 * h));
+}
 
 const PAL = {
   ground: [0.3, 0.44, 0.18],
@@ -495,7 +536,8 @@ function* rowHedges(ctx, out, L, dLo, dHi, opts = {}) {
       if (d < 1800 && inVillage(L, wx0 + P / 2, d)) continue;     // no field hedges through the houses
       const rng = worldRng(ctx, 7, k, i);
       const path = (t) => { const wx = wx0 + t * P; return [wx - ctx.x0, edgeD(L, k, wx)]; };
-      yield* hedge(ctx, out, path, P, { rng, height: 1.8 + 1.6 * noise1(wx0 / 900, L.ws + k), width: 2, gaps: present < 0.42 ? 0.6 : 0.15, wobbleSalt: k * 7, color: PAL.hedge });
+      // each 40 m piece on the beat in turn with the next (groups 1 and 3), rows staggered
+      yield* hedge(ctx, groveOut(ctx, out, 1, wx0, k, (i + k) & 1), path, P, { rng, height: 1.8 + 1.6 * noise1(wx0 / 900, L.ws + k), width: 2, gaps: present < 0.42 ? 0.6 : 0.15, wobbleSalt: k * 7, color: PAL.hedge });
       // hedgerow trees
       if (opts.trees !== false && !opts.noTrees) {
         const pT = 0.25 + 0.4 * noise1(wx0 / 1400, L.ws + 17);
@@ -505,7 +547,7 @@ function* rowHedges(ctx, out, L, dLo, dHi, opts = {}) {
           // fewer big trees right by the line, so they frame the view instead of walling it off
           if (roll > pT * 0.75 * smooth(15, 120, dd)) continue;
           if (opts.treeFrom && dd < opts.treeFrom) continue;
-          yield* fieldTree(ctx, out, wx - ctx.x0, dd, rng, 1);
+          yield* fieldTree(ctx, out, wx - ctx.x0, dd, rng, 1, (2 * i + t + k) & 1);   // along the hedge, one and then the other
         }
       }
       if (opts.capAt && out.n > opts.capAt) return;
@@ -529,22 +571,24 @@ function* colHedges(ctx, out, L, dLo, dHi, margin, opts = {}) {
       if ((da + db) / 2 < 1800 && inVillage(L, xm, (da + db) / 2)) continue;
       const rng = worldRng(ctx, 9, k, j, Math.floor(da));
       const path = (t) => { const d = lerp(da, db, t); return [colEdge(L, k, j, d) - ctx.x0, d]; };
-      yield* hedge(ctx, out, path, db - da, { rng, height: 2 + 1.5 * ((h >>> 8 & 255) / 255), width: 2, gaps: 0.2, wobbleSalt: 300 + j, color: PAL.hedge });
+      yield* hedge(ctx, groveOut(ctx, out, 1, 0, 0, (j + k) & 1), path, db - da, { rng, height: 2 + 1.5 * ((h >>> 8 & 255) / 255), width: 2, gaps: 0.2, wobbleSalt: 300 + j, color: PAL.hedge });
       const nT = Math.floor((db - da) / 30);
       for (let t = 0; t < nT; t++) {
         if (rng() > 0.4) continue;
         const d = lerp(da, db, rng());
-        yield* fieldTree(ctx, out, colEdge(L, k, j, d) - ctx.x0, d, rng, 1);
+        yield* fieldTree(ctx, out, colEdge(L, k, j, d) - ctx.x0, d, rng, 1, (t + j) & 1);
       }
       if (opts.capAt && out.n > opts.capAt) return;
     }
   }
 }
-function* fieldTree(ctx, out, x, d, rng, size = 1) {
+// `flip` (0/1) picks the tree's group of its pair; callers pass one that alternates along a hedge
+// (a hash of the place left runs of five or six trees on one beat).
+function* fieldTree(ctx, out, x, d, rng, size = 1, flip) {
   const H = (9 + 9 * rng()) * size;
-  const kind = rng();
-  if (kind < 0.07) yield* conifer(ctx, out, x, d, { height: H * 0.9, rng, color: [0.1, 0.17, 0.11] });
-  else yield* broadleaf(ctx, out, x, d, { height: H, crown: H * (0.7 + 0.3 * rng()), rng, color: TREE_GREENS[Math.floor(rng() * TREE_GREENS.length)] });
+  const kind = rng(), wx = ctx.x0 + x;
+  if (kind < 0.07) yield* conifer(ctx, groveOut(ctx, out, 1, wx, d, flip), x, d, { height: H * 0.9, rng, color: [0.1, 0.17, 0.11] });
+  else yield* broadleaf(ctx, groveOut(ctx, out, 0, wx, d, flip), x, d, { height: H, crown: H * (0.7 + 0.3 * rng()), rng, color: TREE_GREENS[Math.floor(rng() * TREE_GREENS.length)] });
 }
 
 // Per-field contents: woods, field oaks, farmsteads, flocks. Anchors decide the band.
@@ -577,8 +621,10 @@ function* fieldContents(ctx, out, L, dLo, dHi, margin, opts = {}) {
             const front = d - edgeD(L, k, wx) < spacing * 1.5;
             const H = 11 + 10 * tr();
             const col = TREE_GREENS[Math.floor(tr() * TREE_GREENS.length)];
-            if (tr() < 0.12) yield* conifer(ctx, out, wx - ctx.x0, d, { height: H, rng: tr, color: [0.1, 0.17, 0.11] });
-            else yield* broadleaf(ctx, out, wx - ctx.x0, d, { height: H, crown: spacing * 1.5, rng: tr, color: mul3(col, 0.9), n: Math.max(3, Math.round(treeSplats(out, d, spacing * 1.5) * (front ? 1 : 0.25) * Math.min(1, 800 / d))) });
+            // a checkerboard of the grid: each tree's neighbours along and across take the other group
+            const chk = (gx + gd) & 1;
+            if (tr() < 0.12) yield* conifer(ctx, groveOut(ctx, out, 1, 0, 0, chk), wx - ctx.x0, d, { height: H, rng: tr, color: [0.1, 0.17, 0.11] });
+            else yield* broadleaf(ctx, groveOut(ctx, out, 0, 0, 0, chk), wx - ctx.x0, d, { height: H, crown: spacing * 1.5, rng: tr, color: mul3(col, 0.9), n: Math.max(3, Math.round(treeSplats(out, d, spacing * 1.5) * (front ? 1 : 0.25) * Math.min(1, 800 / d))) });
           }
           if (opts.capAt && out.n > opts.capAt) return;
         }
@@ -589,7 +635,7 @@ function* fieldContents(ctx, out, L, dLo, dHi, margin, opts = {}) {
       for (let t = 0; t < f.oaks; t++) {
         const d = lerp(q.D, L.rows[k + 1].D, 0.25 + 0.5 * rng()), wx = lerp(xl, xr, 0.15 + 0.7 * rng());
         if (d < dLo || d >= dHi || k === 0) continue;
-        yield* broadleaf(ctx, out, wx - ctx.x0, d, { height: 12 + 8 * rng(), crown: 13 + 6 * rng(), rng, color: TREE_GREENS[t % TREE_GREENS.length], squash: 0.75 });
+        yield* broadleaf(ctx, groveOut(ctx, out, 0, wx, d, (t + j + k) & 1), wx - ctx.x0, d, { height: 12 + 8 * rng(), crown: 13 + 6 * rng(), rng, color: TREE_GREENS[t % TREE_GREENS.length], squash: 0.75 });
       }
       // a farmstead set back from the front edge of the field
       if (f.farm) {
@@ -1143,16 +1189,20 @@ function* fieldBales(ctx, out, L, dLo, dHi) {
 }
 
 // House, barn and a shed, with a tree. `wrong` > 0 nudges it for the repeating (logic) version.
-function* farmstead(ctx, out, x, d, rng, scale = 1, wrong = 0) {
+// On the beat the house and the shed take one group, the barn the other of the pair (1 and 3),
+// and the tree its own (0 or 2), so a farm never answers as one block.
+function* farmstead(ctx, out0, x, d, rng, scale = 1, wrong = 0) {
   const yaw = (rng() - 0.5) * 0.5 + (rng() < 0.25 ? (rng() < 0.5 ? 1 : -1) * Math.PI / 2 : 0);
   const wall = WALLS[Math.floor(rng() * WALLS.length)];
   const roof = ROOFS[Math.floor(rng() * ROOFS.length)];
+  const wx = ctx.x0 + x, hf = worldHash(ctx, 993, Math.floor(wx), Math.floor(d)) < 0.5 ? 0 : 1;
+  const out = groveOut(ctx, out0, 1, 0, 0, hf), barnOut = groveOut(ctx, out0, 1, 0, 0, 1 - hf);
   yield* house(ctx, out, x, d, { w: 10 * scale, depth: 7 * scale, h: 6 * scale, wall, roof: wrong ? mix3(roof, [0.2, 0.3, 0.45], wrong) : roof, yaw, rng });
   const bx = x + (rng() < 0.5 ? -1 : 1) * (16 + 6 * rng()) * scale, bd = d + (4 + 10 * rng()) * scale;
   const barnWall = rng() < 0.6 ? [0.17, 0.15, 0.13] : [0.5, 0.48, 0.44];
-  yield* house(ctx, out, bx, bd, { w: 20 * scale, depth: 10 * scale, h: 5 * scale, roofH: 3 * scale, wall: barnWall, roof: rng() < 0.5 ? [0.42, 0.43, 0.42] : [0.4, 0.22, 0.16], windows: false, chimney: false, yaw: yaw + (wrong ? wrong * 0.6 : 0), rng });
+  yield* house(ctx, barnOut, bx, bd, { w: 20 * scale, depth: 10 * scale, h: 5 * scale, roofH: 3 * scale, wall: barnWall, roof: rng() < 0.5 ? [0.42, 0.43, 0.42] : [0.4, 0.22, 0.16], windows: false, chimney: false, yaw: yaw + (wrong ? wrong * 0.6 : 0), rng });
   if (rng() < 0.6) yield* house(ctx, out, x - (bx - x) * 0.6, d + 12 * scale, { w: 8 * scale, depth: 6 * scale, h: 3.5 * scale, roofH: 1.5, wall: [0.45, 0.42, 0.38], roof: [0.36, 0.36, 0.36], windows: false, chimney: false, yaw, rng });
-  yield* broadleaf(ctx, out, x + (rng() - 0.5) * 10, d + 10 + rng() * 6, { height: 13 + 5 * rng(), rng });
+  yield* broadleaf(ctx, groveOut(ctx, out0, 0, wx, d), x + (rng() - 0.5) * 10, d + 10 + rng() * 6, { height: 13 + 5 * rng(), rng });
 }
 
 // A village: houses along a street parallel to the line and one running away from it, round a church.
@@ -1165,8 +1215,10 @@ function* villages(ctx, out, L, dLo, dHi, opts = {}) {
     const vr = makeRng(v.seed);
     // church
     if (v.dc >= dLo && v.dc < dHi) {
-      yield* church(ctx, out, v.cx - ctx.x0, v.dc + 14, { rng: vr, spire: v.spire ? 16 : 0, h: 18 + 6 * vr(), yaw: 0 });
-      for (let t = 0; t < 3; t++) yield* broadleaf(ctx, out, v.cx - ctx.x0 + (vr() - 0.5) * 40, v.dc + 22 + vr() * 15, { height: 14 + 6 * vr(), rng: vr });
+      // the church on 0 or 2, against the houses round it (1 and 3); its three trees alternate
+      const cg = v.seed & 1;
+      yield* church(ctx, groveOut(ctx, out, 0, 0, 0, cg), v.cx - ctx.x0, v.dc + 14, { rng: vr, spire: v.spire ? 16 : 0, h: 18 + 6 * vr(), yaw: 0 });
+      for (let t = 0; t < 3; t++) yield* broadleaf(ctx, groveOut(ctx, out, 0, 0, 0, (cg + 1 + t) & 1), v.cx - ctx.x0 + (vr() - 0.5) * 40, v.dc + 22 + vr() * 15, { height: 14 + 6 * vr(), rng: vr });
       if (opts.lanes !== false) yield* strip(ctx, out, (t) => [v.cx - v.R + 2 * v.R * t - ctx.x0, v.dc - 6], 2 * v.R, { width: 4, color: [0.42, 0.41, 0.38], rng: vr });
     }
     // houses both sides of the street (parallel to the line, at dc - 6) and along a lane running
@@ -1182,8 +1234,10 @@ function* villages(ctx, out, L, dLo, dHi, opts = {}) {
       if (hr() < 0.3) continue;
       if (Math.abs(wx - v.cx) < 20 && Math.abs(dd - v.dc - 14) < 12) continue;   // the churchyard
       if (dd < dLo || dd >= dHi) continue;
-      yield* house(ctx, out, wx - ctx.x0, dd, { w: 7 + 4 * hr(), depth: 6 + 2 * hr(), h: 5 + 1.8 * hr(), wall: WALLS[Math.floor(hr() * WALLS.length)], roof: ROOFS[Math.floor(hr() * ROOFS.length)], yaw: yaw + (hr() - 0.5) * 0.15, rng: hr });
-      if (hr() < 0.35) yield* broadleaf(ctx, out, wx - ctx.x0 + (hr() - 0.5) * 12, dd + 9, { height: 8 + 6 * hr(), rng: hr });
+      // houses on 1 and 3, next-door neighbours along the street (and front and back rows) apart
+      const hg = ((si >> 1) + si) & 1;
+      yield* house(ctx, groveOut(ctx, out, 1, 0, 0, hg), wx - ctx.x0, dd, { w: 7 + 4 * hr(), depth: 6 + 2 * hr(), h: 5 + 1.8 * hr(), wall: WALLS[Math.floor(hr() * WALLS.length)], roof: ROOFS[Math.floor(hr() * ROOFS.length)], yaw: yaw + (hr() - 0.5) * 0.15, rng: hr });
+      if (hr() < 0.35) yield* broadleaf(ctx, groveOut(ctx, out, 0, 0, 0, hg), wx - ctx.x0 + (hr() - 0.5) * 12, dd + 9, { height: 8 + 6 * hr(), rng: hr });
       if (opts.capAt && out.n > opts.capAt) return;
     }
   }
@@ -1232,7 +1286,7 @@ function* trackside(ctx, emit) {
   yield* fence(ctx, out, 6.6, { spacing: 2.7 });
   for (const { i, wx0 } of cellsAround(ctx, 30, 2)) {
     if (stretch(wx0, 700, 41) < 0.68) continue;
-    yield* hedge(ctx, out, (t) => [wx0 + 30 * t - ctx.x0, 7.6], 30, { rng: worldRng(ctx, 15, i), height: 1.4, width: 1.2, color: [0.17, 0.26, 0.11], gaps: 0.1, wobbleSalt: 5 });
+    yield* hedge(ctx, groveOut(ctx, out, 1, 0, 0, i & 1), (t) => [wx0 + 30 * t - ctx.x0, 7.6], 30, { rng: worldRng(ctx, 15, i), height: 1.4, width: 1.2, color: [0.17, 0.26, 0.11], gaps: 0.1, wobbleSalt: 5 });
   }
 
   // lineside scrub and saplings: brambles near the fence, trees further back, in stretches
@@ -1243,7 +1297,7 @@ function* trackside(ctx, emit) {
     // brambles and blackthorn in low, wide clumps hugging the fence; a run of them reads as scrub
     if (r() < scrub) {
       const n = 1 + Math.floor(r() * 3);
-      for (let b = 0; b < n; b++) yield* bush(ctx, out, wx0 + r() * 7 - ctx.x0, 7.2 + r() * 2.5, 3 + 3 * r(), 0.6 + 0.9 * r(), { rng: r, color: jitter(PAL.scrub, r, 0.15) });
+      for (let b = 0; b < n; b++) yield* bush(ctx, groveOut(ctx, out, 1, 0, 0, (i + b) & 1), wx0 + r() * 7 - ctx.x0, 7.2 + r() * 2.5, 3 + 3 * r(), 0.6 + 0.9 * r(), { rng: r, color: jitter(PAL.scrub, r, 0.15) });
     }
   }
   for (const { i, wx0 } of cellsAround(ctx, 16, 8)) {
@@ -1253,7 +1307,7 @@ function* trackside(ctx, emit) {
     const d = 12 + r() * 16;
     const fk = rowAt(L, wx0, d);
     if (fk > 0 && fieldInfo(L, fk, colAt(L, fk, wx0, d)).farm) continue;
-    yield* fieldTree(ctx, out, wx0 + r() * 16 - ctx.x0, d, r, 0.8 + 0.3 * r());
+    yield* fieldTree(ctx, out, wx0 + r() * 16 - ctx.x0, d, r, 0.8 + 0.3 * r(), i & 1);
   }
 
   // field hedges that come close to the line
@@ -1335,7 +1389,8 @@ function* mid(ctx, emit) {
     const hgt = ctx.terrain.height(wx, d) - 0.025 * d;
     if (hgt < 70 || r() < 0.5) continue;
     const nT = 4 + Math.floor(r() * 8);
-    for (let t = 0; t < nT; t++) yield* broadleaf(ctx, out, wx - ctx.x0 + r.gauss() * 14, d + r.gauss() * 8, { height: 20 + 6 * r(), crown: 16, rng: r, color: [0.16, 0.26, 0.12] });
+    // separate crowns: in turns, each beech of a clump against the next
+    for (let t = 0; t < nT; t++) yield* broadleaf(ctx, groveOut(ctx, out, 0, 0, 0, t & 1), wx - ctx.x0 + r.gauss() * 14, d + r.gauss() * 8, { height: 20 + 6 * r(), crown: 16, rng: r, color: [0.16, 0.26, 0.12] });
   }
   if ((dz.topology || 0) > 0) yield* islands(ctx, out, 1300, 900, 2600, 140, 420, 60, 150, dz.topology, 1);
   if ((dz.scale || 0) > 0) yield* giants(ctx, out, 2200, 1200, 2700, 0.35, 140, 260, dz.scale, 2);
@@ -1395,7 +1450,7 @@ function* islands(ctx, out, cell, dLo, dHi, hLo, hHi, rLo, rHi, amount, salt) {
     const d = dLo + r() * (dHi - dLo), wx = wx0 + r() * cell;
     const rad = rLo + r() * (rHi - rLo);
     const y = ctx.terrain.height(wx, d) + hLo + r() * (hHi - hLo) * amount;
-    yield* floatingIsland(ctx, out, wx - ctx.x0, y, d, rad, {
+    yield* floatingIsland(ctx, groveOut(ctx, out, 1, 0, 0, i & 1), wx - ctx.x0, y, d, rad, {
       rng: r, n: Math.round(420 * Math.sqrt(out.density)), trees: 1 + Math.floor(r() * 3),
       top: jitter([0.34, 0.48, 0.2], r, 0.08), treeColor: [0.18, 0.29, 0.12],
     });
@@ -1409,7 +1464,7 @@ function* giants(ctx, out, cell, dLo, dHi, p, hLo, hHi, amount, salt) {
     if (r() > p * amount * 1.25) continue;
     const d = dLo + r() * (dHi - dLo), wx = wx0 + r() * cell;
     const H = hLo + r() * (hHi - hLo) * amount;
-    yield* broadleaf(ctx, out, wx - ctx.x0, d, { height: H, crown: H * 0.85, rng: r, n: Math.round(320 * Math.sqrt(out.density)), color: [0.12, 0.2, 0.09], kind: KIND.SURREAL });
+    yield* broadleaf(ctx, groveOut(ctx, out, 0, 0, 0, i & 1), wx - ctx.x0, d, { height: H, crown: H * 0.85, rng: r, n: Math.round(320 * Math.sqrt(out.density)), color: [0.12, 0.2, 0.09], kind: KIND.SURREAL });
   }
 }
 
@@ -1420,6 +1475,10 @@ export const downsBiome = {
   // a line of low hills far off that clears them. See the scan in the report for the numbers.
   terrain: { cutting: 1.0, roll: 5, rollScale: 600, rise: 0.025, hills: 90, hillScale: 2000, mountains: 1100, mountainScale: 8000, mountainStart: 4000 },
   hazeDist: 6500,
+  // Only the lights by kind: everything that answers the beat is tagged by hand (see "The beat"
+  // at the top), so the raised rule (everything above eye level, the hills and masts included,
+  // swelling together) is off.
+  beatKinds: [KIND.LIGHT],
   generators: { trackside, near, mid, far },
 };
 

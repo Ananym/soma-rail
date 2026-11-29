@@ -1,49 +1,84 @@
-// "Karst": southern China's tower-karst country in the spirit of Guilin, Yangshuo and the Li River.
-// Steep limestone towers rise abruptly from a flat green valley floor of flooded rice paddies, a
-// broad slow river, bamboo, and villages of grey-tiled, white-walled houses. Quiet, misty, layered.
+// "Karst": a run down the Li River between Guilin and Yangshuo. The line hugs the river on a low
+// stone-faced embankment; the river is the foreground, and across it limestone towers crowd the far
+// bank and rise straight from the water, rank behind rank into the mist, each rank paler and bluer
+// than the one in front. Paddies and villages only in pockets between the towers.
 //
-// Structure (as downs.js and pinewood.js): one pure layout of WORLD x and distance -- the paddy
-// grid, the river course, lanes, streams, villages, tower sites, terraced hills, pagoda mounds and
-// the mist field -- hashed from the world seed and cached per terrain. Every band reads from it, so
-// nothing jumps at a chunk seam or a band border. Only the ground fill uses the chunk's own rng.
+// Structure: one pure layout of WORLD x and distance, hashed from the world seed and cached per
+// terrain, that every band reads (so nothing jumps at a chunk seam or a band border); only the
+// ground fill uses the chunk's own rng.
 //
-// The towers are PROPS standing on a flat terrain (karstTower below). Each tower's shape and colour
-// is a pure function of its site hash, and its splat count depends only on its size, distance, the
-// budget density and how crowded the world is around it (never on where the chunk borders fall),
+// THE RIVER (riverN, riverW, heightAt). The water is one level plane LV, 5.2 m below the eye. Its
+// near edge runs 7 to 21 m out under the embankment (the kerb, then the stone face falling to the
+// water), except in pockets (nearPocket, about a fifth of the line) where it swings out 60 to 150 m
+// and leaves a strip of paddies, a lane and a village between the line and the water (the old paddy
+// grid, lanes, streams, villages and their people live on there). Its width swings between narrows
+// (60 m: the towers' feet 100 m from the window) and reaches of 250 m, with gravel bars along the far
+// edge. Across it, now and then, a side valley opens (farPocket, pocketDepth): a terrace of paddies
+// with a fishing village before the towers start, the near ranks thinned so the view runs deep.
+// This file stands everything on its own ground (heightAt, through local()): the river's bed, a low
+// far bank rising from the water, and wooded talus rolling up behind it toward the towers' feet.
+//
+// THE WATER is a veil over a mirror world, as autumn.js's lake: what stands across the river (the
+// towers, the bank's trees, the villages, boats and buffalo) is drawn a second time mirrored in the
+// water plane wherever its image falls on the water (reflectOut: one splat in two for the towers,
+// larger), and the surface is splats of the Li's green water whose opacity falls with distance
+// (fresnel), over the engine's underlay (palette.underlay: the pale sky the water reflects). Wind
+// lanes are short opaque patches that break the mirror in breezy stretches.
+//
+// THE TOWERS are surfaces of their own (karstTower: discs lying in the surface, ledges, gullies,
+// streaks, caves, a hard outline), placed in eleven RANKS behind the front of the land (the far
+// edge of the water or the back of a pocket), from the water's edge to about ten kilometres. Every
+// rank is dense (its cells narrower than its towers), heights run from 60 m stumps to 480 m giants
+// (a fifth of them sheer fingers, a third shouldered by lesser summits), and the first rank stands
+// with its front in the water, close enough in the narrows to leave the top of the frame. Now and
+// then a tower stands in the river itself (riverTower). A tower is drawn by the band its centre is
+// in, whole; its splat count depends only on its size on screen, its distance (the haze takes the
+// detail far back) and how much of it the ranks in front hide from every point of the pass
+// (hideOf, three sight lines: what is hidden is not drawn), never on where the chunk borders fall,
 // so a tower cut by a chunk border is generated identically by both chunks and the halves meet.
+// Aerial perspective is baked in by distance on top of the engine's haze (hazeDist 2600 m). No foot
+// stands bare: round every tower a ragged ring of separate tree crowns (footTrees), and mist lying
+// in front of it (footMist, low near the line, deeper and thicker far back), which is what
+// separates one rank from the next; along the far bank a belt of separate crowns and bamboo clumps
+// (bankCrowns, farBamboo) meets the water, with its image in it.
 //
-// The beat: the towers and hills stay still (beatKinds below); houses, pagodas, temples, trees,
-// lotus flowers and the lanterns' glow swell with it; boats, carts, bicycles, stalls and what people carry
-// are rigid (MOVE.STILL); people and animals brighten (MOVE.FLASH). Mist
-// and kitchen smoke billow (MOVE.VAPOUR), washing and boat pennants flutter (MOVE.FLAG).
+// The beat: the towers, the talus and the water stay still. Every tree and bamboo clump by the
+// river, at the towers' feet, in the villages and the fields answers in turns (grove(): trees in
+// groups 0 and 2, bamboo and houses in 1 and 3, the one or the other by a world hash, groupOf, so
+// neighbours alternate); lotus flowers and the lanterns' glow keep the beat (MOVE.BEAT); boats,
+// rafts, carts, bicycles, stalls and what people carry are rigid (MOVE.STILL); people, buffalo and
+// cormorants brighten (MOVE.FLASH); reflections never swell (MOVE.STILL). Mist and kitchen smoke
+// billow (MOVE.VAPOUR), washing and boat pennants flutter (MOVE.FLAG).
 //
-// The country is worked and lived in (see "People and working animals"): buffalo ploughing,
-// wallowing, grazing, led and ridden; planters bent in rows; people on the bunds with carrying
-// poles; bicycles and carts on the lane; anglers and washing on the river bank; cormorant rafts;
-// neighbours, children and markets in the villages. All of them are placed first in the near band,
-// from sites hashed out of the world (lifeSites), and the trees and bamboo keep clear of them.
-// Not all of the valley floor is paddy: landUse() turns stretches of a kilometre or two into
-// rough pasture, lotus and fish ponds, orchards or bamboo woods (zoneProps draws what stands on
-// them). And the middle distance has things to look at (landmarks): a pagoda on a hill, a temple
-// on a tower's flank, a pavilion on a crag, a village at a tower's foot, a walled ridge; and now
-// and then an old stone bridge over the river.
+// The life of the river: bamboo rafts poled by fishermen with their cormorants, long-tail boats
+// under cane canopies (riverProps), water buffalo wading in the shallows under the far bank, egrets
+// on their backs; in the pockets the worked country of the old valley (see "People and working
+// animals"): buffalo ploughing and wallowing, planters, carrying poles, bicycles and carts on the
+// lane, anglers and washing on the bank, neighbours and markets in the villages (lifeSites), and
+// pasture, lotus ponds, orchards and bamboo woods (landUse, zoneProps). The middle distance has
+// its landmarks: a temple on a tower's flank, a pagoda or pavilion on a tower's top, a hamlet
+// climbing a tower's foot.
 //
 // Surreal dials (all 0 at level 0, so level 0 shows none of this):
 //   scale     towers of impossible height and thinness rising into the sky
 //   topology  towers floating clear of the valley with roots of rock and trailing vegetation
 //             (a river running level through the air was tried and removed: from the train it
 //             read as a flat grey slab, not as water)
-//   logic     the same pagoda on the same mound repeating along the line, each copy slightly wrong
+//   logic     the same pagoda on the same islet in the river repeating along the line, each copy
+//             slightly wrong
 // and, at the dreamlike level, a red and gold dragon weaving among the towers of the middle
 // distance, chasing its flaming pearl (see "the dragon" near the end of the file).
 import { hashInts, makeRng, noise1, noise2 } from '../rng.js';
 import {
   KIND, MOVE, makeOut, worldSeed, worldRng, cellsAround, groundY, detail, shade, jitter, mul3, mix3, smooth,
-  clamp, lerp, norm3, quatYaw, quatPitch, quatMul, quatUpTo, overheadLine, lamp, blob, stick, treeSplats,
+  clamp, lerp, norm3, quatYaw, quatPitch, quatMul, quatUpTo, overheadLine, lamp, blob, stick, treeSplats, grove,
 } from './kit.js';
 
 const PAL = {
-  ground: [0.33, 0.45, 0.24],     // soft paddy green: also the backdrop below the horizon
+  ground: [0.33, 0.45, 0.24],     // soft paddy green
+  // what the engine draws below the horizon behind the splats: here the pale sky reflected in the
+  // river, seen through the water's veil
+  underlay: [0.6, 0.66, 0.68],
   foliage: [0.12, 0.2, 0.09],
   rock: [0.62, 0.61, 0.57],
   ballast: [0.44, 0.42, 0.39],
@@ -68,10 +103,6 @@ const C = {
   vegRow: [0.2, 0.38, 0.13],
   soil: [0.42, 0.34, 0.25],
   pond: [0.35, 0.44, 0.41],
-  river: [0.6, 0.66, 0.68],
-  riverDeep: [0.48, 0.55, 0.56],
-  riverRefl: [0.17, 0.23, 0.18],
-  riverStreak: [0.7, 0.73, 0.74],
   gravel: [0.6, 0.58, 0.53],
   bank: [0.26, 0.35, 0.15],
   yard: [0.47, 0.45, 0.4],
@@ -94,8 +125,14 @@ const LAMP = [1.0, 0.84, 0.56];
 
 const TERRAIN = { cutting: 2.2, roll: 0.4, rollScale: 700, rise: 0.0, hills: 8, hillScale: 3500, mountains: 380, mountainScale: 9000, mountainStart: 6000 };
 
-// Surface types
-const T = { PADDY: 0, RIVER: 1, GRAVEL: 2, BANK: 3, VILLAGE: 4, LANE: 5, STREAM: 6 };
+// The river: one level plane LV below the rail, so the eye stands EYE = 5.2 m over the water. The
+// frame's bottom edge looks 25 degrees down, so the nearest water in view is about 11 m out.
+const CAMY = 2.6;
+const LV = -2.6;
+const EYE = CAMY - LV;
+
+// Surface types (SCRUB: the wooded talus and bank under and between the towers across the river)
+const T = { PADDY: 0, RIVER: 1, GRAVEL: 2, BANK: 3, VILLAGE: 4, LANE: 5, STREAM: 6, SCRUB: 7 };
 // Paddy kinds
 const P = { WATER: 0, YOUNG: 1, RICE: 2, MUD: 3, VEG: 4, POND: 5, PASTURE: 6, LOTUS: 7, ORCHARD: 8, WOOD: 9 };
 
@@ -145,11 +182,15 @@ function faceTone(c, nx, nz) {
 // ---------------------------------------------------------------------------------------------
 const worlds = new WeakMap();
 function world(ctx) {
+  if (ctx.terrain.W) return ctx.terrain.W;
   let W = worlds.get(ctx.terrain);
   if (W) return W;
   const ws = worldSeed(ctx);
   const terr = ctx.terrain;
-  W = { ws, H: (wx, d) => terr.height(wx, d), panels: new Map(), sites: new Map(), villages: new Map(), cover: new Map(), misc: new Map() };
+  W = { ws, H0: (wx, d) => terr.height(wx, d), panels: new Map(), sites: new Map(), villages: new Map(), cover: new Map(), misc: new Map() };
+  // the ground every band and every kit call stands on: the river's own (heightAt), see local()
+  W.H = (wx, d) => heightAt(W, wx, d);
+  W.terr = { height: W.H, stretch: terr.stretch, shape: terr.shape, W };
   // paddy rows parallel to the track, cut into panels by bunds running away from it
   const r = makeRng(hashInts(ws, 501));
   const rows = [];
@@ -160,20 +201,23 @@ function world(ctx) {
     D += gap;
   }
   W.rows = rows; W.Ds = rows.map((q) => q.D);
-  // tower ranks: rows of cells, at most one tower group per cell, distinct distances so the far
-  // ranks layer up as separate silhouettes
+  // Tower ranks (see towerGroup): each rank a row of cells along the line at a set depth behind the
+  // front of the land across the river (the water's far edge, or the back of a pocket of fields),
+  // its cells narrower than its towers are wide, so that neighbours overlap. `off` is how far behind
+  // the front the rank stands, `h0..h1` its towers' heights, `cw` its cell width.
   const tr = makeRng(hashInts(ws, 502));
-  const ranks = [];
-  let d = 380;
-  while (d < 14500) {
-    const step = 230 + 0.07 * d;
-    ranks.push({ d0: d, dc: d + step / 2, step, cw: step * 1.2, off: tr() * step * 1.2 });
-    d += step;
-  }
-  W.ranks = ranks;
+  W.ranks = RANKS.map(([off, h0, h1, cw], k) => ({ k, off, h0, h1, cw, x0: tr() * cw }));
   worlds.set(ctx.terrain, W);
   return W;
 }
+// [behind the front (m), lowest and highest tower (m), cell width (m)]. The first rank rises from
+// the water's edge; the last stands some ten kilometres out.
+const RANKS = [
+  [0, 60, 300, 105], [150, 80, 330, 140], [360, 100, 380, 190], [700, 120, 400, 250], [1150, 140, 420, 320],
+  [1750, 150, 440, 400], [2600, 160, 460, 500], [3700, 170, 470, 620], [5100, 180, 480, 760], [6900, 190, 480, 900], [9200, 200, 480, 1100],
+];
+// A copy of ctx standing on the river's ground: every kit call must get this one.
+function local(ctx) { const W = world(ctx); return [{ ...ctx, terrain: W.terr }, W]; }
 function cache(map, key, make) {
   let v = map.get(key);
   if (v === undefined) { v = make(); if (map.size > 30000) map.clear(); map.set(key, v); }
@@ -249,19 +293,74 @@ function landUse(W, wx) {
   return LU;
 }
 
-// --- river: a broad band in stretches; elsewhere it swings far off across the valley ---
-function riverN(W, wx) {
-  const off = smooth(0.47, 0.3, noise1(wx / 4600, W.ws + 601));
-  return 40 + 75 * noise1(wx / 1500, W.ws + 602) + 2800 * off * off;
+// --- the river: the line hugs it. Its near edge runs 10 to 30 m out under the embankment, except
+// in pockets (nearPocket) where it swings out to leave a strip of fields and a village between the
+// line and the water. Its width swings between narrows (70 m, the towers crowding the far bank)
+// and long reaches (up to about 420 m). Across it, now and then, a side valley opens (farPocket): a
+// terrace of paddies and a village before the towers start, and the ranks thinned so the view runs
+// deep. ---
+function nearPocket(W, wx) { return smooth(0.6, 0.72, noise1(wx / 2100, W.ws + 1801)); }
+function riverNRaw(W, wx) {
+  return 7 + 14 * noise1(wx / 240, W.ws + 602) + nearPocket(W, wx) * (55 + 80 * noise1(wx / 700, W.ws + 1802));
 }
-function riverW(W, wx) { return 55 + 60 * noise1(wx / 1100, W.ws + 603); }
+function riverWRaw(W, wx) {
+  const a = noise1(wx / 1700, W.ws + 603), b = noise1(wx / 380, W.ws + 604);
+  return 60 + 180 * smooth(0.3, 0.85, a) + 40 * b;
+}
+// (both tabulated per metre of world x in blocks: they are asked for by every splat of a reflection)
+const RB = 256;
+function riverRow(W, wx) {
+  const b = Math.floor(wx / RB);
+  const m = W.rb || (W.rb = new Map());
+  let row = m.get(b);
+  if (!row) {
+    row = new Float32Array(2 * (RB + 1));
+    for (let i = 0; i <= RB; i++) { const x = b * RB + i; row[2 * i] = riverNRaw(W, x); row[2 * i + 1] = riverWRaw(W, x); }
+    if (m.size > 3000) m.clear();
+    m.set(b, row);
+  }
+  return row;
+}
+function riverAt(W, wx, k) {
+  const row = riverRow(W, wx), f = wx - Math.floor(wx / RB) * RB, i = Math.min(RB - 1, Math.floor(f)), u = f - i;
+  return row[2 * i + k] + (row[2 * i + 2 + k] - row[2 * i + k]) * u;
+}
+function riverN(W, wx) { return riverAt(W, wx, 0); }
+function riverW(W, wx) { return riverAt(W, wx, 1); }
+function farPocket(W, wx) { return smooth(0.6, 0.7, noise1(wx / 2600, W.ws + 1811)); }
+// How deep the far pocket's terrace runs behind the water (0 where there is none).
+function pocketDepth(W, wx) { const p = farPocket(W, wx); return p > 0 ? p * (160 + 360 * noise1(wx / 900, W.ws + 1812)) : 0; }
+// The front of the land across the river: where the first rank of towers stands.
+function frontD(W, wx) { return riverN(W, wx) + riverW(W, wx) + pocketDepth(W, wx); }
+// The ground. Near the line: the shared terrain's embankment, falling to the water's edge (or the
+// fields of a pocket, a metre over the water, falling to it over its last few metres). The river:
+// its bed. Across it: a low bank rising from the water, then wooded talus rolling up toward the
+// towers' feet, higher the further back (never a step: a heightfield has no faces).
+function heightAt(W, wx, d) {
+  const base = W.H0(wx, d);
+  const rn = riverN(W, wx);
+  if (d < rn) {
+    if (d < 5.6) return base;
+    // by the river: the embankment's stone face from the kerb straight down to the water
+    if (rn <= 40) return lerp(W.H0(wx, 5.6), LV - 0.3, smooth(5.6, Math.max(rn, 7.5), d));
+    return lerp(base, LV - 0.3, smooth(rn - 9, rn, d));
+  }
+  const rf = rn + riverW(W, wx);
+  if (d <= rf) return LV - 0.8;
+  const t = d - rf, pd = pocketDepth(W, wx);
+  let y = LV + 0.2 + 1.6 * smooth(0, 14, t);
+  // the talus: rolling wooded ground behind the bank and the pocket
+  const tal = smooth(pd + 10, pd + 140, t);
+  if (tal > 0) y += tal * (6 + 0.012 * t) * (0.5 + noise2(wx / 260, d / 220, W.ws + 1821));
+  return y;
+}
 
 // --- lane parallel to the line, raised a little between the paddies, in stretches ---
 function laneD(W, wx) { return 34 + 62 * noise1(wx / 1300, W.ws + 611); }
 function laneOn(W, wx) {
   if (noise1(wx / 2600, W.ws + 612) < 0.36) return false;
-  const ld = laneD(W, wx), rn = riverN(W, wx);
-  return !(ld > rn - 14 && ld < rn + riverW(W, wx) + 14);
+  // (only in a pocket of fields between the line and the river)
+  return laneD(W, wx) < riverN(W, wx) - 14;
 }
 
 // --- streams: run away from the line to the river, now and then, crossed by the lane on a bridge ---
@@ -290,11 +389,20 @@ function village(W, i) { return cache(W.villages, i, () => makeVillage(W, i)); }
 function makeVillage(W, i) {
   const h = hashInts(W.ws, 801, i), r = makeRng(h);
   const cx = (i + 0.15 + 0.7 * r()) * VCELL;
-  if (noise1(cx / 2600, W.ws + 802) < 0.36 || r() < 0.2) return null;
+  if (r() < 0.15) return null;
   let dc = 30 * Math.pow(40, r());
   const R = 42 + 0.04 * dc + 45 * r(), Rd = Math.max(24, R * (0.45 + 0.2 * r()));
-  const rn = riverN(W, cx), rf = rn + riverW(W, cx);
-  if (dc + Rd > rn - 10 && dc - Rd < rf + 10) dc = rn - 10 - Rd > 24 + Rd * 0.5 ? rn - 10 - Rd : rf + Rd + 18;    // this side of the river if there is room, else across it
+  // only in a pocket: between the line and the river where it swings out, or on the terrace of a
+  // side valley across it (the fishing village), and never where the towers stand
+  let room = Infinity;
+  for (const a of [-R, 0, R]) room = Math.min(room, riverN(W, cx + a) - 10);
+  if (room - 2 * Rd > 30) dc = room - Rd;
+  else {
+    let far = 0, fp = Infinity;
+    for (const a of [-R, 0, R]) { far = Math.max(far, riverN(W, cx + a) + riverW(W, cx + a)); fp = Math.min(fp, pocketDepth(W, cx + a)); }
+    if (fp < 2 * Rd + 40) return null;
+    dc = far + Rd + 18;
+  }
   dc = Math.max(dc, 22 + Rd);
   const v = { i, cx, dc, R, Rd, seed: h, houses: [], trees: [] };
   const gx = 15, gd = 14;
@@ -344,66 +452,126 @@ function villageAt(W, wx, d) {
 }
 
 // --- tower sites: one group (a tower, or a tight cluster of two or three) per rank cell ---
+// Every rank is dense: its cells are narrower than its towers are wide, so neighbours overlap
+// into a wall of summits, and a gap is the exception (thinned in stretches, and where a side
+// valley opens the near ranks all but go, so the ranks behind recede into the haze). The first
+// rank stands at the front of the land: its towers' feet in the water (or at the back of a pocket
+// of fields). Heights run from 60 m stumps to 480 m giants, the near ones big enough to leave the
+// top of the frame. `rank` and `front` ride on each tower for the mist and the feet.
 function towerGroup(W, k, j) {
   return cache(W.sites, k * 100000 + j, () => {
     const rk = W.ranks[k];
     const r = makeRng(hashInts(W.ws, 901, k, j));
-    const wx = rk.off + (j + 0.2 + 0.6 * r()) * rk.cw;
-    const jit = rk.dc < 3000 ? 0.32 : 0.18;
-    const d = rk.dc + (r() - 0.5) * 2 * jit * rk.step;
-    const karst = noise2(wx / 2400, d / 2000, W.ws + 902);
-    const open = noise1(wx / 3800, W.ws + 903);
-    let p = 0.06 + 0.66 * smooth(0.28, 0.66, karst);
-    if (d < 1400) p *= 0.22 + 0.78 * smooth(0.3, 0.7, open);     // open valley stretches near the line
+    const wx = rk.x0 + (j + 0.15 + 0.7 * r()) * rk.cw;
+    const fr = frontD(W, wx), rn = riverN(W, wx);
+    let p = 0.88;
+    if (k <= 2) p *= 1 - 0.8 * farPocket(W, wx) * (k === 2 ? 0.6 : 1);
+    p *= 0.4 + 0.6 * smooth(0.2, 0.45, noise1(wx / (900 + 300 * k), W.ws + 902 + k));
     if (r() > p) return null;
-    let H = (90 + 220 * Math.pow(r(), 1.3)) * (1 + d / 5000);
-    if (d < 900) H = Math.min(H, 0.45 * d + 40);                   // only a few loom past the frame top
-    let R = H * (0.2 + 0.17 * r());
-    R = Math.min(R, 0.34 * rk.cw);
-    const rn = riverN(W, wx);
-    if (d - R < rn + riverW(W, wx) + 15 && d + R > rn - 15) return null;
-    const v = villageAt(W, wx, d - R * 0.8) || villageAt(W, wx, d);
-    if (v) return null;
-    const list = [{ wx, d, H, R, seed: hashInts(W.ws, 905, k, j, 0) }];
-    if (r() < 0.38) {
+    let H = lerp(rk.h0, rk.h1, Math.pow(r(), 1.5));
+    // (a fifth are fingers: sheer and slender)
+    let R = Math.min(H * (r() < 0.2 ? 0.13 + 0.07 * r() : 0.22 + 0.2 * r()), rk.cw * 0.9);
+    let d = fr + rk.off + (r() - 0.4) * Math.min(rk.cw, 90 + 0.2 * rk.off);
+    if (k === 0) {
+      // its front in the water: never across it to the near bank. Close to the line it is still
+      // tall enough to leave the top of the frame, but never so broad that one fills the window.
+      d = fr + R * (0.3 + 0.45 * r());
+      R = Math.min(R, Math.max(15, (d - rn - 30) * 0.85), 0.3 * d);
+      H = Math.min(H, 0.85 * d + 30);
+    }
+    if (villageAt(W, wx, d - R * 0.8) || villageAt(W, wx, d)) return null;
+    const list = [fitted({ wx, d, H, R, rank: k, seed: hashInts(W.ws, 905, k, j, 0) })];
+    if (r() < 0.32) {
+      // a cluster: one or two lesser summits shouldering up against it
       const m = 1 + (r() < 0.4 ? 1 : 0);
       for (let t = 0; t < m; t++) {
         const s = r() < 0.5 ? -1 : 1;
-        const Hm = H * (0.5 + 0.45 * r()), Rm = Math.min(R, Hm * (0.22 + 0.15 * r()));
-        list.push({ wx: wx + s * (R + Rm) * (0.7 + 0.25 * r()) * (t + 1), d: d + (r() - 0.4) * R * 0.8, H: Hm, R: Rm, seed: hashInts(W.ws, 905, k, j, t + 1) });
+        const Hm = H * (0.45 + 0.4 * r()), Rm = Math.min(R, Hm * (0.25 + 0.15 * r()));
+        list.push(fitted({ wx: wx + s * (R + Rm) * (0.55 + 0.25 * r()) * (t + 1), d: Math.max(d + (r() - 0.3) * R * 0.8, k === 0 ? rn + Rm + 30 : 0), H: Hm, R: Rm, rank: k, seed: hashInts(W.ws, 905, k, j, t + 1) }));
       }
     }
     return list;
   });
 }
+// A tower is drawn whole by the band its centre stands in, and every splat of it must lie inside
+// that band (with the 5% the checks allow): its back reaches about 1.5 radii behind its centre and
+// its front as far forward, its lean 0.07 of its height. A tower that would overrun its band is
+// made slimmer, or, if that would leave a needle, moved just over the border into the next band.
+const BANDS = [[30, 300], [300, 3000], [3000, 14000]];
+function fitBand(t) {
+  for (let i = 0; i < BANDS.length; i++) {
+    const [lo, hi] = BANDS[i];
+    if (t.d >= hi) continue;
+    const top = hi * 1.045 - t.d - 0.07 * t.H, bottom = t.d - lo * 0.95 - 0.07 * t.H;
+    const rmax = Math.min(top, bottom) / 1.5;
+    if (rmax >= 0.55 * t.R || i === BANDS.length - 1) { t.R = Math.max(8, Math.min(t.R, rmax)); return t; }
+    // too broad to fit: back over the border into the next band, far enough that its front
+    // clears that band's start (and then fitted there)
+    t.R = 0.85 * t.R;
+    t.d = Math.max(hi + 1, hi * 0.95 + 0.07 * t.H + 1.5 * t.R + 1);
+  }
+  return t;
+}
+const fitted = (t) => fitBand(t);
+// Towers standing in the river itself, where it runs wide: islands of rock with a skirt of growth.
+const ISCELL = 520;
+function riverTower(W, i) {
+  return cache(W.sites, -1 - i, () => {
+    const r = makeRng(hashInts(W.ws, 907, i));
+    const wx = (i + 0.2 + 0.6 * r()) * ISCELL, rn = riverN(W, wx), rw = riverW(W, wx);
+    if (rw < 190 || r() > 0.55) return null;
+    const d = rn + rw * (0.5 + 0.3 * r()), H = 45 + 110 * r(), R = Math.min(H * (0.28 + 0.15 * r()), (d - rn - 40) * 0.7, rw * 0.3);
+    if (R < 14) return null;
+    return [fitted({ wx, d, H, R, rank: -1, seed: hashInts(W.ws, 908, i) })];
+  });
+}
 // All towers whose centre lies in [dLo, dHi) and might reach world x [xa, xb].
 function towersIn(W, xa, xb, dLo, dHi) {
   const res = [];
+  const take = (g) => { if (g) for (const t of g) if (t.d >= dLo && t.d < dHi && t.wx + t.R * 1.4 >= xa && t.wx - t.R * 1.4 <= xb) res.push(t); };
   for (let k = 0; k < W.ranks.length; k++) {
     const rk = W.ranks[k];
-    if (rk.d0 + rk.step < dLo - 1) continue;
-    if (rk.d0 > dHi + 1) break;
-    const m = rk.cw * 1.6;
-    const j0 = Math.floor((xa - m - rk.off) / rk.cw), j1 = Math.floor((xb + m - rk.off) / rk.cw);
-    for (let j = j0; j <= j1; j++) {
-      const g = towerGroup(W, k, j);
-      if (!g) continue;
-      for (const t of g) if (t.d >= dLo && t.d < dHi && t.wx + t.R * 1.4 >= xa && t.wx - t.R * 1.4 <= xb) res.push(t);
-    }
+    if (rk.off > dHi + 300) break;
+    if (rk.off + 2500 < dLo) continue;
+    const m = rk.cw * 2.5;
+    for (let j = Math.floor((xa - m - rk.x0) / rk.cw), j1 = Math.floor((xb + m - rk.x0) / rk.cw); j <= j1; j++) take(towerGroup(W, k, j));
   }
+  if (dLo < 700) for (let i = Math.floor((xa - 200) / ISCELL), i1 = Math.floor((xb + 200) / ISCELL); i <= i1; i++) take(riverTower(W, i));
   return res;
 }
-// How strongly towers stand behind the river at world x (for the dark reflection band). 0..1.
-function towerCover(W, wx) {
-  const key = Math.floor(wx / 6);
-  return cache(W.cover, key, () => {
-    let best = 0;
-    for (const t of towersIn(W, wx - 300, wx + 300, 300, 2200)) {
-      const dx = Math.abs(wx - t.wx) / (t.R * 0.9);
-      if (dx < 1) best = Math.max(best, (1 - dx * dx) * clamp(t.H / t.d * 3, 0.3, 1));
+// The foot of a tower: below the ground all round it (in the water, the talus or the fields).
+function towerY(W, t) {
+  if (t.y == null) t.y = Math.min(W.H(t.wx, t.d - t.R * 0.8), W.H(t.wx, t.d), W.H(t.wx - t.R * 0.7, t.d - t.R * 0.5), W.H(t.wx + t.R * 0.7, t.d - t.R * 0.5)) - 1.5;
+  return t.y;
+}
+// How much of a tower (metres up from its foot) the ranks in front of it hide from every point of
+// the pass. The window sees 40 degrees either side of square and every tower passes through all of
+// it, so a part counts as hidden only if it is hidden along the square ray and along rays 36
+// degrees to either side, at the middle and both shoulders of the tower; an occluder counts only
+// over the middle of its width, and only up to 0.7 of its height. Pure layout, so every chunk
+// that draws the tower agrees.
+const RAYS = [-0.73, 0, 0.73];
+function hideOf(W, t) {
+  if (t.hide != null) return t.hide;
+  const ty = towerY(W, t), reach = t.d * 0.75 + t.R;
+  const occ = towersIn(W, t.wx - reach, t.wx + reach, 0, t.d - t.R * 0.9 - 30);
+  let hide = Infinity;
+  for (const xo of [-0.5, 0, 0.5]) {
+    const px = t.wx + xo * t.R;
+    for (const s of RAYS) {
+      let e = -1;
+      for (const u of occ) {
+        if (u.d > t.d - t.R * 0.9 - 30) continue;
+        if (Math.abs(px - s * (t.d - u.d) - u.wx) > u.R * 0.45) continue;
+        e = Math.max(e, (towerY(W, u) + 0.7 * u.H - CAMY) / u.d);
+      }
+      hide = Math.min(hide, e * t.d + CAMY - ty);
+      if (hide <= 0) break;
     }
-    return best;
-  });
+    if (hide <= 0) break;
+  }
+  t.hide = clamp(hide - 0.06 * t.H, 0, 0.85 * t.H);
+  return t.hide;
 }
 
 // --- terraced hills, pagoda mounds ---
@@ -420,6 +588,8 @@ function terraceSite(W, i) {
     const rn = riverN(W, wx);
     if (d - R * 0.6 < rn + riverW(W, wx) + 10 && d + R * 0.6 > rn - 10) return null;
     if (villageAt(W, wx, d)) return null;
+    // (only on the fields of a pocket)
+    for (const [a, b] of [[0, 0], [-R, 0], [R, 0], [0, -R * 0.5]]) if (surface(W, wx + a, d + b).t !== T.PADDY) return null;
     return { wx, d, R, Rd: R * (0.5 + 0.2 * r()), Hh, seed: hashInts(W.ws, 933, i), tea: (hashInts(W.ws, 934, i) & 3) < 2 };
   });
 }
@@ -432,6 +602,7 @@ function moundSite(W, i) {
     const rn = riverN(W, wx);
     if (d < rn + riverW(W, wx) + 60 && d > rn - 60) return null;
     if (villageAt(W, wx, d)) return null;
+    if (surface(W, wx, d).t !== T.PADDY || surface(W, wx, d - 50).t !== T.PADDY) return null;
     return { wx, d, R: 45 + 35 * r(), Hm: 14 + 16 * r(), pagoda: r() < 0.6, seed: hashInts(W.ws, 942, i) };
   });
 }
@@ -440,7 +611,7 @@ function moundSite(W, i) {
 function mistAmt(W, wx, d) {
   const band = smooth(0.32, 0.68, noise1(wx / 2800, W.ws + 701));
   const local = 0.45 + 0.55 * noise2(wx / 700, d / 600, W.ws + 702);
-  return band * local;
+  return 0.2 + 0.8 * band * local;
 }
 
 // What covers the ground at a world point. Returns a reused object.
@@ -450,18 +621,21 @@ function surface(W, wx, d) {
   const h = W.H(wx, d);
   S.y = h; S.info = null; S.v = null; S.s = null;
   const rn = riverN(W, wx);
-  if (d > rn - 7 && d < rn + 260) {
+  if (d < rn) {
+    // the embankment's face down to the water (all of it where the river runs by the line)
+    if (rn <= 40 || d > rn - 7) { S.t = T.BANK; S.edge = rn - d; return S; }
+  } else {
     const rf = rn + riverW(W, wx);
-    if (d >= rn && d <= rf) {
-      // gravel bars on the inner edges, in places
-      const gb = 14 * smooth(0.6, 0.85, noise1(wx / 320, W.ws + 604));
-      const gf = 9 * smooth(0.65, 0.9, noise1(wx / 280, W.ws + 605));
-      S.t = d - rn < gb || rf - d < gf ? T.GRAVEL : T.RIVER;
-      S.y = h - (S.t === T.RIVER ? 0.7 : 0.4);
+    if (d <= rf) {
+      // gravel bars along the far edge, in places (the near edge is the embankment's stone)
+      const gf = 16 * smooth(0.6, 0.88, noise1(wx / 280, W.ws + 605));
+      S.t = rf - d < gf ? T.GRAVEL : T.RIVER;
+      S.y = S.t === T.RIVER ? LV : LV + 0.12;
       S.edge = Math.min(d - rn, rf - d);
       return S;
     }
-    if (d < rn || d < rf + 7) { S.t = T.BANK; return S; }
+    if (d < rf + 7) { S.t = T.BANK; S.edge = -1; return S; }
+    if (d > rf + pocketDepth(W, wx) - 4) { S.t = T.SCRUB; return S; }
   }
   if (d > 20 && laneOn(W, wx) && Math.abs(d - laneD(W, wx)) < 2.2) { S.t = T.LANE; S.y = h + 0.35; return S; }
   if (d > 10) {
@@ -488,7 +662,22 @@ function surfColor(W, s, wx, d, rng) {
   switch (s.t) {
     case T.RIVER: c = riverColor(W, s, wx, d, rng); break;
     case T.GRAVEL: c = jitter(mix3(C.gravel, [0.5, 0.49, 0.45], noise2(wx / 6, d / 3, W.ws + 606)), rng, 0.08); break;
-    case T.BANK: c = jitter(mix3(C.bank, [0.4, 0.38, 0.3], 0.3 * noise2(wx / 9, d / 4, W.ws + 607)), rng, 0.12); break;
+    case T.BANK: {
+      // grass and scrub, with grey limestone riprap in the lowest metre or two and the dark wet
+      // line at the water
+      c = mix3(C.bank, [0.4, 0.38, 0.3], 0.3 * noise2(wx / 9, d / 4, W.ws + 607));
+      const lo = s.y - LV;
+      // the embankment's face under the line: boulders of dark limestone among grass and scrub
+      if (s.edge >= 0 && d < 45) {
+        const st = noise2(wx / 1.6, d / 0.9, W.ws + 610);
+        c = st > 0.55 ? mix3([0.36, 0.35, 0.32], [0.24, 0.23, 0.21], smooth(0.55, 0.8, st)) : mul3(mix3(C.bank, [0.2, 0.27, 0.12], 0.5), 0.8 + 0.3 * st);
+      }
+      if (lo < 1.1) c = mix3(c, mix3(C.gravel, C.streak, smooth(0.4, 0.7, noise2(wx / 1.3, d / 1.1, W.ws + 608))), smooth(1.1, 0.5, lo) * 0.8);
+      if (lo < 0.35) c = mul3(c, 0.6);
+      c = jitter(c, rng, 0.12);
+      break;
+    }
+    case T.SCRUB: c = jitter(mix3([0.1, 0.17, 0.08], [0.19, 0.26, 0.12], noise2(wx / 30, d / 25, W.ws + 609)), rng, 0.12); break;
     case T.LANE: c = jitter(C.lane, rng, 0.05); break;
     case T.STREAM: c = jitter(mix3(C.paddyWater, [0.3, 0.35, 0.3], 0.4), rng, 0.06); break;
     case T.VILLAGE: {
@@ -543,20 +732,28 @@ function paddyColor(W, s, wx, d, rng) {
   }
   return jitter(c, rng, 0.05);
 }
+// The river's surface is a veil over a mirror world (as autumn.js's lake): what stands across the
+// water is drawn a second time upside down below the water plane (reflect()), and the surface is
+// splats of the Li's green water whose opacity falls with distance (fresnel()), so near the line
+// one looks into jade water and further out at the towers' images and the pale sky's (the
+// engine's underlay). Wind lanes, long along the line, are opaque and pale, and break the mirror.
+// Returns the colour; WATER.o is the opacity.
+const WATER = { o: 1 };
+function fresnel(d) { return 0.34 - 0.25 * smooth(10, 200, d); }
 function riverColor(W, s, wx, d, rng) {
-  const rn = riverN(W, wx), rf = rn + riverW(W, wx);
-  const u = (d - rn) / (rf - rn);                    // 0 near bank .. 1 far bank
-  // pale sky water, deeper toward the middle
-  let c = mix3(C.river, C.riverDeep, 0.35 * Math.sin(Math.PI * u));
-  // the reflection of the far bank's trees and of the towers behind it, near the far bank
-  const cover = towerCover(W, wx);
-  const bandW = 0.22 + 0.06 * noise1(wx / 40, W.ws + 608) + 0.3 * cover;
-  const refl = smooth(1 - bandW - 0.05, 1 - bandW + 0.08, u);
-  const rc = mix3(C.riverRefl, [0.4, 0.42, 0.4], 0.35 * cover * smooth(1, 0.6, u));
-  c = mix3(c, rc, refl * 0.85);
-  // pale wind lanes, long in x
-  const st = noise2(wx / 70, d / (1.1 + 0.01 * d), W.ws + 609);
-  c = mix3(c, C.riverStreak, smooth(0.78, 0.92, st) * (1 - 0.7 * refl) * 0.7);
+  let c = mix3([0.17, 0.24, 0.21], [0.23, 0.3, 0.27], noise2(wx / 40, d / 18, W.ws + 1631));
+  let o = fresnel(d);
+  // the shallows over the gravel at the edges: the bed shows
+  // (dark: the bed's weed and stones; patchy, or a pale strip along the bank reads as a wire)
+  if (s.edge < 5) { const k = smooth(5, 0, s.edge) * (0.3 + 0.7 * noise1(wx / 23, W.ws + 1634)); c = mix3(c, [0.24, 0.25, 0.19], k * 0.7); o = Math.max(o, 0.6 * k); }
+  // wind lanes, long in x; calm stretches are pure mirror
+  const breeze = smooth(0.35, 0.7, noise1(wx / 900, W.ws + 1632));
+  // (short patches, never longer than a hundred metres or so: one lane the whole width of the
+  // window reads as a wire)
+  const st = noise2(wx / 40, d / (3 + 0.03 * d), W.ws + 609);
+  const lane = smooth(0.66, 0.82, st) * breeze * smooth(0.5, 0.72, noise2(wx / 110, d / 50, W.ws + 1633));
+  if (lane > 0) { c = mix3(c, [0.52, 0.58, 0.6], lane * 0.6); o = lerp(o, 0.8, lane); }
+  WATER.o = o;
   return jitter(c, rng, 0.02);
 }
 
@@ -587,7 +784,9 @@ function* fillSurface(ctx, out, W, opts = {}) {
     if (opts.hook) c = opts.hook(s, wx, d, c);
     const ax = 0.8 + 0.5 * rng();
     const water = s.t === T.RIVER || s.t === T.STREAM || (s.t === T.PADDY && (s.info.t === P.WATER || s.info.t === P.POND));
-    if (water) out(x, s.y, -d, r * 1.4 * ax, r * 0.05, r * 0.7, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
+    // (the river's veil: several overlap at any point, so each takes a share of the opacity wanted)
+    if (s.t === T.RIVER) out(x, LV, -d, r * 1.4 * ax, r * 0.03, r * 0.7, c[0], c[1], c[2], 1 - Math.pow(1 - WATER.o, 0.4), 0, 0, 0, 1, KIND.GROUND);
+    else if (water) out(x, s.y, -d, r * 1.4 * ax, r * 0.05, r * 0.7, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
     else {
       const crop = s.t !== T.PADDY ? 0 : s.info.t === P.RICE || s.info.t === P.VEG ? 0.25 : s.info.t === P.LOTUS ? 0.4 : s.info.t === P.PASTURE ? 0.1 : 0;
       const tuft = opts.tuft && d < opts.tuft && (s.t === T.BANK || s.t === T.PADDY) ? 1 - d / opts.tuft : 0;
@@ -661,6 +860,9 @@ export function* karstTower(ctx, out, x, d, opts = {}) {
   const gullyThr = 0.7 - 0.12 * green;                  // share of the cliffs cut by hanging gullies
   const mist = opts.mist || 0, fadeTop = opts.fadeTop || 0, thin = opts.thin || 0;
   const aerial = opts.aerial || 0, move = opts.move || 0;
+  // (opts.hide: metres above the foot below which the tower is hidden by the ranks in front of it
+  // from every point of the pass: not drawn, and its splats go to what shows)
+  const hide = opts.hide || 0;
   // --- the profile, tabulated once: radius (fraction of the lobe radius) at height fraction t ---
   const prof = new Float32Array(PROF_N + 1);
   for (let i = 0; i <= PROF_N; i++) {
@@ -692,15 +894,21 @@ export function* karstTower(ctx, out, x, d, opts = {}) {
       const dr = (prof[i] - prof[i - 1]) * Rl, dh = Hl / PROF_N;
       const ds = Math.hypot(dr, dh);
       S += ds; l.cum[i] = S;
+      if (i * dh < hide) continue;
       A += 2 * (AMAX + (Math.PI - AMAX) * smooth(0.25, 0.8, -dr / ds)) * Rl * 0.5 * (prof[i] + prof[i - 1]) * ds;
     }
     l.S = S; l.A = A; area += A;
   }
   const nSurf = n * 0.92;
-  const sp = Math.sqrt(area / nSurf);                  // cell size in metres
+  const sp = Math.sqrt(Math.max(area, 1) / nSurf);                  // cell size in metres
+  // The grain: cells taller than wide (opts.grain, height over width), so the strokes lie along the
+  // fall line of the rock: narrow across, which is where the fluting, the water streaks and the
+  // outline's edge need their sharpness, and long down the face, where the rock runs on unbroken.
+  const asp = opts.grain || 1, spU = sp / Math.sqrt(asp), spV = sp * Math.sqrt(asp);
   // features are laid out in metres, never finer than a few cells (finer detail would only speckle)
   const fs = Math.max(sp * 2.2, R * 0.05);
-  const capS = Math.max(fs * 1.5, R * 0.3), gullyS = Math.max(fs, R * 0.16), streakS = Math.max(fs * 0.8, R * 0.05);
+  const capS = Math.max(fs * 1.5, R * 0.3), gullyS = Math.max(fs, R * 0.16), streakS = Math.max(spU * 2.4, R * 0.035);
+  const fluteS = spU * 2.6, clumpS = Math.max(spU * 2.5, 1.2);
   const ledgeS = Math.max(fs * 1.5, R * 0.35), toneS = Math.max(fs * 2, R * 0.6), facetS = Math.max(fs * 1.6, R * 0.22);
   // Is (px, h, pd) inside another lobe (so hidden: skip it)?
   const inside = (li, px, h, pd) => {
@@ -719,7 +927,7 @@ export function* karstTower(ctx, out, x, d, opts = {}) {
     const l = lobes[li], Hl = H * l.h, Rl = R * l.r;
     // the fine bumps of the outline: never finer than three cells, or they would only make it ragged
     fineU = Math.max(Rl * 0.14, 3 * sp); fineH = Math.max(Hl * 0.06, 3 * sp);
-    const rows = Math.max(2, Math.round(l.S / sp));
+    const rows = Math.max(2, Math.round(l.S / spV));
     const dv = l.S / rows;
     let seg = 0;
     for (let rI = 0; rI < rows; rI++) {
@@ -727,12 +935,13 @@ export function* karstTower(ctx, out, x, d, opts = {}) {
       const sTarget = (rI + 0.5) * dv;
       while (seg < PROF_N - 1 && l.cum[seg + 1] < sTarget) seg++;
       const t0 = (seg + (sTarget - l.cum[seg]) / Math.max(1e-6, l.cum[seg + 1] - l.cum[seg])) / PROF_N;
+      if (t0 * Hl < hide - dv) continue;
       const prRow = prAt(t0), radRow = Rl * prRow;
       // the top is seen from below, so its outline lies beyond the summit: where the surface turns
       // to face the sky the row goes further round, to the full circle on a flat top
       const slopeRow = (prAt(t0 + 0.01) - prAt(t0 - 0.01)) / 0.02 * Rl / Hl;
       const am = AMAX + (Math.PI - AMAX) * smooth(0.25, 0.8, -slopeRow / Math.hypot(slopeRow, 1));
-      const cols = Math.max(1, Math.round(2 * am * radRow / sp));
+      const cols = Math.max(1, Math.round(2 * am * radRow / spU));
       const du = 2 * am * Math.max(radRow, sp * 0.3) / cols;
       for (let cI = 0; cI < cols; cI++) {
         const tt = clamp(t0 + (rng() - 0.5) * 0.25 * dv / Hl, 0, 0.995);
@@ -764,9 +973,9 @@ export function* karstTower(ctx, out, x, d, opts = {}) {
         // the cap over the gentle top and shoulders, its lower edge ragged
         let m = Math.max((nyC + 0.35 * (noise2(u / capS, h / capS, salt + 1) - 0.5) - capThr) / 0.06, (tt - 0.96) / 0.01);
         // growth hanging down the gullies from the cap
-        m = Math.max(m, Math.min((gully - 0.5) / 0.25, (tt - 1 + drip * (0.4 + 0.6 * green)) / 0.025));
+        m = Math.max(m, Math.min((gully - 0.7) / 0.12, (tt - 1 + drip * (0.3 + 0.5 * green)) / 0.025));
         // clumps clinging to the cliffs: masses drawn out up and down, more of them higher up
-        m = Math.max(m, (noise2(u / (gullyS * 1.3), h / (Hl * 0.22), salt + 4) + 0.18 * (tt - 0.5) - 0.74 + 0.3 * (green - 0.5)) / 0.035);
+        m = Math.max(m, (noise2(u / (gullyS * 0.8), h / (Hl * 0.12), salt + 4) + 0.18 * (tt - 0.5) - 0.79 + 0.3 * (green - 0.5)) / 0.035);
         let ledgeV = 0;
         for (const L of ledges) {
           const lt = L.t + 0.02 * Math.sin(a * 2.3 + L.ph);
@@ -794,7 +1003,10 @@ export function* karstTower(ctx, out, x, d, opts = {}) {
         let c;
         let cv_ = null;
         if (vw > 0) {
-          cv_ = mix3(C.veg, C.vegLit, 0.15 + 0.5 * noise2(u / fs, h / fs, salt + 9));
+          // separate clumps of shrub: each lit on its upper side, dark in the gaps between them
+          const cl = noise2(u / clumpS, h / (clumpS * 0.8), salt + 9), cu = noise2(u / clumpS, (h - clumpS * 0.3) / (clumpS * 0.8), salt + 9);
+          cv_ = mix3(C.veg, C.vegLit, clamp(0.1 + 1.6 * (cl - cu) + 0.3 * cl, 0, 0.85));
+          cv_ = mul3(cv_, 0.55 + 0.6 * smooth(0.3, 0.55, cl));
           cv_ = shade(mul3(cv_, tone), nx, ny, nz, 0.42, 0.62);
         }
         if (vw < 1) {
@@ -803,6 +1015,11 @@ export function* karstTower(ctx, out, x, d, opts = {}) {
           const st = noise1(u / streakS, salt + 11) * (0.6 + 0.4 * noise1(h / (Hl * 0.3) + u / streakS, salt + 12));
           c = mix3(c, C.streak, clamp(smooth(0.4, 0.7, st) * 0.8 + ledgeV + 0.3 * smooth(0.45, 0.62, g) * (tt > 1 - drip - 0.15 ? 1 : 0.4), 0, 0.85));
           c = mul3(c, tone * (1 - 0.18 * smooth(gullyThr - 0.15, gullyThr, g)));   // shadow at the gully's lip
+          // the fluting: shallow grooves down the face, a few strokes wide, each with its shadowed side
+          const fl = noise1(u / fluteS + 0.15 * h / fluteS * 0.1, salt + 15);
+          c = mul3(c, 0.8 + 0.36 * smooth(0.25, 0.75, fl));
+          // under an overhang (just below a ledge that steps out): deep shadow
+          if (ledgeV > 0.3) c = mul3(c, 1 - 0.5 * smooth(0.3, 0.45, ledgeV));
           c = shade(c, lx, ny, lz, 0.34, 0.82);
           // a cave mouth: a dark opening under an overhang, its rim in shadow
           for (const cv of caves) {
@@ -829,9 +1046,16 @@ export function* karstTower(ctx, out, x, d, opts = {}) {
         // the disc spans its cell as laid on the true surface (longer up a step, wider round a bulge);
         // near a pointed top the cell is wider than the tower, so keep the disc inside the outline
         const cap_ = rad * 1.1 + 0.1 * sp;
-        const sx = Math.min(0.72 * Math.max(pal, 0.3 * sp) * (2 * am / cols), cap_, du * 1.6);
+        const sx = Math.min(0.66 * Math.max(pal, 0.3 * spU) * (2 * am / cols), cap_, du * 1.6);
         const sz = Math.min(0.72 * (dv / vl) * Math.hypot(1, rh), dv * 2.2, cap_), sy = Math.min(sx, sz) * (veg ? 0.3 : 0.16);
         out(px, y0 + h, -pd, sx, sy, sz, c[0], c[1], c[2], o, qq[0], qq[1], qq[2], qq[3], kind, move);
+        // trees on the cap and the ledges standing proud of the surface, so the skyline is broken by
+        // small crowns rather than a smooth edge (near towers only: further off they are sub-pixel)
+        if (opts.crowns && veg && nyC > 0.25 && rng() < 0.3) {
+          const cs = Math.max(spU * 1.2, 1.4) * (0.7 + 0.6 * rng()), lit = shade(mix3(C.veg, C.vegLit, 0.3 + 0.5 * rng()), nx, 1, nz, 0.45, 0.6);
+          const cc = aerial > 0 ? mix3(lit, AERIAL, aerial) : lit;
+          out(px + nx * cs * 0.6, y0 + h + Math.max(0, ny) * cs * 0.6 + cs * 0.35, -(pd - nz * cs * 0.6), cs * 0.75, cs * 0.8, cs * 0.75, cc[0], cc[1], cc[2], o, 0, 0, 0, 1, kind, move);
+        }
         if (out.due()) yield;
       }
       // the opaque core: a card of larger splats on the lobe's axis, facing the window, inset well
@@ -865,7 +1089,9 @@ function quatBasis(m00, m10, m20, m01, m11, m21, m02, m12, m22) {
 // Splats a tower of this size at this distance gets: by its size on screen only (never by what else
 // is in the chunk), so both chunks that share a tower draw it identically.
 const TOWER_K = 150000;
-function towerSplats(out, t, K) { return Math.round(clamp(K * out.density * (t.R * t.H) / (t.d * t.d), 8, 14000 * out.density)); }
+// (fewer to the ranks far back, where the haze takes the detail anyway, and none to what the ranks in
+// front hide)
+function towerSplats(out, t, K, cap = 14000) { return Math.round(clamp(K * out.density * (0.06 + 0.94 * Math.exp(-Math.max(0, t.d - 300) / 450)) * (t.R * (t.H - (t.hide || 0))) / (t.d * t.d), 8, cap * out.density)); }
 
 // Bamboo clump: many thin culms leaning out from the clump and arching over at the top, with
 // feathery, light-green foliage hanging from the upper half. Lighter and finer than the trees.
@@ -884,22 +1110,24 @@ export function* bamboo(ctx, out, x, d, opts = {}) {
   yield* blob(ctx, out, x, y0 + H * 0.45, d, Wd * 0.18, H * 0.28, Wd * 0.15, { n: nCore, color: mul3(leaf, 0.55), rng, kind, inner: 0.6, amb: 0.5, clump: 0.8 });
   const per = Math.max(2, Math.floor((n - nCore) / culms));
   for (let cI = 0; cI < culms; cI++) {
-    const ang = rng() * Math.PI * 2, br = Wd * 0.16 * Math.sqrt(rng());
+    // (the culms rise from a clump a third as wide as the crown, not from one point: a fan of
+    // straight stems from one point reads as a tuft of grass)
+    const ang = rng() * Math.PI * 2, br = Wd * 0.3 * Math.sqrt(rng());
     const bx = x + Math.cos(ang) * br, bd = d + Math.sin(ang) * br * 0.7;
     // lean outward from the clump, favouring the sides (the arch reads best across the window)
     let ox = Math.cos(ang) * 1.3, oz = Math.sin(ang) * 0.6;
     const ol = Math.hypot(ox, oz) || 1; ox /= ol; oz /= ol;
-    const lean = 0.1 + 0.25 * rng(), arch = 0.45 + 0.6 * rng();
+    const lean = 0.04 + 0.14 * rng(), arch = 0.3 + 0.5 * rng();
     const h = H * (0.65 + 0.35 * rng());
     const P = (s) => [bx + ox * h * (lean * s + arch * 0.45 * Math.pow(s, 2.4)), y0 + h * (s - 0.16 * arch * s * s * s), bd + oz * h * (lean * s + arch * 0.45 * Math.pow(s, 2.4))];
-    const nStem = Math.max(1, Math.round(per * 0.14));
+    const nStem = Math.max(1, Math.round(per * 0.07));
     const cr = Math.max(0.035, fine * 0.4);
     for (let k = 0; k < nStem; k++) {
       const s = (k + 0.5) / nStem * 0.8;
       const [px, py, pd] = P(s), [qx, qy, qd] = P(s + 0.02);
       const qq = quatXTo(qx - px, qy - py, -(qd - pd));
       const len = (h * 0.8 / nStem) * 0.6;
-      const c = mul3(C.bambooCulm, 0.8 + 0.3 * s);
+      const c = mul3(mix3(C.bambooCulm, C.bambooLeaf, 0.5), 0.6 + 0.3 * s);
       out(px, py, -pd, Math.max(len, cr), cr, cr, c[0], c[1], c[2], 1, qq[0], qq[1], qq[2], qq[3], kind);
     }
     const nLeaf = per - nStem;
@@ -915,7 +1143,8 @@ export function* bamboo(ctx, out, x, d, opts = {}) {
       let c = mix3(leaf, C.bambooLit, smooth(0.5, 1, s) * 0.6 * rng());
       c = shade(c, nx, ny, nz, 0.62, 0.45);
       c = jitter(c, rng, 0.12);
-      const lw = Math.max(fine * 0.8, 0.09), ll = Math.max(lw * lerp(2.6, 1.3, smooth(15, 50, d)), 0.3);
+      // (sprays, not single leaves: a few times a leaf's size, so the foliage reads as a mass)
+      const ll = Math.max(0.35, h * 0.04), lw = Math.max(fine * 0.8, ll * 0.4);
       const qq = quatXTo(ox * 0.6 + (rng() - 0.5), -0.6 - rng() * 0.5, -oz * 0.6 + (rng() - 0.5));
       out(lx, ly, -lz, ll, lw, lw, c[0], c[1], c[2], 0.92, qq[0], qq[1], qq[2], qq[3], kind);
       if (out.due()) yield;
@@ -1909,7 +2138,7 @@ function* zoneProps(ctx, out, W, dLo, dHi, sites) {
             if ((h >>> 16) % 11 === 0 || !inPanel(tx, td, 1.3)) continue;
             let gap = false;
             for (const s of sites) if (Math.abs(tx - s.wx) < s.half + 2 && td > s.d - 9 && td < s.d + 2) gap = true;
-            if (!gap) fruitTree(out, tx - ctx.x0, SURF.y, td, h);
+            if (!gap) fruitTree(withMove(out, grove(groupOf(0, tx, td))), tx - ctx.x0, SURF.y, td, h);
           }
           if (out.due()) yield;
         }
@@ -1925,8 +2154,8 @@ function* zoneProps(ctx, out, W, dLo, dHi, sites) {
               const y = SURF.y - 0.2, nk = rank ? 0.16 : lerp(0.42, 0.28, smooth(45, 120, td));
               if (out.n + treeSplats(out, td, 12) * 1.5 * nk > out.limit) continue;      // whole or not at all
               note(ctx, 'wood-tree', tx, td);
-              if (tr() < 0.6) yield* bamboo(ctx, out, tx - ctx.x0, td, { rng: tr, height: 10 + 6 * tr(), width: 6 + 5 * tr(), y, n: Math.round(treeSplats(out, td, 11) * 1.5 * nk) });
-              else yield* broadCrown(ctx, out, tx - ctx.x0, td, { rng: tr, height: 11 + 7 * tr(), crown: 10 + 7 * tr(), y, n: Math.round(treeSplats(out, td, 13) * nk) });
+              if (tr() < 0.6) yield* bamboo(ctx, withMove(out, grove(groupOf(1, tx, td))), tx - ctx.x0, td, { rng: tr, height: 10 + 6 * tr(), width: 6 + 5 * tr(), y, n: Math.round(treeSplats(out, td, 11) * 1.5 * nk) });
+              else yield* broadCrown(ctx, withMove(out, grove(groupOf(0, tx, td))), tx - ctx.x0, td, { rng: tr, height: 11 + 7 * tr(), crown: 10 + 7 * tr(), y, n: Math.round(treeSplats(out, td, 13) * nk) });
             }
           }
         }
@@ -1938,7 +2167,7 @@ function* zoneProps(ctx, out, W, dLo, dHi, sites) {
           const gs = detail(out, dm, 1.0), gh = 5.5 + 2.5 * tr(), gn = Math.round(clamp(14 * gh * 3 / (gs * gs), 16, 260));
           if (out.n + gn > out.limit) continue;
           note(ctx, 'wood-grove', gx, dm);
-          yield* blob(ctx, out, gx - ctx.x0 + (tr() - 0.5) * 6, SURF.y + gh * 1.05, dm + (front ? 4 : 0), 15, gh, Math.max(4, dep * 0.75), { n: gn, color: tr() < 0.35 ? C.bambooLeaf : C.camphor, rng: tr, kind: KIND.HEDGE, inner: 0.3, amb: 0.55 });
+          yield* blob(ctx, withMove(out, grove(groupOf(0, gx, dm))), gx - ctx.x0 + (tr() - 0.5) * 6, SURF.y + gh * 1.05, dm + (front ? 4 : 0), 15, gh, Math.max(4, dep * 0.75), { n: gn, color: tr() < 0.35 ? C.bambooLeaf : C.camphor, rng: tr, kind: KIND.HEDGE, inner: 0.3, amb: 0.55 });
         }
       } else if (f.t === P.LOTUS) {
         if (d0 > 135 || d1 < dLo) continue;
@@ -2007,6 +2236,7 @@ function landmark(W, i) {
       const rn = riverN(W, wx);
       if (d > rn - 150 && d < rn + riverW(W, wx) + 150) continue;
       if (villageAt(W, wx, d) || villageAt(W, wx, d - 120)) continue;
+      if (surface(W, wx, d).t !== T.PADDY || surface(W, wx, d - 100).t !== T.PADDY) continue;
       let hit = false;
       for (const t of towersIn(W, wx - 600, wx + 600, d - 700, d + 400)) if (Math.abs(t.wx - wx) < t.R * 1.3 + (what === 'wall' ? 140 : 110) && t.d - t.R * 1.3 < d + 130) hit = true;
       if (!hit) return { what, wx, d, seed };
@@ -2038,6 +2268,7 @@ function* hall(ctx, out, x, y, d, o) {
       const c = (o.open ? ph < 0.36 : ph < 0.3 && b < 0.72) ? [0.1, 0.08, 0.07] : faceTone(wall, 0, 1);
       out(x + (a - 0.5) * w, y + h * (0.1 + 0.9 * b), zf, (w / nu) * 0.62, (h * 0.9 / nv) * 0.62, s * 0.3, c[0], c[1], c[2], 1, 0, 0, 0, 1, kind);
     }
+    if (out.due()) yield;
   }
   const nd = Math.max(2, Math.round(dep / (s * 1.5)));
   for (const sg of [-1, 1]) {
@@ -2056,6 +2287,7 @@ function* hall(ctx, out, x, y, d, o) {
       const c = shade(tile, u * 0.3, 0.7, 0.6, 0.6, 0.55);
       out.q(x + u * half, ey + t * rise + eave(u, t), -(d - run * (1 - t)), (half / mu) * 1.3, s * 0.3, (slope / mv) * 0.62, c, 1, qf, kind);
     }
+    if (out.due()) yield;
   }
   const md = Math.max(2, Math.round((2 * run) / (s * 1.6))), se = Math.hypot(rise, w / 2 + over - ridge), te = Math.atan2(rise, w / 2 + over - ridge);
   for (const sg of [-1, 1]) {
@@ -2340,6 +2572,51 @@ function muteOut(out) {
   return m;
 }
 
+// Reflections. reflectOut(out, W, every, move) wraps an out: every splat goes out as it is (with
+// `move` as its motion class unless it carries one) and, where its image in the river would be
+// seen ON the water (the eye's ray to the image meets the water plane between the river's edges),
+// a second time mirrored in the water plane: the same x and distance, y' = LV - 1.03 (y - LV), its
+// turn mirrored ((x, y, z, w) -> (-x, y, -z, w)), drawn out downward a little by the ripple, darker
+// and greyer, and MOVE.STILL (a reflection never swells on the beat). `every` > 1 mirrors one splat
+// in `every`, each that much larger (the towers': their images are soft anyway). The count runs
+// from reset(), so a tower split by a chunk border is mirrored the same by both chunks.
+function reflectOut(out, W, every = 1, move = 0) {
+  let i = 0;
+  const sc = Math.sqrt(every);
+  const m = (x, y, z, sx, sy, sz, r, g, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, mv = 0) => {
+    const kept = out(x, y, z, sx, sy, sz, r, g, b, o, qx, qy, qz, qw, kind, mv || (kind === KIND.LIGHT ? 0 : move));
+    const h = y - LV, take = (++i % every) === 0;      // (counted whether kept or not: see above)
+    if (!kept || h < 0.05 || !take) return kept;
+    const d = -z, wx = out.ctx.x0 + x, hit = (d * EYE) / (EYE + h), rn = riverN(W, wx);
+    if (hit < rn + 0.5 || hit < 10 || hit > rn + riverW(W, wx)) return kept;
+    if (kind === KIND.LIGHT && Math.max(r, g, b) >= 0.97) out(x, LV - 1.03 * h, z, sx, sy * 1.3, sz, r, g, b, o * 0.5, -qx, qy, -qz, qw, KIND.LIGHT, MOVE.STILL);
+    else {
+      const l = 0.3 * r + 0.55 * g + 0.15 * b, k = 0.84;
+      out(x, LV - 1.03 * h, z, sx * sc, sy * 1.25 * sc, sz * sc, (r + (l - r) * 0.25) * k, (g + (l - g) * 0.25) * k, (b + (l - b) * 0.25) * k * 1.05, o, -qx, qy, -qz, qw, kind === KIND.SURREAL ? KIND.SURREAL : KIND.OTHER, MOVE.STILL);
+    }
+    return kept;
+  };
+  m.q = (x, y, z, sx, sy, sz, c, o, q, k) => m(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, k);
+  m.due = out.due; m.left = out.left; m.density = out.density; m.detailK = out.detailK; m.ctx = out.ctx;
+  Object.defineProperty(m, 'n', { get: () => out.n });
+  Object.defineProperty(m, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
+  m.reset = () => { i = 0; };
+  return m;
+}
+// An out that tags every untagged splat with one motion class: grove(g) for a tree or a house.
+function withMove(out, move) {
+  const m = (x, y, z, sx, sy, sz, r, g, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, mv = 0) => out(x, y, z, sx, sy, sz, r, g, b, o, qx, qy, qz, qw, kind, mv || (kind === KIND.LIGHT ? 0 : move));
+  m.q = (x, y, z, sx, sy, sz, c, o, q, k) => m(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, k);
+  m.due = out.due; m.left = out.left; m.density = out.density; m.detailK = out.detailK; m.ctx = out.ctx;
+  Object.defineProperty(m, 'n', { get: () => out.n });
+  Object.defineProperty(m, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
+  return m;
+}
+// The beat group of a tree, a clump or a house at world (wx, d): a kind's pair of groups two apart
+// (trees 0 and 2, bamboo 1 and 3, houses 1 and 3), the one or the other by a world hash, so that
+// neighbours alternate.
+const groupOf = (base, wx, d) => base + 2 * (hashInts(Math.round(wx * 2), Math.round(d * 2), 977) & 1);
+
 // A thin straight member from a to b with a motion class (kit.js strut() has none).
 function strutM(out, ax, ay, az, bx, by, bz, r, c, n, kind, move) {
   const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.hypot(dx, dy, dz) || 1e-6;
@@ -2350,15 +2627,18 @@ function strutM(out, ax, ay, az, bx, by, bz, r, c, n, kind, move) {
   }
 }
 
-// A boat on the river, a handful of splats, rigid (MOVE.STILL): a bamboo raft
-// poled by a fisherman in a conical straw hat with his cormorants, or a long-tail boat under an
-// arched cane canopy flying a pennant (MOVE.FLAG). x is chunk-local, y the water level.
+// A boat on the river, rigid (MOVE.STILL): a bamboo raft poled by a fisherman in a conical straw
+// hat with his cormorants, a long-tail boat under an arched cane canopy flying a pennant
+// (MOVE.FLAG), or one of the river's tour boats, two decks of white and blue with its passengers on
+// the top deck under an awning. x is chunk-local, y the water level.
 function* boat(ctx, out, x, y, d, r, night) {
   const B = MOVE.STILL, K = KIND.OTHER, dir = r() < 0.5 ? -1 : 1;
   const len = 7 + 3 * r();
   // the wake and ripple, left still
   out(x, y + 0.03, -(d - 0.6), len * 0.75, 0.03, 0.5, 0.68, 0.71, 0.72, 0.55, 0, 0, 0, 1, KIND.GROUND);
-  if (r() < 0.55) {
+  const what = r();
+  if (what >= 0.8) { yield* tourBoat(ctx, out, x, y, d, r, night, dir); return; }
+  if (what < 0.5) {
     // raft: long bamboo poles side by side, the bow turned up; the fisherman standing with his
     // pole, his cormorants perched along the bow (drawn larger than life, as all the people are)
     const kk = farK(d), f = frame(x, y + 0.14, d, dir > 0 ? 0 : Math.PI, PK * kk), hl = (len / 2 + 1) / PK;
@@ -2392,6 +2672,39 @@ function* boat(ctx, out, x, y, d, r, night) {
     person(out, frame(sx + dir * 0.9, y + 0.55, d, dir > 0 ? 0 : Math.PI, PK * farK(d)), r, { pose: 'sit', seat: 0.1, arms: 'fwd' });
     if (night) yield* lamp(ctx, out, x, y + 1.7, d - 0.8, [1, 0.8, 0.5], { size: 0.1, halo: 1, chase: false });
   }
+  if (out.due()) yield;
+}
+
+function* tourBoat(ctx, out, x, y, d, r, night, dir) {
+  const B = MOVE.STILL, K = KIND.OTHER, L = 18 + 6 * r(), Bm = 4.2, s = Math.max(0.22, detail(out, d, 0.7));
+  note(ctx, 'tour-boat', ctx.x0 + x, d);
+  const hull = [0.18, 0.24, 0.34], white = [0.78, 0.78, 0.75], trim = [0.2, 0.36, 0.62], glass = [0.12, 0.14, 0.17];
+  // a box face along the boat: front face toward the window at -(d - Bm/2), splats s apart
+  const face = function* (x0, x1, y0, y1, zf, col) {
+    const nu = Math.max(2, Math.round((x1 - x0) / (s * 1.4))), nv = Math.max(1, Math.round((y1 - y0) / (s * 1.4)));
+    for (let i = 0; i < nu; i++) {
+      for (let j = 0; j < nv; j++) {
+        const c = col((i + 0.5) / nu, (j + 0.5) / nv);
+        out(x + x0 + (x1 - x0) * (i + 0.5) / nu, y + y0 + (y1 - y0) * (j + 0.5) / nv, zf, ((x1 - x0) / nu) * 0.66, ((y1 - y0) / nv) * 0.66, s * 0.3, c[0], c[1], c[2], 1, 0, 0, 0, 1, K, B);
+      }
+      if (out.due()) yield;
+    }
+  };
+  const zf = -(d - Bm / 2);
+  yield* face(-L / 2, L / 2, -0.2, 0.9, zf, () => hull);                                       // the hull
+  out(x + dir * L * 0.5, y + 0.6, -d, 1.2, 0.5, Bm * 0.4, hull[0], hull[1], hull[2], 1, 0, 0, 0, 1, K, B);   // the bow
+  yield* face(-L * 0.44, L * 0.4, 0.9, 3.1, zf + 0.2, (a, b) => (b > 0.35 && b < 0.8 && (a * 9) % 1 < 0.7 ? glass : b < 0.2 ? trim : white));   // the lower deck: windows
+  yield* face(-L * 0.3, L * 0.22, 3.1, 4.9, zf + 0.6, (a, b) => (b < 0.55 ? (a * 7) % 1 < 0.15 ? white : [0.5, 0.5, 0.48] : trim));       // the upper deck: rail and awning
+  for (const sg of [-1, 1]) out(x + sg * L * 0.44, y + 2, -d, s * 0.3, 1.1, Bm * 0.45, white[0] * 0.8, white[1] * 0.8, white[2] * 0.8, 1, 0, 0, 0, 1, K, B);   // the ends
+  out(x - L * 0.04, y + 5.0, -d, L * 0.28, 0.12, Bm * 0.48, trim[0], trim[1], trim[2], 1, 0, 0, 0, 1, K, B);   // the awning's roof
+  // the passengers along the rail of the top deck, FLASH
+  const np = 4 + Math.floor(r() * 5);
+  for (let k = 0; k < np; k++) {
+    const px = x + (-L * 0.28 + r() * L * 0.48), c = pick(CLOTH, r);
+    out(px, y + 3.75, zf + 0.5, 0.28, 0.45, 0.2, c[0], c[1], c[2], 1, 0, 0, 0, 1, K, FLASH);
+    out(px, y + 4.35, zf + 0.5, 0.17, 0.18, 0.17, 0.55, 0.42, 0.32, 1, 0, 0, 0, 1, K, FLASH);
+  }
+  if (night) for (let k = -2; k <= 2; k++) yield* lamp(ctx, out, x + k * L * 0.18, y + 2.2, d - Bm / 2 - 0.3, [1, 0.86, 0.6], { size: 0.12, halo: 0.8, chase: false });
   if (out.due()) yield;
 }
 
@@ -2503,8 +2816,10 @@ function* villages(ctx, out, W, dLo, dHi, opts = {}) {
       if (out.n + houseCost(hs, s) > out.limit) continue;
       const rng = makeRng(hs.seed);
       const y = W.H(hs.wx, hs.d);
-      if (hs.concrete) yield* concreteHouse(ctx, out, hs.wx - ctx.x0, hs.d, { w: hs.w, depth: hs.dep, storeys: hs.storeys, wall: hs.wall, yaw: hs.yaw, rng, s, y, lit, seed: hs.seed });
-      else yield* tiledHouse(ctx, out, hs.wx - ctx.x0, hs.d, { w: hs.w, depth: hs.dep, storeys: hs.storeys, wall: hs.wall, yaw: hs.yaw, rng, s, y, lit, court: hs.court && hs.d < 400, seed: hs.seed });
+      // (houses answer the beat in turns, neighbours alternating; across the river, in the water too)
+      const ho = reflectOut(out, W, 1, grove(groupOf(1, hs.wx, hs.d)));
+      if (hs.concrete) yield* concreteHouse(ctx, ho, hs.wx - ctx.x0, hs.d, { w: hs.w, depth: hs.dep, storeys: hs.storeys, wall: hs.wall, yaw: hs.yaw, rng, s, y, lit, seed: hs.seed });
+      else yield* tiledHouse(ctx, ho, hs.wx - ctx.x0, hs.d, { w: hs.w, depth: hs.dep, storeys: hs.storeys, wall: hs.wall, yaw: hs.yaw, rng, s, y, lit, court: hs.court && hs.d < 400, seed: hs.seed });
       if (opts.small && hs.d < 320) {
         // a string of lanterns or a line of washing in front of some houses, smoke from some kitchens
         const u = (hashInts(hs.seed, 33) & 1023) / 1023;
@@ -2531,7 +2846,7 @@ function* villages(ctx, out, W, dLo, dHi, opts = {}) {
       if (t.wx < ctx.x0 - 30 || t.wx > ctx.x0 + ctx.length + 30) continue;
       if (out.n + treeSplats(out, t.d, t.type === 'banyan' ? 36 : 20) / (f * f) > out.limit) continue;    // whole or not at all
       const rng = makeRng(t.seed);
-      yield* treeOf(ctx, out, t, t.d, W.H(t.wx, t.d) - 0.2, rng, 1, 1 / (f * f));
+      yield* treeOf(ctx, reflectOut(out, W, 1, grove(groupOf(t.type === 'bamboo' ? 1 : 0, t.wx, t.d))), t, t.d, W.H(t.wx, t.d) - 0.2, rng, 1, 1 / (f * f));
     }
     // lamps along the village lane at night
     if (lit > 0 && opts.lamps !== false) {
@@ -2571,7 +2886,7 @@ function* laneProps(ctx, out, W, dLo, dHi, sites = []) {
     // trees along the lane, and a utility pole now and then
     if (r() < 0.55) {
       const wx = wx0 + r() * Pc, ld = laneD(W, wx) + 3.5 + r() * 2;
-      if (!villageAt(W, wx, ld) && !hides(sites, wx, ld, 8)) yield* broadCrown(ctx, out, wx - ctx.x0, ld, { rng: r, height: 9 + 6 * r(), crown: 9 + 6 * r(), y: W.H(wx, ld) - 0.2 });
+      if (!villageAt(W, wx, ld) && !hides(sites, wx, ld, 8)) yield* broadCrown(ctx, withMove(out, grove(groupOf(0, wx, ld))), wx - ctx.x0, ld, { rng: r, height: 9 + 6 * r(), crown: 9 + 6 * r(), y: W.H(wx, ld) - 0.2 });
     }
     if ((i & 1) === 0) {
       const wx = wx0 + 3, ld = laneD(W, wx) + 2.8, y = W.H(wx, ld);
@@ -2637,23 +2952,25 @@ function* riverProps(ctx, out, W, dLo, dHi, sites = []) {
     const rn = riverN(W, wx), rf = rn + riverW(W, wx);
     if (rn > dHi + 20 || rf < dLo - 20) continue;
     const r = worldRng(ctx, 631, i);
-    // bamboo groves along both banks, in stretches
-    const grove = noise1(wx / 600, W.ws + 632);
-    for (const [bd, side] of [[rn - 4, 0], [rf + 5, 1]]) {
+    // bamboo groves along the near bank where a pocket of fields holds it off the line (the far
+    // bank's are bankCrowns')
+    const gAmt = noise1(wx / 600, W.ws + 632);
+    for (const [bd, side] of [[rn - 4, 0]]) {
       if (bd < dLo || bd >= dHi) { r(); r(); r(); continue; }
-      if (r() > 0.25 + 0.7 * smooth(0.35, 0.7, grove) * (side ? 1 : 0.6)) { r(); r(); continue; }
+      if (r() > 0.25 + 0.7 * smooth(0.35, 0.7, gAmt) * (side ? 1 : 0.6)) { r(); r(); continue; }
       const bx = wx0 + r() * Pc;
       // a clump that would hide somebody on the bank is left out (drawn to nothing, so the draws stay the same)
       // (and the near bank is kept clear in front of the whole of a bridge)
       const o = sites.some((s) => (s.kind === 'bridge' ? (side === 0 ? bx > Math.min(s.wx, s.far) - 16 && bx < Math.max(s.wx, s.far) + 16 : Math.abs(bx - s.far) < 12) : s.what === 'market' ? s.d > bd && Math.abs(bx - s.wx) < 17 : side === 0 && s.kind === 'bank' && Math.abs(bx - s.wx) < 11)) ? muteOut(out) : out;
-      yield* bamboo(ctx, o, bx - ctx.x0, bd + r() * 6, { rng: r, height: 9 + 6 * r(), width: 6 + 6 * r(), y: W.H(bx, bd) - 0.2 });
+      const b2 = bd + r() * 3;
+      yield* bamboo(ctx, reflectOut(o, W, 1, grove(groupOf(1, bx, b2))), bx - ctx.x0, b2, { rng: r, height: 9 + 6 * r(), width: 6 + 6 * r(), y: W.H(bx, b2) - 0.2 });
     }
     // reeds along the water's edge, in stretches: tall pale stems with tan plumes
     const reed = noise1(wx / 420, W.ws + 1621);
     if (reed > 0.5 && rn - 1 >= dLo && rn + 3 < dHi && !sites.some((s) => (s.kind === 'bridge' ? wx > Math.min(s.wx, s.far) - 18 && wx < Math.max(s.wx, s.far) + 18 : s.kind === 'bank' && Math.abs(wx - s.wx) < 14))) {
       const rr = worldRng(ctx, 1622, i), nr = 5 + Math.floor(5 * smooth(0.5, 0.8, reed));
       for (let k = 0; k < nr; k++) {
-        const bx = wx0 + Pc * (0.5 + (rr() - 0.5) * rr() * 1.6), bd = riverN(W, bx) + (rr() - 0.45) * 3.6, hgt = 1.6 + 1.8 * rr(), y = W.H(bx, bd) - 0.6;
+        const bx = wx0 + Pc * (0.5 + (rr() - 0.5) * rr() * 1.6), bd = riverN(W, bx) + (rr() - 0.45) * 3.6, hgt = 1.6 + 1.8 * rr(), y = Math.max(W.H(bx, bd), LV) - 0.3;
         for (let m = 0; m < 3; m++) {
           const lx = (rr() - 0.5) * 1.3, c = jitter(mix3([0.3, 0.42, 0.17], [0.44, 0.5, 0.22], rr()), rr, 0.12), q = quatXTo(lx * 0.5, 1, (rr() - 0.5) * 0.3);
           out(bx - ctx.x0 + lx, y + hgt * 0.45, -bd, hgt * 0.45, 0.2, 0.2, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.HEDGE);
@@ -2662,11 +2979,27 @@ function* riverProps(ctx, out, W, dLo, dHi, sites = []) {
       }
     }
     // a raft or a boat (a separate world rng, so the bamboo above stays where it was)
+    // (each with its image in the water)
     const rb = worldRng(ctx, 634, i);
-    if (rb() < 0.1) {
+    if (rb() < 0.13) {
       const bx = wx0 + rb() * Pc, bd = lerp(rn, rf, 0.15 + 0.7 * rb());
       if (bd >= dLo && bd < dHi) note(ctx, 'boat', bx, bd);
-      if (bd >= dLo && bd < dHi && bx >= ctx.x0 - 6 && bx < ctx.x0 + ctx.length + 6) yield* boat(ctx, out, bx - ctx.x0, W.H(bx, bd) - 0.7, bd, rb, isNight(ctx));
+      if (bd >= dLo && bd < dHi && bx >= ctx.x0 - 6 && bx < ctx.x0 + ctx.length + 6) yield* boat(ctx, reflectOut(out, W), bx - ctx.x0, LV, bd, rb, isNight(ctx));
+    }
+    // water buffalo wading in the shallows under the far bank (or the near bank of a pocket), only
+    // their backs and heads out of the water, an egret on one now and then
+    const rw = worldRng(ctx, 635, i);
+    if (rw() < 0.035 && !isNight(ctx)) {
+      const near = rn > 40 && rw() < 0.4, bd0 = near ? rn + 3 + 3 * rw() : rf - 4 - 4 * rw(), n = 1 + Math.floor(rw() * 3), bk = BK * farK(bd0);
+      for (let k = 0; k < n; k++) {
+        // (each beast its own rng, so a chunk that leaves one out draws the others the same)
+        const rk = makeRng(hashInts(W.ws, 636, i, k));
+        const bx = wx0 + rk() * Pc + k * 4.5 * bk, bd = bd0 + (rk() - 0.5) * 3, yaw = (rk() < 0.5 ? 0 : Math.PI) + (rk() - 0.5) * 0.8;
+        if (bd < dLo || bd >= dHi || bx < ctx.x0 - 8 || bx >= ctx.x0 + ctx.length + 8) continue;
+        note(ctx, 'buffalo-river', bx, bd);
+        buffalo(reflectOut(out, W), frame(bx - ctx.x0, LV - 0.55 * bk, bd, yaw, bk), rk, { wade: 0.55, pose: 'stand', egret: rk() < 0.3 });
+        ripple(out, bx - ctx.x0, LV, bd, 2.2 * bk, 0.6 * bk);
+      }
     }
     if (out.due()) yield;
   }
@@ -2727,14 +3060,111 @@ function* mistBands(ctx, out, W, dLo, dHi, cell, size, hMax, op) {
       const wx = (gx + r()) * cell, d = (gk + r()) * cell;
       if (d < dLo || d >= dHi) continue;
       let a = mistAmt(W, wx, d);
+      // (not on the river near the line: seen from just above the water, a long low puff is a pale
+      // line across the window; beyond 600 m it pools in the gaps between the ranks)
       const rn = riverN(W, wx);
-      if (d > rn - 20 && d < rn + riverW(W, wx) + 30) a = Math.min(1, a * 1.5 + 0.15);
+      if (d > rn - 5 && d < rn + riverW(W, wx) + 10) { if (d < 600) continue; a = Math.min(1, a * 1.3); }
       if (r() > a * 1.4) continue;
       const sx = size * (0.9 + 1.0 * r()), sy = hMax * (0.25 + 0.3 * r());
       const c = jitter(C.mist, r, 0.02);
       mistPuffs(out, wx - ctx.x0, W.H(wx, d) + sy * (0.6 + 0.9 * r()), d, sx, sy, c, op * (0.5 + 0.5 * r()) * Math.min(1, a * 1.5), r);
       if (out.due()) yield;
     }
+  }
+}
+
+// A clump of bamboo seen from 50 m to a kilometre: a fountain of culms fanning out from the foot and
+// arching over, each carrying a plume of foliage drawn as a chain of long, narrow, drooping strokes
+// along its upper part (lit above, shaded below), round a dark core. Its strokes are sized from the
+// clump (a few pixels wide at any distance), so it reads as feathery plumes where the near prop's
+// single leaves would be specks. x chunk-local, y its foot.
+function farBamboo(out, x, y, d, H, w, r, over = 0) {
+  const m = 9 + Math.floor(r() * 5), s = Math.max(w * 0.032, 0.0013 * d);
+  out(x, y + H * 0.35, -d, w * 0.18, H * 0.32, w * 0.15, 0.08, 0.13, 0.05, 1, 0, 0, 0, 1, KIND.TREE);
+  for (let k = 0; k < m; k++) {
+    // the fan: outer culms lean further and droop more; a culm toward the window leans that way too
+    // (a vase: the culms rise nearly upright and bow outward toward their tips, which droop)
+    const f = ((k + 0.5) / m) * 2 - 1 + (r() - 0.5) * 0.25, lean = f * (0.28 + 0.16 * r()), h = H * (0.8 + 0.2 * r()) * (1 - 0.15 * Math.abs(f));
+    // (over > 0: a clump at the water's edge, its culms arching out over the river toward the window)
+    const oz = (r() - 0.35) * 0.3 + over * (0.4 + 0.5 * r()), n = 5 + Math.floor(r() * 3), droop = 0.12 + 0.3 * Math.abs(f) + over * 0.25;
+    const P = (t) => [x + lean * h * (0.12 * t + 0.88 * t * t), y + h * (t - droop * t * t * t), d - oz * h * t * t];
+    for (let j = 0; j < n; j++) {
+      const t = 0.42 + 0.58 * (j + 0.5) / n, [px, py, pd] = P(t), [qx, qy, qd] = P(Math.min(1, t + 0.08));
+      const q = quatXTo(qx - px, qy - py - 0.25 * h * 0.08, -(qd - pd));
+      const lit = r() < 0.5 + 0.3 * t;
+      let c = mix3(C.bambooLeaf, C.bambooLit, lit ? 0.1 + 0.4 * r() : 0.1 * r());
+      c = mul3(c, lit ? 0.88 : 0.55);
+      out(px, py - s * 0.6, -pd, h * 0.075, s * (1.3 - 0.5 * t), s, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.TREE);
+    }
+  }
+}
+
+// A broadleaf tree on the bank, 50 to 300 m out: a dome of separate leaf masses, each a shaded body
+// under a lit cap (lit from the sun's side), with dark gaps between them where the light does not
+// reach, over the dark under its canopy, boughs down to the water. Not one round mass: a pillow.
+function bankTree(o, x, y, d, H, w, base, r) {
+  const dk = mul3(base, 0.4);
+  o(x, y + H * 0.28, -d, w * 0.36, H * 0.28, w * 0.3, dk[0], dk[1], dk[2], 1, 0, 0, 0, 1, KIND.TREE);
+  const nl = 7 + Math.floor(r() * 5), ls = w * (0.17 + 0.05 * r());
+  for (let k = 0; k < nl; k++) {
+    // lumps on an irregular dome: wider low down, a few standing proud at the top
+    const a = (r() * 2 - 1) * 1.25, up = Math.sqrt(r());
+    const lx = x + Math.sin(a) * w * 0.42 * (1 - 0.35 * up), ly = y + H * (0.38 + 0.52 * up) - Math.abs(Math.sin(a)) * H * 0.12;
+    const ld = d - Math.cos(a) * w * 0.2 - r() * w * 0.1, s = ls * (0.8 + 0.5 * r());
+    // each mass a cluster of small leaf sprays: lit where they face up and toward the sun,
+    // shaded below, so the mass has a crisp lit edge and dark hollows rather than one soft lump
+    // (fewer, larger sprays at a lower budget)
+    const dn = Math.min(1, o.density || 1), nm = Math.max(3, Math.round(9 * dn)), ss = Math.max(s * 0.32 / Math.sqrt(dn), 0.0016 * d);
+    o(lx, ly - s * 0.1, -ld, s * 0.7, s * 0.55, s * 0.6, ...mul3(base, 0.5), 1, 0, 0, 0, 1, KIND.TREE);
+    for (let j = 0; j < nm; j++) {
+      const u = r() * 2 - 1, v = r() * 2 - 1, wv = Math.sqrt(Math.max(0, 1 - u * u * 0.6));
+      const px = lx + u * s * 0.9, py = ly + v * s * 0.7 * wv, up = (v + 1) / 2 - u * 0.2;
+      const c = jitter(mix3(mul3(base, 0.65), mix3(base, C.vegLit, 0.55), clamp(up, 0, 1)), r, 0.08);
+      o(px, py, -(ld - s * 0.3), ss, ss * 0.8, ss * 0.8, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE);
+    }
+  }
+}
+
+// The far bank's trees: a ragged line of separate crowns along the water's edge (camphor and
+// banyan dark, bamboo a lighter yellow-green and taller, feathery at the top), two deep, mirrored
+// in the river, so the land meets the water in trees and their dark image, never a bare edge. In a
+// pocket of fields they thin to clumps. Each crown answers the beat in its kind's pair of groups
+// (trees 0/2, bamboo 1/3), neighbours alternating. Placed on a world grid of `st` metres (7 in the
+// near band, 16 beyond), drawn by the band its distance falls in.
+function* bankCrowns(ctx, out, W, dLo, dHi, st) {
+  const x0 = ctx.x0, L = ctx.length;
+  for (let i = Math.floor((x0 - 12) / st), i1 = Math.floor((x0 + L + 12) / st); i <= i1; i++) {
+    const r = makeRng(hashInts(W.ws, 1901, i, st));
+    const wx = (i + r()) * st, rf = riverN(W, wx) + riverW(W, wx), pk = farPocket(W, wx);
+    for (let row = 0; row < 3; row++) {
+      const d = rf + 2.5 + row * (st * 0.9) + r() * st * 0.6, u = r(), v = r(), w0 = r(), h0 = r();
+      if (d < dLo || d >= dHi || u < pk * 0.55 + (row ? 0.2 + 0.1 * row : 0.05)) continue;
+      // (in front of a village the bank stays open, a clump here and there)
+      if (villageAt(W, wx, d) || ((villageAt(W, wx, d + 35) || villageAt(W, wx, d + 70)) && u < 0.85)) continue;
+      const bam = v < 0.35, g = groupOf(bam ? 1 : 0, wx, d), o = reflectOut(out, W, 1, grove(g));
+      const H = (bam ? 10 : 7) + (bam ? 8 : 11) * h0 + row * 3.5, w = st * (1.2 + 0.9 * w0) * (bam ? 0.9 : 1);
+      const y = W.H(wx, d) - 0.3, x = wx - x0;
+      if (bam) { farBamboo(o, x, y, d, H, w * 1.3, r, row === 0 ? 1 : 0); continue; }
+      const base = bam ? C.bambooLeaf : mix3(C.camphor, [0.17, 0.25, 0.1], r());
+      if (d < 300) { bankTree(o, x, y, d, H, w * 1.25, base, r); continue; }
+      const lit = shade(mix3(base, bam ? C.bambooLit : C.vegLit, 0.5), -0.3, 0.8, 0.5, 0.6, 0.5);
+      const dark = mul3(base, 0.45);
+      // the dark under the canopy, down to the ground
+      o(x, y + H * 0.3, -d, w * 0.32, H * 0.3, w * 0.3, dark[0], dark[1], dark[2], 1, 0, 0, 0, 1, KIND.TREE);
+      // the body: lumps across, shaded; the cap: lit lumps on top (bamboo: a taller, narrower top)
+      const nl = d < 160 ? 4 : 3;
+      for (let k = 0; k < nl; k++) {
+        const f = (k + 0.5) / nl - 0.5, lx = x + f * w * 0.7 + (r() - 0.5) * w * 0.12, ly = y + H * (0.55 - Math.abs(f) * 0.25) + (r() - 0.5) * H * 0.08;
+        const c = jitter(shade(base, f * 0.8, 0.5, 0.6, 0.55, 0.5), r, 0.06);
+        o(lx, ly, -d - r() * w * 0.2, w * 0.24, H * 0.2, w * 0.2, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE);
+      }
+      const nc = d < 160 ? 3 : 2;
+      for (let k = 0; k < nc; k++) {
+        const f = (k + 0.5) / nc - 0.5, c = jitter(lit, r, 0.06);
+        o(x + f * w * (bam ? 0.4 : 0.55), y + H * (bam ? 0.85 : 0.78) - Math.abs(f) * H * 0.1, -d + w * 0.15, w * (bam ? 0.13 : 0.2), H * (bam ? 0.17 : 0.12), w * 0.15, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE);
+      }
+    }
+    if (out.due()) yield;
   }
 }
 
@@ -2747,44 +3177,89 @@ function* towers(ctx, out, W, dLo, dHi, K, opts = {}) {
   // within half a chunk length either side of it (never on where the chunk borders fall), so both
   // chunks that share a tower draw it with the same splats and the halves meet. (`wide` reaches far
   // enough for a tower whose centre lies outside the chunk; counts stay local, not on the cached site.)
-  const room = (opts.share || 0.75) * ctx.count;
+  // (what a tower costs over its own splats: its image in the water, the trees at its foot, mist)
+  const room = (opts.share || 0.75) * ctx.count, over = (opts.mirror ? 1.35 : 1.12) * (1 + 0.5 * (1 - Math.min(1, out.density)));
   const wide = towersIn(W, ctx.x0 - L * 0.5 - 900, ctx.x0 + L * 1.5 + 900, dLo, dHi);
   const nOf = new Map();
-  for (const t of wide) nOf.set(t, towerSplats(out, t, K));
+  for (const t of wide) { hideOf(W, t); nOf.set(t, towerSplats(out, t, K, opts.cap)); }
   const draw = [];
   let est = 0;
   for (const t of list) {
     let crowd = 0;
-    for (const u of wide) if (Math.abs(u.wx - t.wx) < L * 0.5) crowd += nOf.get(u);
+    // (each neighbour by the share of its width inside a chunk's length centred on this tower: a
+    // chunk pays only for the part of a tower it holds)
+    for (const u of wide) {
+      const e = u.R * 1.3, f = clamp((Math.min(u.wx + e, t.wx + L / 2) - Math.max(u.wx - e, t.wx - L / 2)) / (2 * e), 0, 1);
+      if (f > 0) crowd += nOf.get(u) * over * f;
+    }
     const n = Math.max(6, Math.round(nOf.get(t) * (crowd > room ? room / crowd : 1)));
     draw.push([t, n]);
     const a = Math.max(t.wx - t.R * 1.3, ctx.x0), b = Math.min(t.wx + t.R * 1.3, ctx.x0 + L);
-    est += n * clamp((b - a) / (t.R * 2.6), 0, 1);
+    est += n * over * clamp((b - a) / (t.R * 2.6), 0, 1);
   }
   // a last resort for a freakishly crowded chunk (it would then show a faint seam)
   const roomLeft = 0.97 * ctx.count - out.n;
   const k = est > roomLeft ? roomLeft / est : 1;
   const lim = out.limit;
   out.limit = Infinity;
+  // (their images in the river: one splat in two, larger, and only where the image falls on water)
+  const ro = opts.mirror ? reflectOut(out, W, 2) : out;
   for (const [t, n0] of draw) {
     const r = makeRng(t.seed);
     const m = mistAmt(W, t.wx, t.d);
-    const y = W.H(t.wx, t.d) - 1.5;
-    // a little aerial perspective baked into the far ranks, so each rank is paler than the last
-    const aerial = 0.22 * smooth(2500, 12000, t.d);
-    yield* karstTower(ctx, out, t.wx - ctx.x0, t.d, { height: t.H, radius: t.R, rng: r, n: k < 1 ? Math.max(6, Math.round(n0 * k)) : n0, y, mist: m, aerial });
-    if (opts.mist !== false && m > 0.2) {
-      const mr = makeRng(t.seed ^ 0x5bd1);
-      const nm = 1 + Math.floor(mr() * 3);
-      for (let k = 0; k < nm; k++) {
-        const sx = t.R * (1.5 + 1.3 * mr()), sy = t.H * (0.025 + 0.025 * mr());
-        const c = jitter(C.mist, mr, 0.02);
-        const mx = t.wx + (mr() - 0.5) * t.R * 1.5 - ctx.x0, my = y + sy * (0.5 + 0.7 * mr());
-        mistPuffs(out, mx, my, t.d - t.R * (0.9 + 0.3 * mr()), sx, sy, c, Math.min(0.5, 0.12 + 0.4 * m) * (0.6 + 0.4 * mr()), mr);
-      }
-    }
+    const y = towerY(W, t);
+    // aerial perspective baked in by rank, on top of the engine's haze, so each rank is paler and
+    // bluer than the one in front of it even where the haze is thin (dawn, a clear noon)
+    const aerial = 0.06 + 0.4 * smooth(250, 7000, t.d);
+    if (ro.reset) ro.reset();
+    yield* karstTower(ctx, ro, t.wx - ctx.x0, t.d, { height: t.H, radius: t.R, rng: r, n: k < 1 ? Math.max(6, Math.round(n0 * k)) : n0, y, mist: t.rank > 0 ? 0.35 + 0.5 * m : 0.25 * m, aerial, hide: t.hide, grain: t.d < 1500 ? 2.2 : 1.5, crowns: t.d < 900 });
+    yield* footTrees(ctx, ro, W, t);
+    if (opts.mist !== false) yield* footMist(ctx, out, W, t, y);
   }
   out.limit = lim;
+}
+// The trees round a tower's foot: a ragged ring of separate crowns along the front of its flared
+// base (camphor dark, bamboo lighter), so no tower stands on bare ground, and every tower in view
+// carries a row of things that answer the beat (each crown in its kind's pair of groups, by a world
+// hash, so neighbours alternate). Each crown is sized to stay some 6 px across, a shaded body under
+// a lit cap with a third lump once it is big enough on screen. Not on the water: a tower rising
+// from the river keeps its feet in it.
+function* footTrees(ctx, out, W, t) {
+  const cw = Math.max(5, t.d * 0.011 / Math.sqrt(Math.min(1, out.density))), x0 = ctx.x0;
+  const n = Math.ceil((Math.PI * 1.1 * t.R * 1.3) / cw), rf = riverN(W, t.wx) + riverW(W, t.wx);
+  const px = (1158 * cw) / t.d;
+  for (let k = 0; k < n; k++) {
+    // (each crown its own rng: a chunk that skips one must not shift the next)
+    const r = makeRng(hashInts(t.seed, 0x2f1, k));
+    const a = (((k + 0.5) / n) - 0.5) * Math.PI * 1.1, rr = t.R * (1.22 + 0.2 * r()), h0 = r(), u = r();
+    const wx = t.wx + Math.sin(a) * rr, d = t.d - Math.cos(a) * rr;
+    if (u < 0.12 || d < rf + 3 || wx < x0 - cw || wx > x0 + ctx.length + cw) continue;
+    const bam = h0 < 0.3, o = withMove(out, grove(groupOf(bam ? 1 : 0, wx, d)));
+    const H = cw * (1.1 + 0.9 * r()) * (bam ? 1.4 : 1), w = cw * (0.9 + 0.4 * r()), y = W.H(wx, d) - 0.3, x = wx - x0;
+    const base = bam ? C.bambooLeaf : mix3(C.camphor, [0.16, 0.24, 0.1], r());
+    const dk = mul3(base, 0.5), lt = shade(mix3(base, bam ? C.bambooLit : C.vegLit, 0.45), -0.3, 0.8, 0.5, 0.6, 0.5);
+    o(x, y + H * 0.4, -d, w * 0.42, H * 0.4, w * 0.4, dk[0], dk[1], dk[2], 1, 0, 0, 0, 1, KIND.TREE);
+    o(x - w * 0.08, y + H * 0.78, -d + w * 0.2, w * (bam ? 0.24 : 0.32), H * 0.2, w * 0.25, lt[0], lt[1], lt[2], 1, 0, 0, 0, 1, KIND.TREE);
+    if (px > 14) { const c = jitter(shade(base, 0.5, 0.5, 0.6, 0.55, 0.5), r, 0.06); o(x + w * 0.25, y + H * 0.55, -d + w * 0.1, w * 0.26, H * 0.24, w * 0.22, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE); }
+    if (out.due()) yield;
+  }
+}
+// Mist lying at a tower's foot, just in front of it (so it sorts in front), in a few rounded puffs:
+// what separates one rank from the next. Thicker and higher for the ranks behind, where the river's
+// breath has pooled; a thin wisp, or none, at the first rank, whose feet stand in the water.
+function* footMist(ctx, out, W, t, y) {
+  const mr = makeRng(t.seed ^ 0x5bd1), m = mistAmt(W, t.wx, t.d);
+  const front = t.rank <= 0;
+  if (front && mr() > 0.25 + 0.6 * m) return;
+  const nm = (front ? 1 : 2) + Math.floor(mr() * 2);
+  for (let k = 0; k < nm; k++) {
+    // (low near the line, where a tall bank of it would veil everything behind; deeper far back)
+    const sx = t.R * (1.2 + 1.2 * mr()), sy = Math.min(t.H * (front ? 0.03 : 0.05 + 0.05 * m), 2 + 0.02 * t.d) * (0.6 + 0.6 * mr());
+    const c = jitter(C.mist, mr, 0.015);
+    const mx = t.wx + (mr() - 0.5) * t.R * 1.6 - ctx.x0, my = Math.max(y + 1.5, LV) + sy * (0.4 + 0.8 * mr());
+    mistPuffs(out, mx, my, t.d - t.R * (0.95 + 0.25 * mr()), sx, sy, c, (front ? 0.2 : 0.22 + 0.3 * m * smooth(150, 900, t.d)) * (0.7 + 0.3 * mr()), mr);
+  }
+  if (out.due()) yield;
 }
 
 function* terraces(ctx, out, W, dLo, dHi, K) {
@@ -2833,7 +3308,10 @@ function platform(W, i) {
   return cache(W.misc, 'p' + i, () => {
     const r = makeRng(hashInts(W.ws, 951, i));
     if (r() > 0.32) return null;
-    return { x0: (i + 0.1 + 0.5 * r()) * PFCELL, len: 90 + 50 * r(), seed: hashInts(W.ws, 952, i) };
+    const pf = { x0: (i + 0.1 + 0.5 * r()) * PFCELL, len: 90 + 50 * r(), seed: hashInts(W.ws, 952, i) };
+    // (only where a pocket of fields holds the river off the line: the shelter stands 9 m out)
+    for (let x = pf.x0 - 10; x <= pf.x0 + pf.len + 10; x += 10) if (riverN(W, x) < 30) return null;
+    return pf;
   });
 }
 function crossing(W, i) {
@@ -2886,9 +3364,9 @@ function* crossingLanes(ctx, out, W, dLo, dHi) {
 // ---------------------------------------------------------------------------------------------
 // Bands
 // ---------------------------------------------------------------------------------------------
-function* trackside(ctx, emit) {
+function* trackside(ctx0, emit) {
+  const [ctx, W] = local(ctx0);
   const out = makeOut(ctx, emit, { zMargin: 1, detailK: 1.2 });
-  const W = world(ctx);
   const N = ctx.count;
   out.limit = N * 0.55;
 
@@ -2937,10 +3415,59 @@ function* trackside(ctx, emit) {
     }
   }
 
-  // the boundary: a green wire-mesh fence on concrete posts (beyond 6 m)
+  // Where the river runs under the line: a kerb of dressed limestone along the cess edge, then the
+  // embankment falls to the water. Where a pocket of fields opens: a wire-mesh fence and the
+  // irrigation ditch at the embankment's foot, as on any line through paddies.
+  const pocketAt = (wx) => riverN(W, wx) > 40;
+  // (dressed blocks 1.2 m long, each its own weathered grey, a dark joint between them and a lit
+  // top; darker than the water, so the eye goes past it to the river)
+  const kStep = 0.4 / Math.min(1, Math.sqrt(out.density));
+  for (let x = kStep / 2; x < ctx.length; x += kStep) {
+    const wx = ctx.x0 + x;
+    if (pocketAt(wx)) continue;
+    const bi = Math.floor(wx / 1.2), fb = wx / 1.2 - bi, joint = fb < 0.07 || fb > 0.93;
+    const k = joint ? 0.45 : 0.78 + 0.3 * (((hashInts(W.ws, 1008, bi) & 255) / 255)) + 0.08 * noise1(wx / 0.5, W.ws + 1007);
+    const c = mul3([0.42, 0.41, 0.38], k);
+    out(x, -0.3, -5.75, kStep * 0.68, 0.26, 0.16, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER);
+    if (!joint) out(x, -0.03, -5.7, kStep * 0.68, 0.05, 0.2, c[0] * 1.18, c[1] * 1.18, c[2] * 1.16, 1, 0, 0, 0, 1, KIND.OTHER);
+    if (out.due()) yield;
+  }
+  // The embankment's face from the kerb down to the water: steep, so a fill that samples by area on
+  // the map leaves it almost bare (and the underlay shows through as a pale band); drawn here as
+  // segments down the slope, each as tall as the ground falls over it: boulders of dark limestone
+  // among dark grass and scrub.
+  const fStep = 0.45 / Math.min(1, Math.sqrt(out.density));
+  for (let x = fStep / 2; x < ctx.length; x += fStep) {
+    const wx = ctx.x0 + x, rn = riverN(W, wx);
+    if (rn > 40) continue;
+    const d0 = 5.75, d1 = Math.max(rn, 7.5) + 0.3, ns = 4;
+    for (let k = 0; k < ns; k++) {
+      const da = d0 + (d1 - d0) * k / ns, db = d0 + (d1 - d0) * (k + 1) / ns, ya = W.H(wx, da), yb = Math.max(W.H(wx, db), LV - 0.2);
+      const dm = (da + db) / 2, st = noise2(wx / 1.3, dm / 0.8, W.ws + 610);
+      let c = st > 0.5 ? mix3([0.34, 0.33, 0.3], [0.2, 0.2, 0.18], smooth(0.5, 0.8, st)) : mix3([0.17, 0.23, 0.1], [0.27, 0.32, 0.16], noise2(wx / 3, dm, W.ws + 611));
+      if (yb < LV + 0.3) c = mul3(c, 0.7);
+      c = jitter(c, ctx.rng, 0.1);
+      out(x + (ctx.rng() - 0.5) * fStep * 0.3, (ya + yb) / 2, -dm, fStep * 0.75, Math.max(0.12, Math.abs(ya - yb) * 0.6), (db - da) * 0.6, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
+    }
+    if (out.due()) yield;
+  }
+  // grass and reeds along the water's foot of the embankment, in stretches: upright strokes, which
+  // stay strokes under the motion blur
+  for (const { i, wx0 } of cellsAround(ctx, 2, 1)) {
+    const wx = wx0 + 1, rn = riverN(W, wx);
+    if (rn > 40 || noise1(wx / 140, W.ws + 1009) < 0.42) continue;
+    const r = worldRng(ctx, 1010, i), n = 3 + Math.floor(r() * 4);
+    for (let k = 0; k < n; k++) {
+      const bx = wx0 + r() * 2, bd = rn - 0.4 - r() * 1.4, h = 0.7 + 1.3 * r(), y = W.H(bx, bd);
+      const c = jitter(mix3([0.2, 0.28, 0.12], [0.36, 0.38, 0.2], r()), r, 0.1), lean = (r() - 0.5) * 0.5;
+      const q = quatXTo(lean, 1, 0);
+      out(bx - ctx.x0 + lean * h * 0.5, y + h * 0.5, -bd, h * 0.5, 0.06, 0.06, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.HEDGE);
+    }
+    if (out.due()) yield;
+  }
   const FD = 7.4;
   for (const { i, x } of cellsAround(ctx, 2.5, 0)) {
-    if (x < 0 || x >= ctx.length) continue;
+    if (x < 0 || x >= ctx.length || !pocketAt(ctx.x0 + x)) continue;
     const y0 = groundY(ctx, x, FD);
     for (let t = 0.1; t < 1.9; t += 0.25) out(x, y0 + t, -FD, 0.06, 0.15, 0.06, 0.55, 0.55, 0.52, 1, 0, 0, 0, 1, KIND.FENCE);
     void i;
@@ -2948,6 +3475,7 @@ function* trackside(ctx, emit) {
   }
   const mStep = 0.3 / Math.min(1, Math.sqrt(out.density));
   for (let x = mStep / 2; x < ctx.length; x += mStep) {
+    if (!pocketAt(ctx.x0 + x)) continue;
     const y0 = groundY(ctx, x, FD);
     for (let t = 0.25; t < 1.85; t += 0.4) out(x, y0 + t, -FD - 0.02, mStep * 0.7, 0.2, 0.02, 0.18, 0.32, 0.2, 0.45, 0, 0, 0, 1, KIND.FENCE);
     out(x, y0 + 1.82, -FD - 0.02, mStep * 0.7, 0.025, 0.025, 0.16, 0.26, 0.17, 1, 0, 0, 0, 1, KIND.FENCE);
@@ -2958,6 +3486,7 @@ function* trackside(ctx, emit) {
   const dStep = 0.4 / Math.min(1, Math.sqrt(out.density));
   for (let x = dStep / 2; x < ctx.length; x += dStep) {
     const wx = ctx.x0 + x;
+    if (!pocketAt(wx) || riverN(W, wx) < 52) continue;
     const st = streamAt(W, wx, 9);
     if (st) continue;
     const y = groundY(ctx, x, 9.3);
@@ -2977,18 +3506,22 @@ function* trackside(ctx, emit) {
     if (plotOn(wx) && r() < 0.45) {
       const d = 11 + r() * 14;
       const s = surface(W, wx, d);
-      if (s.t === T.PADDY) yield* banana(ctx, out, wx - ctx.x0, d, { rng: r, height: 2.4 + 1.6 * r(), y: s.y - 0.1 });
+      if (s.t === T.PADDY) yield* banana(ctx, withMove(out, grove(groupOf(1, wx, d))), wx - ctx.x0, d, { rng: r, height: 2.4 + 1.6 * r(), y: s.y - 0.1 });
     }
   }
   for (const { i, wx0 } of cellsAround(ctx, 11, 9)) {
     const r = worldRng(ctx, 1003, i);
     const dense = smooth(0.45, 0.8, noise1(wx0 / 380, W.ws + 1004));
-    if (r() > 0.02 + 0.55 * dense * dense) continue;
-    const wx = wx0 + r() * 14, d = 11.5 + Math.pow(r(), 1.3) * 17;
+    const wx = wx0 + r() * 14, rn = riverN(W, wx);
+    // (by the river only now and then: a clump this close fills the window)
+    if (r() > (rn < 40 ? 0.12 : 1) * (0.02 + 0.55 * dense * dense)) continue;
+    // (by the river: on the embankment just above the water, leaning out over it)
+    const d = rn < 40 ? Math.max(8, rn - 4 + 3.5 * r()) : 11.5 + Math.pow(r(), 1.3) * 17;
     const s = surface(W, wx, d);
     if (s.t === T.RIVER || s.t === T.LANE || s.t === T.STREAM || s.t === T.VILLAGE) continue;
     if (plotOn(wx) && d < 25) continue;
-    yield* bamboo(ctx, out, wx - ctx.x0, d, { rng: r, height: 7 + 6 * r(), width: 4 + 4 * r(), y: s.y - 0.1, n: Math.round(clamp(2000 * out.density * (12 / d), 300, 3000 * out.density)) });
+    const o = reflectOut(out, W, 1, grove(groupOf(1, wx, d)));
+    yield* bamboo(ctx, o, wx - ctx.x0, d, { rng: r, height: 7 + 6 * r(), width: 4 + 4 * r(), y: s.y - 0.1, n: Math.round(clamp(2000 * out.density * (12 / d), 300, 3000 * out.density)) });
     if (out.n > out.limit) break;
   }
   yield* crossingLanes(ctx, out, W, 2.5, ctx.zFar);
@@ -2998,14 +3531,15 @@ function* trackside(ctx, emit) {
   // ground: ballast, cess, the grassy bank down to the ditch, then the plots and the paddies
   out.limit = Infinity;
   const rest = out.left();
-  yield* fillStrip(ctx, out, Math.round(rest * 0.05), 2.5, 4.2, (wx, d, rng) => jitter(PAL.ballast, rng, 0.25), 0, 0.12);
-  yield* fillStrip(ctx, out, Math.round(rest * 0.035), 4.2, 5.4, (wx, d, rng) => jitter([0.4, 0.37, 0.31], rng, 0.18), 0, 0.12);
+  yield* fillStrip(ctx, out, Math.round(rest * 0.05), 2.5, 4.2, (wx, d, rng) => jitter([0.33, 0.31, 0.29], rng, 0.3), 0, 0.12);
+  yield* fillStrip(ctx, out, Math.round(rest * 0.035), 4.2, 5.4, (wx, d, rng) => jitter([0.31, 0.29, 0.24], rng, 0.2), 0, 0.12);
   yield* fillStrip(ctx, out, Math.round(rest * 0.12), 5.4, 8.6, (wx, d, rng) => {
+    if (d > riverN(W, wx) - 0.5) return null;          // (the river: the fill below draws it)
     const a = noise2(wx / 2.5, d / 1.5, W.ws + 1005);
     return jitter(a < 0.4 ? [0.27, 0.38, 0.14] : a < 0.75 ? [0.33, 0.44, 0.18] : [0.42, 0.42, 0.24], rng, 0.15);
   }, 0.25, 0.45);
   yield* fillSurface(ctx, out, W, {
-    dNear: 10, power: 1.2, cover: 4.2, tuft: 30,
+    dNear: 7, power: 1.2, cover: 4.2, tuft: 30,
     hook: (s, wx, d, c) => {
       if (d < 26 && plotOn(wx) && s.t === T.PADDY) {
         // kitchen plots by the line: leafy rows on dark soil
@@ -3026,17 +3560,23 @@ function* fillStrip(ctx, out, n, dn, df, color, lift = 0, round = 0.12) {
   for (let i = 0; i < n; i++) {
     const x = rng() * ctx.length, d = dn + rng() * (df - dn);
     const c = color(ctx.x0 + x, d, rng);
+    if (!c) continue;
     const y = ctx.terrain.height(ctx.x0 + x, d);
     out(x, y + lift * rng() + 0.02, -d, r * (0.8 + 0.5 * rng()), r * round, r * 0.6, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
     if (out.due()) yield;
   }
 }
 
-function* near(ctx, emit) {
-  const out = makeOut(ctx, emit, { detailK: 1.15 });
-  const W = world(ctx);
+function* near(ctx0, emit) {
+  const [ctx, W] = local(ctx0);
+  const out = makeOut(ctx, emit, { detailK: 1.15, zMargin: 14 });
   const dz = ctx.dials || {};
-  out.limit = ctx.count * 0.58;
+  // the first rank of towers, rising from the far bank, and the towers standing in the river: they
+  // are the scenery, and their images in the water
+  out.limit = Infinity;
+  yield* towers(ctx, out, W, ctx.zNear, ctx.zFar, TOWER_K, { share: 0.7, mirror: true, cap: 36000 });
+  yield* bankCrowns(ctx, out, W, ctx.zNear, ctx.zFar, 7);
+  out.limit = out.n + (ctx.count - out.n) * 0.55;
   // the people and the working animals first, so that no budget is too small for them
   const sites = lifeSites(ctx, W);
   yield* life(ctx, out, W, sites);
@@ -3061,17 +3601,18 @@ function* near(ctx, emit) {
     if (s.t !== T.PADDY && s.t !== T.BANK) continue;
     if (hides(sites, wx, d, 9)) continue;                                // not in front of somebody
     if (out.n + treeSplats(out, d, 14) * 1.3 > out.limit) continue;      // whole or not at all
-    if (r() < 0.45) yield* bamboo(ctx, out, wx - ctx.x0, d, { rng: r, height: 8 + 5 * r(), width: 5 + 5 * r(), y: s.y - 0.2 });
-    else yield* broadCrown(ctx, out, wx - ctx.x0, d, { rng: r, height: 9 + 7 * r(), crown: 10 + 8 * r(), y: s.y - 0.2 });
+    if (r() < 0.45) yield* bamboo(ctx, withMove(out, grove(groupOf(1, wx, d))), wx - ctx.x0, d, { rng: r, height: 8 + 5 * r(), width: 5 + 5 * r(), y: s.y - 0.2 });
+    else yield* broadCrown(ctx, withMove(out, grove(groupOf(0, wx, d))), wx - ctx.x0, d, { rng: r, height: 9 + 7 * r(), crown: 10 + 8 * r(), y: s.y - 0.2 });
   }
-  if ((dz.logic || 0) > 0) { /* the repeating pagoda stands in the mid band */ }
+  // (level 1's repeating pagoda: on its islet in the river)
+  if ((dz.logic || 0) > 0) yield* repeatingPagoda(ctx, out, W, dz.logic);
   yield* mistBands(ctx, out, W, 45, ctx.zFar, 55, 35, 5, 0.22);
   yield* fillSurface(ctx, out, W, { power: 1.5, cover: 3.2 });
 }
 
-function* mid(ctx, emit) {
-  const out = makeOut(ctx, emit, { detailK: 1.7, zMargin: 260 });
-  const W = world(ctx);
+function* mid(ctx0, emit) {
+  const [ctx, W] = local(ctx0);
+  const out = makeOut(ctx, emit, { detailK: 1.7, zMargin: 140 });
   const dz = ctx.dials || {};
   out.limit = ctx.count * 0.9;
   // level 1's floating and impossibly tall towers first, drawn whole: the ordinary towers below
@@ -3086,7 +3627,8 @@ function* mid(ctx, emit) {
   out.limit = ctx.count * 0.9;
   // the towers take most of the band: the valley floor from 300 m out is a thin strip on screen.
   // (the same K in the far band, so towers keep their grain across 3000 m)
-  yield* towers(ctx, out, W, ctx.zNear, ctx.zFar, TOWER_K, { share: 0.8 });
+  yield* towers(ctx, out, W, ctx.zNear, ctx.zFar, TOWER_K, { share: 0.78, mirror: true, cap: 24000 });
+  yield* bankCrowns(ctx, out, W, ctx.zNear, ctx.zFar, 16);
   yield* mounds(ctx, out, W, ctx.zNear, ctx.zFar);
   yield* terraces(ctx, out, W, ctx.zNear, ctx.zFar, 30000);
   yield* villages(ctx, out, W, ctx.zNear, ctx.zFar, { coarse: 1.3 });
@@ -3106,20 +3648,19 @@ function* mid(ctx, emit) {
       const gc = r() < 0.3 ? C.bambooLeaf : C.camphor;
       // all or nothing: a grove cut off part-way by the band's limit is a thin scatter of dots
       if (out.n + gn > out.limit) continue;
-      yield* blob(ctx, out, wx - ctx.x0, s.y + 6, d, Wd, gh, Wd * 0.3, { n: gn, color: gc, rng: r, kind: KIND.HEDGE, inner: 0.3, amb: 0.55 });
+      yield* blob(ctx, withMove(out, grove(groupOf(gc === C.bambooLeaf ? 1 : 0, wx, d))), wx - ctx.x0, s.y + 6, d, Wd, gh, Wd * 0.3, { n: gn, color: gc, rng: r, kind: KIND.HEDGE, inner: 0.3, amb: 0.55 });
 
     }
   }
-  if ((dz.logic || 0) > 0) yield* repeatingPagoda(ctx, out, W, dz.logic);
   yield* mistBands(ctx, out, W, ctx.zNear, 2400, 160, 130, 26, 0.3);
   yield* fillSurface(ctx, out, W, { power: 1.2, cover: 3, maxR: 0.05 });
 }
 
 // Far: rank upon rank of towers fading into the haze, mist lying between the ranks, and the low
 // dark hills beyond. Base colours stay dark and contrasty; the shader's haze does the paling.
-function* far(ctx, emit) {
-  const out = makeOut(ctx, emit, { zMargin: 600 });
-  const W = world(ctx);
+function* far(ctx0, emit) {
+  const [ctx, W] = local(ctx0);
+  const out = makeOut(ctx, emit, { zMargin: 650 });
   const dz = ctx.dials || {};
   // (level 1's surreal towers first and whole, as in mid)
   out.limit = Infinity;
@@ -3216,10 +3757,11 @@ function* repeatingPagoda(ctx, out, W, logic) {
   for (const { i, wx0 } of cellsAround(ctx, Pc, 80)) {
     if (noise1(wx0 / 4200, W.ws + 1431) > 0.3 + logic) continue;
     const wrong = ((((i % 5) + 5) % 5) / 4) * logic * 2;
-    const d = 340;
+    // (on an islet in the river, the same place in every copy's stretch of it)
+    const wm = wx0 + Pc * 0.5, d = Math.min(riverN(W, wm) + 0.6 * riverW(W, wm), 250);
     const lim = out.limit;
     out.limit = Infinity;       // drawn whole, as mounds() does
-    yield* moundWith(ctx, out, W, wx0 + Pc * 0.5, d, 50, 16, worldRng(ctx, 1432), 'pagoda', wrong, KIND.SURREAL);
+    yield* moundWith(ctx, reflectOut(out, W), W, wm, d, Math.min(50, 0.25 * riverW(W, wm)), 16, worldRng(ctx, 1432), 'pagoda', wrong, KIND.SURREAL);
     out.limit = lim;
   }
 }
@@ -3254,8 +3796,8 @@ function makeDragon(W, i) {
   const span = 360 + 140 * r();                        // metres of line between its head and its tail
   const Ad = (90 + 80 * r()) * (dc / 1200), nd = 0.8 + 0.5 * r(), pd = r() * 6.283;
   const Ay = 30 + 22 * r(), ny = 1.3 + 0.8 * r(), py = r() * 6.283;
-  // high enough to clear the trees by the line and fly among the tower tops: 10 to 14 degrees up
-  const yc = W.H(wc, dc) + (0.17 + 0.07 * r()) * dc;
+  // high enough to clear the near ranks' shoulders and fly among the tower tops: 13 to 18 degrees up
+  const yc = W.H(wc, dc) + (0.24 + 0.08 * r()) * dc;
   const N = 480, X = new Float64Array(N + 1), Y = new Float64Array(N + 1), Z = new Float64Array(N + 1), S = new Float64Array(N + 1);
   // (the weave flattened a little at a time until the whole body is at most 860 m long)
   for (let kw = 1; ; kw *= 0.85) {
@@ -3470,23 +4012,20 @@ function* dragon(ctx, out, g) {
 export const karstBiome = {
   name: 'karst',
   palette: PAL,
-  // A flat valley floor below an embankment, with relief only far off: the towers are props.
+  // the shared terrain gives the embankment by the line and the low hills far off; the river, its
+  // banks and the talus are this file's own (heightAt)
   terrain: TERRAIN,
-  hazeDist: 5000,
-  // a little less to the trackside (mostly ground under motion blur), more to the towers
-  shares: { trackside: 0.15, near: 0.39, mid: 0.27, far: 0.19 },
-  // The towers and hills are the scenery, so they stay still on the beat. What answers it: houses,
-  // pagodas and pavilions (BUILDING), trees and bamboo clumps (TREE; hill crowns, groves and mounds
-  // are HEDGE), and, tagged MOVE.BEAT by hand, the lotus flowers and (by night) the lanterns strung
-  // in the villages. The boats and rafts, carts and bicycles, what people carry, market stalls and
-  // the lanterns' bodies by day are rigid (MOVE.STILL). The people and
-  // animals (in the fields, on the bunds, the lane, the river bank and the rafts, in the villages)
-  // are MOVE.FLASH: they brighten on the beat without swelling. Lights always answer it.
+  hazeDist: 2600,
+  // less to the trackside (ground and water under motion blur), more to the ranks of towers
+  shares: { trackside: 0.07, near: 0.42, mid: 0.41, far: 0.10 },
+  // The towers, the talus and the water are the scenery, so they stay still on the beat. What answers
+  // it is tagged by hand, in turns (grove: the trees, bamboo and houses, see the header) or together
+  // (MOVE.BEAT: lotus flowers, lanterns by night); beatKinds catches what is left untagged: pagodas,
+  // temples and pavilions (BUILDING) and any tree a prop draws without a group (TREE). Rigid things
+  // are MOVE.STILL, people and animals MOVE.FLASH. Lights always answer it.
   beatKinds: [KIND.BUILDING, KIND.TREE],
-
-
   generators: { trackside, near, mid, far },
 };
 
 // for scripts that inspect the layout
-export const _debug = { world, surface, towersIn, riverN, riverW, village, terraceSite, moundSite, stream, streamX, laneD, laneOn, landUse: (W, wx) => ({ ...landUse(W, wx) }), landmark, riverBridge, dragonOf, dragonAt, DRCELL };
+export const _debug = { world, surface, towersIn, riverN, riverW, nearPocket, farPocket, pocketDepth, frontD, heightAt, villageAt, village, terraceSite, moundSite, stream, streamX, laneD, laneOn, landUse: (W, wx) => ({ ...landUse(W, wx) }), landmark, riverBridge, dragonOf, dragonAt, DRCELL };

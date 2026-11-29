@@ -1,10 +1,26 @@
 // What a drop or a breakdown in the music sets off on screen (CONTRACT: director state.event).
-// Four shows, each a short piece of engine-owned splats (or a sky effect), made when its event
-// fires and disposed when it is over, so nothing is spent between shows:
-//   train      a train passing on the other track: a dark rush that fills the window (a drop)
-//   flock      forty to ninety birds lifting off together and wheeling away (a breakdown by day)
-//   fireworks  five to nine shells over a distant town (a drop at night)
-//   meteors    a meteor shower through the sky shader (a breakdown at night)
+// Each show is a short piece of engine-owned splats (or a sky effect), made when its event fires
+// and disposed when it is over, so nothing is spent between shows. Which shows a scenery has, and
+// at what hours, is the EVENTS table near the end of this file: every scenery has its own, so the
+// same thing does not happen everywhere. A drop sets off one of a scenery's energetic shows, a
+// breakdown one of its calm ones:
+//   train      a train passing on the other track: a dark rush that fills the window
+//   flock      forty to ninety birds lifting off together and wheeling away (rooks, egrets,
+//              flamingos, parrots, gulls: by scenery)
+//   fireworks  five to nine shells over a distant town, launched and burst on the beat
+//   meteors    a meteor shower through the sky shader
+//   balloons   hot-air balloons lifting off (style paraglider: paragliders coming down)
+//   lanterns   a couple of hundred sky lanterns let go together
+//   kites      a festival of kites
+//   flurry     petals, leaves, a snow squall or butterflies carried past the glass (by style)
+//   fireflies  a meadow of them beside the line
+//   herd       horses, vicunas, gazelles or reindeer at the gallop beside the train (by style)
+//   skein      geese or cranes in a V
+//   lightning  strikes in the distance that light the land
+//   aurora     curtains of light across the sky
+//   drones     a drone show over the city
+//   aircraft   an airliner low on its approach
+//   sandstorm  the air closing in, and sand streaming past
 // Every show is a pure function of its own clock and a seed, so `eventT=` can hold any moment for
 // a still. Splats are tagged SOLID (kit.js MOVE.SOLID): they are not thrown about by the dreamlike
 // scatter, which would also re-roll each frame for splats that are rewritten every frame.
@@ -12,31 +28,41 @@ import { tagLast } from './sparkPatch.js';
 import { CAMERA_HEIGHT } from './layers.js';
 import { hashInts, makeRng } from './rng.js';
 
-export const SHOWS = ['train', 'flock', 'fireworks', 'meteors'];
+export const SHOWS = ['train', 'flock', 'fireworks', 'meteors', 'balloons', 'lanterns', 'kites', 'flurry', 'fireflies', 'herd', 'skein', 'lightning', 'aurora', 'drones', 'aircraft', 'sandstorm'];
 const SOLID = 10;                       // kit.js MOVE.SOLID
-const PALE_BIRDS = new Set(['tropics', 'karst', 'monsoon', 'fuji']);   // egrets and gulls; rooks elsewhere
+const SHARP = 10 | 16;                  // SOLID, and spared most of the world's motion blur (sparkPatch.js): for what keeps pace with the train
+// The birds of a flock, by scenery: colours (a bird takes one), size, wing beats a second. Rooks elsewhere.
+const EGRETS = { cols: [[0.8, 0.8, 0.77]], mag: 1.6, hz: 2.2 };
+const FLOCKS = {
+  karst: EGRETS, monsoon: EGRETS, fuji: EGRETS, bayou: EGRETS,
+  atlantic: { cols: [[0.8, 0.8, 0.78], [0.72, 0.73, 0.75]], mag: 1.6, hz: 2.4 },                                     // gulls
+  saltflat: { cols: [[0.8, 0.45, 0.45], [0.8, 0.56, 0.55], [0.78, 0.36, 0.4]], mag: 1.9, hz: 2.2 },                 // flamingos
+  tropics: { cols: [[0.1, 0.6, 0.2], [0.8, 0.12, 0.08], [0.1, 0.3, 0.75], [0.8, 0.7, 0.1], [0.1, 0.6, 0.2]], mag: 1.7, hz: 3.6 },   // parrots
+  _: { cols: [[0.05, 0.05, 0.06]], mag: 1.5, hz: 3.2 },
+};
 
 export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, director, params, reducedMotion }) {
   const S = director.state;
   const tmp = { c: new THREE.Vector3(), s: new THREE.Vector3(), q: new THREE.Quaternion(), col: new THREE.Color() };
   const AXIS_Z = new THREE.Vector3(0, 0, 1);
   let show = null;                      // { kind, t, pinned, moved, obj }
-  let lastSeq = S.event ? S.event.seq : 0, lastKind = '', lastFire = '', pending = '', fired = 0;
+  let lastSeq = S.event ? S.event.seq : 0, lastFire = '', pending = '', fired = 0;
+  const lastKeys = [];                  // the shows lately run, newest last (see choose)
 
   // ---- splat helpers ---------------------------------------------------------------------------
   // push(packed, x, y, z, sx, sy, sz, r, g, b, a, rotZ): one splat, tagged SOLID.
-  function push(packed, x, y, z, sx, sy, sz, r, g, b, a = 1, rotZ = 0) {
+  function push(packed, x, y, z, sx, sy, sz, r, g, b, a = 1, rotZ = 0, cls = SOLID) {
     tmp.c.set(x, y, z); tmp.s.set(sx, sy, sz); tmp.col.setRGB(r, g, b);
     if (rotZ) tmp.q.setFromAxisAngle(AXIS_Z, rotZ); else tmp.q.set(0, 0, 0, 1);
-    packed.pushSplat(tmp.c, tmp.s, tmp.q, a, tmp.col); tagLast(packed, SOLID);
+    packed.pushSplat(tmp.c, tmp.s, tmp.q, a, tmp.col); tagLast(packed, cls);
   }
   // set(...): rewrite splat i in place (for the shows that move their splats on the CPU).
   const view = { packedArray: null, numSplats: 0 };
-  function set(packed, i, x, y, z, sx, sy, sz, r, g, b, a = 1, rotZ = 0) {
+  function set(packed, i, x, y, z, sx, sy, sz, r, g, b, a = 1, rotZ = 0, cls = SOLID) {
     tmp.c.set(x, y, z); tmp.s.set(sx, sy, sz); tmp.col.setRGB(r, g, b);
     if (rotZ) tmp.q.setFromAxisAngle(AXIS_Z, rotZ); else tmp.q.set(0, 0, 0, 1);
     packed.setSplat(i, tmp.c, tmp.s, tmp.q, a, tmp.col);
-    view.packedArray = packed.packedArray; view.numSplats = i + 1; tagLast(view, SOLID);
+    view.packedArray = packed.packedArray; view.numSplats = i + 1; tagLast(view, cls);
   }
   // A hidden splat sits behind the eye, where the renderer drops it.
   const hide = (packed, i) => set(packed, i, 0, 0, 100, 0.01, 0.01, 0.01, 0, 0, 0, 0);
@@ -210,16 +236,14 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
   // its wings in one of two frames. Larger than life, like the birds in the biomes.
   // =================================================================================================
   function makeFlock(rng, ctx, strength) {
-    const pale = PALE_BIRDS.has(ctx.biome.name);
+    const F = FLOCKS[ctx.biome.name] || FLOCKS._;
     const n = Math.round(55 + 45 * Math.min(1, strength) * (0.5 + 0.5 * rng()));
     const d0 = 60 + 50 * rng();
     const xs = ctx.tanHalfH * d0 * (0.5 + 0.2 * rng());       // ahead, to the right: the land slides left
     const y0 = ctx.terrain.height(S.travelled + xs, d0);        // (heights are above the rail, as in the scene)
     // (not much over life size: at two and a half times, a flock of rooks was taken for a flock of
     // eagles, which do not flock)
-    const mag = pale ? 1.6 : 1.5;
-    const col = pale ? [0.8, 0.8, 0.77] : [0.05, 0.05, 0.06];
-    const flapHz = pale ? 2.2 : 3.2;
+    const mag = F.mag, flapHz = F.hz;
     // the flock's middle: a climbing turn, traced every 0.05 s for 12 s
     const DT = 0.05, path = [];
     {
@@ -243,7 +267,7 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
       birds.push({
         gx, gz, delay: 0.05 * (gx + 7) + 0.35 * rng(),           // a wave from one side of the cluster
         fx: Math.cos(a) * r * 22, fy: (rng() - 0.5) * 9, fz: Math.sin(a) * r * 16,
-        ph: rng() * 6.283, hz: flapHz * (0.85 + 0.3 * rng()), s: mag * (0.85 + 0.3 * rng()), glide: rng(),
+        ph: rng() * 6.283, hz: flapHz * (0.85 + 0.3 * rng()), s: mag * (0.85 + 0.3 * rng()), glide: rng(), col: F.cols[Math.floor(rng() * F.cols.length) % F.cols.length],
       });
     }
     const packed = new PackedSplats();
@@ -267,22 +291,22 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
           const a = Math.max(0, Math.min(1, (11 - t) / 1.5));
           if (a > 0) any = true;
           if (tau < 0) {                                         // still on the ground: a hunched dark body
-            set(packed, j, x, y, z, 0.16 * s, Math.max(0.09 * s, thin), 0.05, ...col, a);
+            set(packed, j, x, y, z, 0.16 * s, Math.max(0.09 * s, thin), 0.05, ...b.col, a);
             hide(packed, j + 1); hide(packed, j + 2); hide(packed, j + 3);
             continue;
           }
           // heading on screen: mostly along x, nosing up while it climbs
           const v = at(tau + 0.1), dir = Math.sign(v[0] - c[0] || 1), climb = Math.atan2(v[1] - c[1], Math.abs(v[0] - c[0]) + 0.3);
           const tilt = dir * Math.min(0.5, climb * 0.6);
-          set(packed, j, x, y, z, 0.17 * s, Math.max(0.06 * s, thin), 0.05, ...col, a, tilt);
-          set(packed, j + 1, x + dir * 0.18 * s * Math.cos(tilt), y + 0.18 * s * Math.sin(tilt) + 0.02 * s, z, 0.07 * s, Math.max(0.05 * s, thin), 0.05, ...col, a);
+          set(packed, j, x, y, z, 0.17 * s, Math.max(0.06 * s, thin), 0.05, ...b.col, a, tilt);
+          set(packed, j + 1, x + dir * 0.18 * s * Math.cos(tilt), y + 0.18 * s * Math.sin(tilt) + 0.02 * s, z, 0.07 * s, Math.max(0.05 * s, thin), 0.05, ...b.col, a);
           // the wings: up (a V) or down (a shallow arch), gliding now and then once they are high
           const gliding = tau > 3.5 && Math.sin(0.7 * t + b.glide * 6.283) > 0.55;
           const up = gliding ? 0.2 : Math.sin(6.283 * b.hz * tau + b.ph) > 0 ? 1 : -0.45;
           const L = 0.56 * s, ang = up > 0 ? 0.62 * up : 0.5 * up;
           for (const side of [-1, 1]) {
             const wx = side * Math.cos(ang) * L * 0.5, wy = Math.sin(ang) * L * 0.5;
-            set(packed, j + (side < 0 ? 2 : 3), x + wx, y + 0.02 * s + wy, z, L * 0.5, thin, 0.05, ...col, a, side * ang);
+            set(packed, j + (side < 0 ? 2 : 3), x + wx, y + 0.02 * s + wy, z, L * 0.5, thin, 0.05, ...b.col, a, side * ang);
           }
         }
         touched(mesh, packed);
@@ -308,7 +332,12 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
     const dBase = 900 + (far - 1100) * rng();
     const tanTop = ctx.tanHalfV * (1 + ctx.shift);
     const shells = [];
-    let total = 0, launch = 0.15;
+    // On the beat: with a tempo to believe (the director's beat clock, S.chase: whole numbers on
+    // beats), every shell is launched on a beat and bursts on one, a whole number of beats later.
+    // Without one they go up as they please.
+    const beatLen = S.bpm > 40 && S.chaseOn > 0.5 ? 60 / S.bpm : 0;
+    const riseBeats = beatLen ? Math.max(1, Math.round(1.3 / beatLen)) : 0, chase0 = S.chase;
+    let total = 0, launch = beatLen ? (Math.ceil(S.chase + 0.15) - S.chase) * beatLen : 0.15;
     for (let j = 0; j < nShells; j++) {
       const D = dBase * (0.85 + 0.3 * rng());
       const xr = ctx.tanHalfH * D * (-0.55 + 1.1 * rng()) + 0.25 * ctx.tanHalfH * D;   // a little ahead: they drift left
@@ -319,7 +348,7 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
       const c1 = FW_COLOURS[Math.floor(rng() * FW_COLOURS.length)];
       let c2 = FW_COLOURS[Math.floor(rng() * FW_COLOURS.length)]; if (c2 === c1) c2 = FW_COLOURS[4];
       const nStars = 80 + Math.floor(80 * rng()), nRing = type === 'ring' ? 40 + Math.floor(30 * rng()) : 0;
-      const rise = 1.1 + 0.5 * rng();
+      const rise = beatLen ? riseBeats * beatLen : 1.1 + 0.5 * rng();
       const stars = [];
       for (let i = 0; i < nStars + nRing; i++) {
         // directions spread evenly over a sphere (a spiral), jittered
@@ -330,7 +359,8 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
       }
       shells.push({ D, xr, g, R, H, type, c1, c2, rise, launch, stars, base: total, count: TRAIL + stars.length + 2, live: false });
       total += TRAIL + stars.length + 2;
-      launch += 0.5 + 1.2 * rng() * (j % 3 === 2 ? 0.4 : 1);   // now and then two close together
+      if (beatLen) launch += beatLen * (beatLen < 0.36 ? 2 : 1) * (j % 3 === 2 && rng() < 0.6 ? 0 : 1 + Math.floor(rng() * 3));   // a beat to three apart; now and then two at once
+      else launch += 0.5 + 1.2 * rng() * (j % 3 === 2 ? 0.4 : 1);   // now and then two close together
     }
     const end = Math.max(...shells.map((s) => s.launch + s.rise + 3.6));
     const packed = new PackedSplats();
@@ -379,8 +409,24 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
         set(packed, i++, x, burstY, z + 2, sh.R * 0.18, sh.R * 0.18, sh.R * 0.1, 1.0, 0.95, 0.85, 0.9 * Math.exp(-a / 0.09));
       }
     }
+    // The show's clock, kept in step with the music: it runs on its own, and while the beat clock
+    // is to be believed it is nudged to the nearest beat of it, so the bursts stay on the beat if
+    // the tempo drifts. (Held for a still, or with no tempo, it is the plain clock.)
+    let tw = 0, lastT = 0;
     return {
-      update(t, moved) {
+      update(tPlain, moved, pinned) {
+        if (pinned || !beatLen) tw = tPlain;
+        else {
+          const dt = Math.max(0, tPlain - lastT);
+          tw += dt;
+          if (S.chaseOn > 0.5) {
+            let e = (S.chase - chase0) * beatLen - tw;
+            e -= Math.round(e / beatLen) * beatLen;
+            tw += e * Math.min(1, dt * 5);
+          }
+        }
+        lastT = tPlain;
+        const t = tw;
         mesh.position.x = -moved;
         let changed = false;
         for (const sh of shells) {
@@ -412,21 +458,581 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
     };
   }
 
-  // ---- choosing and running ---------------------------------------------------------------------
-  const MAKERS = { train: makeTrain, flock: makeFlock, fireworks: makeFireworks, meteors: makeMeteors };
-  function choose(kind, ctx) {
-    // (a, b: the usual show and the other one; never the same show twice running)
-    const pick = (a, b, pa) => { const k = Math.random() < pa ? a : b; return k === lastKind ? (k === a ? b : a) : k; };
-    if (kind === 'drop') return ctx.night ? pick('fireworks', 'train', 0.75) : pick('train', 'flock', 0.7);
-    if (kind === 'breakdown') return ctx.night ? (ctx.starsOut ? 'meteors' : null) : 'flock';
-    return null;
+  // =================================================================================================
+  // The shows below belong to particular sceneries (see EVENTS, further down). Each is a few
+  // hundred splats at most, rewritten every frame from its own clock. Two frames of reference:
+  // a show set in the LAND stands its mesh at -moved, so it slides past as the land does (x is
+  // metres ahead of where the eye was when it began); a show in the EYE's frame leaves the mesh at
+  // rest (x is metres to the right of the eye now). smooth01 is the usual ease.
+  // =================================================================================================
+  const smooth01 = (v) => { const t = Math.min(1, Math.max(0, v)); return t * t * (3 - 2 * t); };
+  const pick = (rng, list) => list[Math.floor(rng() * list.length) % list.length];
+  // a block of n hidden splats and its mesh
+  function block(n) {
+    const packed = new PackedSplats();
+    packed.ensureSplats(n);
+    for (let i = 0; i < n; i++) push(packed, 0, 0, 100, 0.01, 0.01, 0.01, 0, 0, 0, 0);
+    return { packed, mesh: meshOf(packed), n };
   }
-  function start(kind, ctx, { direct = false, strength = 1, seed } = {}) {
+  const blockShow = (B, update, extra = {}) => ({
+    update, hideAll() { B.mesh.visible = false; }, dispose() { drop(B.mesh, B.packed); }, splats: () => B.n, ...extra,
+  });
+
+  // 5. Hot-air balloons lifting off across the middle distance, or (style 'paraglider') a gaggle of
+  // paragliders coming down off the heights. Set in the land; they drift the train's way a little,
+  // so they stay in the window for a quarter of a minute or more.
+  const BALLOON_COLS = [[0.78, 0.12, 0.1], [0.8, 0.62, 0.08], [0.1, 0.3, 0.62], [0.8, 0.8, 0.76], [0.12, 0.45, 0.25], [0.75, 0.36, 0.08], [0.5, 0.14, 0.5], [0.1, 0.55, 0.6]];
+  const ENVELOPE = [[0.85, 0.52], [0.55, 0.83], [0.25, 0.97], [-0.05, 1.0], [-0.35, 0.86], [-0.62, 0.6], [-0.85, 0.34]];   // [height, width] of each band, in radii
+  function makeBalloons(rng, ctx, strength, opt = {}) {
+    const glide = opt.style === 'paraglider';
+    const n = Math.round((glide ? 6 : 5) + 4 * Math.min(1, strength) * rng());
+    const from = S.travelled, per = glide ? 7 : 10;
+    const list = [];
+    for (let i = 0; i < n; i++) {
+      const d = glide ? 90 + 380 * rng() : 200 + 760 * rng() * rng() + 50 * i;
+      const x = ctx.tanHalfH * d * (0.2 + 0.95 * rng());
+      let b = pick(rng, BALLOON_COLS); const a = pick(rng, BALLOON_COLS); if (a === b) b = BALLOON_COLS[3];
+      list.push({
+        d, x, g: ctx.terrain.height(from + x, d), R: (glide ? 5 : 8.5 + 3 * rng()) * (1 + d / 900), a, b,
+        h0: glide ? 50 + 0.45 * d * rng() : rng() < 0.45 ? 0 : 0.14 * d * rng(), vy: glide ? -(1.2 + rng()) : 1.5 + 1.7 * rng(),
+        vx: (glide ? 7 : 3) + 4 * rng(), ph: rng() * 6.283,
+      });
+    }
+    const B = block(n * per);
+    return blockShow(B, (t, moved) => {
+      B.mesh.position.x = -moved;
+      let any = false;
+      list.forEach((o, k) => {
+        let i = k * per;
+        const R = o.R, z = -o.d;
+        const fade = Math.min(1, t / 1.5);
+        if (glide) {
+          const x = o.x + o.vx * t + 28 * Math.sin(0.33 * t + o.ph), y = o.g + Math.max(R * 1.5, o.h0 + o.vy * t) + R;
+          const bank = 0.25 * Math.cos(0.33 * t + o.ph);
+          for (let j = 0; j < 5; j++) {                          // the canopy: an arch of five cells
+            const a = (j - 2) * 0.42 + bank, c = j === 0 || j === 4 ? o.b : o.a;
+            set(B.packed, i++, x + Math.sin(a) * R, y + Math.cos(a) * R * 0.55, z, R * 0.24, R * 0.09, R * 0.2, c[0], c[1], c[2], fade, -a * 0.8);
+          }
+          set(B.packed, i++, x + 0.3 * R * bank, y - R * 0.75, z, R * 0.07, R * 0.16, R * 0.07, 0.08, 0.07, 0.07, fade);   // the pilot
+          set(B.packed, i++, x + 0.15 * R * bank, y - R * 0.2, z, R * 0.012, R * 0.45, R * 0.012, 0.2, 0.2, 0.2, 0.5 * fade);   // the lines
+          if (x - moved > -ctx.tanHalfH * o.d - 3 * R) any = true;
+          return;
+        }
+        const x = o.x + o.vx * t + 3 * Math.sin(0.2 * t + o.ph), cy = o.g + R * 1.45 + o.h0 + o.vy * Math.max(0, t - 2 * (k % 3));
+        ENVELOPE.forEach(([h, w], j) => {
+          const c = j % 2 ? o.b : o.a, lit = 1 - 0.12 * j * 0.3;
+          set(B.packed, i++, x, cy + h * R, z, w * R * 0.5, R * 0.17, w * R * 0.5, c[0] * lit, c[1] * lit, c[2] * lit, fade);
+        });
+        set(B.packed, i++, x, cy - R * 1.38, z, R * 0.1, R * 0.09, R * 0.1, 0.16, 0.11, 0.07, fade);                     // the basket
+        const burn = Math.sin(0.9 * t + o.ph) > 0.55 ? 1 : 0;                                                          // the burner, in bursts
+        set(B.packed, i++, x, cy - R * 1.12, z, R * 0.07, R * 0.14, R * 0.07, 1.0, 0.72, 0.3, burn * fade);
+        set(B.packed, i++, x, cy - R * 0.75, z + 0.5, R * 0.45, R * 0.4, R * 0.3, 1.0, 0.6, 0.25, burn * 0.3 * fade * (ctx.dusk ? 1 : 0.3));   // its glow in the mouth
+        if (x - moved > -ctx.tanHalfH * o.d - 3 * R) any = true;
+      });
+      touched(B.mesh, B.packed);
+      return any && t < 70;
+    });
+  }
+
+  // 6. Sky lanterns: two hundred or so paper lanterns let go from one place in waves, rising and
+  // spreading on the air. Lights, so they keep their colour at night and swell with the music.
+  function makeLanterns(rng, ctx, strength) {
+    const n = Math.round(140 + 140 * Math.min(1, strength) * rng());
+    const from = S.travelled, d0 = 90 + 190 * rng(), x0 = ctx.tanHalfH * d0 * (0.75 + 0.3 * rng());   // ahead, at the window's leading edge: the train comes level with them as they climb
+    const g = ctx.terrain.height(from + x0, d0), big = 1 + d0 / 220, gauss = () => rng() + rng() + rng() - 1.5;
+    const list = [];
+    for (let i = 0; i < n; i++) {
+      list.push({ dx: gauss() * 42, dz: gauss() * 30, t0: Math.floor(rng() * 4) * 1.7 + rng() * 1.3, vy: 3.4 + 2.6 * rng(), ph: rng() * 6.283, drift: 9 + 5 * rng(), s: (0.34 + 0.2 * rng()) * big, side: rng() - 0.5 });
+    }
+    const B = block(n * 2), LIFE = 27;
+    return blockShow(B, (t, moved) => {
+      B.mesh.position.x = -moved;
+      let any = false;
+      list.forEach((o, k) => {
+        const tau = t - o.t0, i = k * 2;
+        if (tau < 0) { any = true; hide(B.packed, i); hide(B.packed, i + 1); return; }
+        const a = Math.min(1, tau / 0.6) * Math.min(1, Math.max(0, (LIFE - tau) / 5)) * (0.85 + 0.15 * Math.sin(7 * tau + o.ph));
+        if (a <= 0) { hide(B.packed, i); hide(B.packed, i + 1); return; }
+        any = true;
+        const x = x0 + o.dx + o.drift * tau + 1.1 * Math.sin(0.6 * tau + o.ph) * Math.sqrt(tau), y = g + 1.6 + o.vy * tau * (1 - 0.011 * tau);
+        const z = -(d0 + o.dz) - 2.2 * tau * o.side;
+        set(B.packed, i, x, y, z, 0.55 * o.s, 0.75 * o.s, 0.5 * o.s, 1.0, 0.66, 0.26, a);
+        set(B.packed, i + 1, x, y - 0.2 * o.s, z + 0.3, 2.3 * o.s, 2.3 * o.s, 1.5 * o.s, 1.0, 0.5, 0.2, 0.2 * a);
+      });
+      touched(B.mesh, B.packed);
+      return any && t < LIFE + 8;
+    });
+  }
+
+  // 7. Kites: a festival's worth, each swinging through figures of eight on its string, tail after it.
+  const KITE_COLS = [[0.8, 0.12, 0.1], [0.8, 0.66, 0.06], [0.1, 0.4, 0.75], [0.1, 0.6, 0.3], [0.78, 0.3, 0.6], [0.8, 0.8, 0.78], [0.78, 0.4, 0.06]];
+  function makeKites(rng, ctx) {
+    const n = 6 + Math.round(5 * rng()), from = S.travelled, per = 12, TAIL = 6;
+    const list = [];
+    for (let i = 0; i < n; i++) {
+      const d = 55 + 170 * rng(), x = ctx.tanHalfH * d * (0.15 + 1.05 * rng());
+      let b = pick(rng, KITE_COLS); const a = pick(rng, KITE_COLS); if (a === b) b = KITE_COLS[5];
+      list.push({ d, x, g: ctx.terrain.height(from + x, d), h: 15 + 0.26 * d * (0.5 + 0.5 * rng()), s: 2.2 + d / 42, a, b, ph: rng() * 6.283, w: 0.5 + 0.4 * rng() });
+    }
+    const B = block(n * per);
+    const at = (o, t) => { const p = o.w * t + o.ph, A = 0.26 * o.h; return [o.x + A * Math.sin(p) + 0.12 * o.h, o.g + o.h + 0.45 * A * Math.sin(2 * p)]; };
+    return blockShow(B, (t, moved) => {
+      B.mesh.position.x = -moved;
+      let any = false;
+      list.forEach((o, k) => {
+        let i = k * per;
+        const [x, y] = at(o, t), s = o.s, z = -o.d, fade = Math.min(1, t / 1.2), tilt = 0.45 * Math.cos(o.w * t + o.ph);
+        const ux = -Math.sin(tilt), uy = Math.cos(tilt);         // the kite's own up
+        set(B.packed, i++, x + ux * 0.2 * s, y + uy * 0.2 * s, z, 0.4 * s, 0.3 * s, 0.03, o.a[0], o.a[1], o.a[2], fade, tilt);
+        set(B.packed, i++, x - ux * 0.32 * s, y - uy * 0.32 * s, z, 0.25 * s, 0.45 * s, 0.03, o.a[0] * 0.85, o.a[1] * 0.85, o.a[2] * 0.85, fade, tilt);
+        set(B.packed, i++, x, y, z + 0.05, 0.42 * s, 0.07 * s, 0.03, o.b[0], o.b[1], o.b[2], fade, tilt);
+        for (let j = 0; j < TAIL; j++) {                         // the tail follows where the kite has been
+          const [px, py] = at(o, t - 0.16 * (j + 1)), c = j % 2 ? o.a : o.b;
+          set(B.packed, i++, px - ux * (0.8 + 0.42 * j) * s * 0.6 + (x - px) * 0.3, py - (0.8 + 0.42 * j) * s, z, 0.07 * s, 0.2 * s, 0.03, c[0], c[1], c[2], fade, 0.5 * Math.sin(3 * t + j + o.ph));
+        }
+        const gx = o.x + 0.02 * o.h, gy = o.g + 1.2;             // the string, to a hand on the ground
+        for (let j = 0; j < 3; j++) {
+          const f = (j + 0.5) / 3, len = Math.hypot(x - gx, y - gy);
+          set(B.packed, i++, gx + (x - gx) * f, gy + (y - gy) * f * f, z, len / 6.5, Math.max(0.012, o.d * 0.0004), 0.012, 0.75, 0.75, 0.72, 0.55 * fade, Math.atan2((y - gy) * 2 * f, x - gx));
+        }
+        if (x - moved > -ctx.tanHalfH * o.d - 12) any = true;
+      });
+      touched(B.mesh, B.packed);
+      return any && t < 40;
+    });
+  }
+
+  // 8. A flurry carried past the glass on a gust: cherry petals, autumn leaves, a snow squall, a
+  // cloud of butterflies. In the eye's frame and tagged SHARP: the wind is going nearly the train's
+  // way, so the pieces drift back through the window slowly and are not smeared as the land is.
+  const FLURRY = {
+    petals: { n: 320, cols: [[0.8, 0.6, 0.66], [0.8, 0.7, 0.74], [0.78, 0.52, 0.6], [0.8, 0.78, 0.76]], size: [0.05, 0.09], v: [5, 11], fall: 0.5, spin: 5, near: 3, far: 40, top: 7, dur: 14 },
+    leaves: { n: 280, cols: [[0.75, 0.3, 0.06], [0.7, 0.14, 0.05], [0.78, 0.6, 0.1], [0.45, 0.24, 0.08], [0.8, 0.45, 0.1]], size: [0.07, 0.13], v: [6, 14], fall: 0.9, spin: 7, near: 3, far: 45, top: 8, dur: 14 },
+    snow: { n: 560, cols: [[0.8, 0.8, 0.8], [0.76, 0.78, 0.8]], size: [0.04, 0.08], v: [9, 18], fall: 1.6, spin: 0, near: 2.6, far: 60, top: 10, dur: 17, round: true },
+    butterflies: { n: 80, cols: [[0.12, 0.4, 0.8], [0.8, 0.45, 0.05], [0.8, 0.72, 0.1], [0.8, 0.8, 0.78], [0.75, 0.2, 0.3]], size: [0.1, 0.17], v: [2.5, 6], fall: 0, spin: 0, near: 4, far: 30, top: 5.5, dur: 15, flap: true },
+  };
+  function makeFlurry(rng, ctx, strength, opt = {}) {
+    const F = FLURRY[opt.style] || FLURRY.petals, n = Math.round(F.n * (0.7 + 0.3 * Math.min(1, strength)));
+    const list = [];
+    for (let i = 0; i < n; i++) {
+      const d = F.near + (F.far - F.near) * rng() * rng();        // most of them close to the glass
+      list.push({ d, u: rng(), y: 0.3 + (F.top - 0.3) * rng(), v: F.v[0] + (F.v[1] - F.v[0]) * rng(), s: (F.size[0] + (F.size[1] - F.size[0]) * rng()) * (1 + d / 28), c: pick(rng, F.cols), ph: rng() * 6.283, gate: rng() });
+    }
+    const B = block(n);
+    return blockShow(B, (t) => {
+      const env = smooth01(t / 2.5) * smooth01((F.dur - t) / 3);
+      list.forEach((o, i) => {
+        if (o.gate > env) { hide(B.packed, i); return; }
+        const W = ctx.tanHalfH * o.d * 1.12 + 1;
+        const x = W * (1 - 2 * (((o.u + (o.v * t) / (2 * W)) % 1 + 1) % 1));
+        const y = 0.3 + ((((o.y - 0.3 - F.fall * t) % (F.top - 0.3)) + (F.top - 0.3)) % (F.top - 0.3)) + 0.35 * Math.sin(1.7 * t + o.ph) * (F.flap ? 2 : 1);
+        const turn = F.spin ? Math.abs(Math.cos(F.spin * 0.5 * t + o.ph)) : 1;
+        const sy = F.round ? o.s : F.flap ? o.s * (0.2 + 0.8 * Math.abs(Math.sin(9 * t + o.ph))) : o.s * 0.55 * (0.35 + 0.65 * turn);
+        set(B.packed, i, x, y, -o.d, F.flap ? o.s * 0.6 : o.s, sy, 0.02, o.c[0], o.c[1], o.c[2], 1, F.spin ? F.spin * 0.3 * t + o.ph : 0, SHARP);
+      });
+      touched(B.mesh, B.packed);
+      return t < F.dur;
+    });
+  }
+
+  // 9. Fireflies: a meadow of them beside the line for a few hundred metres, each blinking on its
+  // own clock. Lights, set in the land; the train passes through them in ten seconds or so.
+  function makeFireflies(rng, ctx, strength) {
+    const n = Math.round(900 + 400 * Math.min(1, strength)), from = S.travelled, span = 420 + 160 * rng();
+    const list = [];
+    for (let i = 0; i < n; i++) {
+      const d = 30 + 260 * rng() * rng(), x = ctx.tanHalfH * d * 0.2 + span * rng();
+      list.push({ d, x, y: ctx.terrain.height(from + x, d) + 0.4 + 3.4 * rng() * rng(), s: 0.2 * (1 + d / 60), ph: rng() * 6.283, w: 0.8 + 1.2 * rng() });
+    }
+    const B = block(n);
+    return blockShow(B, (t, moved) => {
+      B.mesh.position.x = -moved;
+      const env = Math.min(1, t / 1.5);
+      list.forEach((o, i) => {
+        const blink = 0.5 + 0.5 * Math.sin(o.w * t + o.ph), a = env * blink * blink;
+        if (a < 0.02) { hide(B.packed, i); return; }
+        set(B.packed, i, o.x + 0.6 * Math.sin(0.5 * t + o.ph), o.y + 0.4 * Math.sin(0.37 * t + 2 * o.ph), -o.d, o.s, o.s, o.s, 0.78, 1.0, 0.3, a, 0, SHARP);   // (sharp: a smeared firefly is a dim dash)
+      });
+      touched(B.mesh, B.packed);
+      return moved < span + 160 && t < 45;
+    });
+  }
+
+  // 10. A herd at the gallop beside the train, going its way a little slower than it, so the train
+  // draws past them over twenty seconds. Larger than life and SHARP (they barely move in the
+  // window). Each is a body, neck, head, tail and four legs that swing.
+  const HERDS = {
+    horses: { cols: [[0.2, 0.12, 0.08], [0.1, 0.08, 0.07], [0.42, 0.36, 0.3], [0.27, 0.15, 0.09], [0.6, 0.58, 0.55]], s: 1.7, neck: 0.75, tail: 1 },
+    vicunas: { cols: [[0.62, 0.42, 0.22], [0.66, 0.48, 0.27]], s: 1.5, neck: 1.15, belly: [0.78, 0.74, 0.66] },
+    gazelles: { cols: [[0.66, 0.48, 0.28], [0.6, 0.42, 0.24]], s: 1.4, neck: 0.8, belly: [0.8, 0.78, 0.72] },
+    reindeer: { cols: [[0.36, 0.3, 0.26], [0.45, 0.4, 0.36], [0.3, 0.25, 0.22]], s: 1.7, neck: 0.7, belly: [0.7, 0.7, 0.68], antler: 1 },
+  };
+  function makeHerd(rng, ctx, strength, opt = {}) {
+    const K = HERDS[opt.style] || HERDS.horses, n = Math.round(9 + 9 * Math.min(1, strength) * rng()), per = 11, from = S.travelled;
+    const v0 = Math.max(9, Math.min(24, 0.8 * S.speed)), d0 = 30 + 14 * rng();
+    const list = [];
+    for (let i = 0; i < n; i++) {
+      const d = d0 + 34 * rng();
+      list.push({ d, x: ctx.tanHalfH * d + 6 + 70 * rng(), v: v0 * (0.95 + 0.1 * rng()), s: K.s * 1.25 * (0.9 + 0.2 * rng()) * (1 + d / 200), c: pick(rng, K.cols), ph: rng() * 6.283 });
+    }
+    const B = block(n * per);
+    return blockShow(B, (t, moved) => {
+      B.mesh.position.x = -moved;
+      let any = false;
+      list.forEach((o, k) => {
+        let i = k * per;
+        const s = o.s, X = o.x + o.v * t, z = -o.d, c = o.c, w = 13.5 * t + o.ph;
+        const y = ctx.terrain.height(from + X, o.d) + 1.02 * s + 0.07 * s * Math.sin(2 * w), fade = Math.min(1, t / 1.2);
+        const P = (dx, dy, sx, sy, col, rot = 0) => set(B.packed, i++, X + dx * s, y + dy * s, z, sx * s, sy * s, 0.2 * s, col[0], col[1], col[2], fade, rot, SHARP);
+        const dark = [c[0] * 0.7, c[1] * 0.7, c[2] * 0.7];
+        P(0, 0, 0.6, 0.27, c);                                                       // the body
+        if (K.belly) P(-0.05, -0.16, 0.42, 0.1, K.belly); else P(-0.35, 0.03, 0.3, 0.26, c);   // a pale belly, or the quarters
+        P(0.62, 0.3 * K.neck, 0.3 * K.neck, 0.12, c, 0.95);                           // the neck
+        P(0.86, 0.58 * K.neck + 0.02 * Math.sin(w), 0.17, 0.085, dark, -0.35);          // the head
+        if (K.antler) P(0.8, 0.58 * K.neck + 0.22, 0.03, 0.2, [0.5, 0.45, 0.38], 0.3);
+        else if (K.tail) P(-0.72, 0.02, 0.22, 0.055, dark, -0.5 + 0.2 * Math.sin(w));
+        else P(-0.62, 0.1, 0.06, 0.06, [0.8, 0.8, 0.78]);                             // a white scut
+        [[0.42, 0], [0.36, 0.6], [-0.42, 3.14], [-0.36, 3.74]].forEach(([hx, lag]) => {   // the legs
+          const th = 0.75 * Math.sin(w + lag);
+          P(hx + 0.45 * Math.sin(th), -0.22 - 0.42 * Math.cos(th), 0.05, 0.42, dark, th);
+        });
+        while (i < (k + 1) * per) hide(B.packed, i++);
+        if (X - moved > -ctx.tanHalfH * o.d - 8) any = true;
+      });
+      touched(B.mesh, B.packed);
+      return any && t < 50;
+    });
+  }
+
+  // 11. A skein: geese (or cranes) in a V crossing the country the train's way, each wing a beat
+  // behind the bird ahead.
+  const SKEINS = { geese: { c: [0.3, 0.27, 0.22], head: [0.08, 0.08, 0.08] }, cranes: { c: [0.8, 0.8, 0.78], head: [0.1, 0.1, 0.1] } };
+  function makeSkein(rng, ctx, strength, opt = {}) {
+    const K = SKEINS[opt.style] || SKEINS.geese, n = 2 * Math.round(10 + 10 * Math.min(1, strength) * rng()) + 1, per = 5;
+    const d = 70 + 110 * rng(), s = 1.9 * (1 + d / 300), v = Math.max(9, 0.62 * S.speed), y0 = CAMERA_HEIGHT + d * (0.16 + 0.2 * rng());
+    const x0 = ctx.tanHalfH * d + 4 + ((n - 1) / 2) * 2.9 * s, climb = (rng() - 0.5) * 0.6;   // the whole V starts beyond the window's edge
+    const B = block(n * per);
+    return blockShow(B, (t, moved) => {
+      B.mesh.position.x = -moved;
+      const fade = Math.min(1, t / 1.5);
+      let any = false;
+      for (let k = 0; k < n; k++) {
+        let i = k * per;
+        const back = Math.ceil(k / 2), side = k % 2 ? 1 : -1;
+        // (the leader is the furthest along; the V opens behind it)
+        const bx = x0 + v * t - back * 2.9 * s, y = y0 + climb * t + back * 0.2 + 0.35 * Math.sin(1.3 * t + back), z = -(d + side * back * 1.7 * s);
+        const ang = 0.6 * Math.sin(13.5 * t - 0.5 * back), thin = Math.max(0.05 * s, d * 0.0011), L = 0.62 * s;
+        set(B.packed, i++, bx, y, z, 0.22 * s, Math.max(0.07 * s, thin), 0.06, K.c[0], K.c[1], K.c[2], fade);
+        set(B.packed, i++, bx + 0.3 * s, y + 0.02 * s, z, 0.16 * s, thin, 0.05, K.head[0], K.head[1], K.head[2], fade);   // the long neck
+        // (seen from the side a wing is a stroke that rises and falls from the body: the near one, and the far one a little behind it)
+        for (const sd of [0, 1]) set(B.packed, i++, bx - sd * 0.08 * s, y + Math.sin(ang) * L * 0.5, z - sd * 0.3, 0.1 * s, Math.abs(Math.sin(ang)) * L * 0.5 + thin, 0.04, K.c[0] * (0.8 - 0.15 * sd), K.c[1] * (0.8 - 0.15 * sd), K.c[2] * (0.8 - 0.15 * sd), fade);
+        set(B.packed, i++, bx - 0.05 * s, y + Math.sin(ang) * L * 0.9, z, 0.13 * s, thin, 0.04, K.head[0] + 0.1, K.head[1] + 0.1, K.head[2] + 0.1, fade, 0);   // the wingtips
+        if (bx - moved > -ctx.tanHalfH * d - 6) any = true;
+      }
+      touched(B.mesh, B.packed);
+      return any && t < 60;
+    });
+  }
+
+  // 12. Lightning: two to four strikes in the distance, each a jagged bolt with a branch or two that
+  // flickers and dies, a glow in the cloud it came from, and the whole land lit for an instant
+  // (look().flash, which the engine adds to the light).
+  function makeLightning(rng, ctx, strength) {
+    const nS = 2 + Math.round(2 * rng() * Math.min(1, strength)), from = S.travelled, SEG = 13;
+    const strikes = [];
+    let at = 0.25, total = 0;
+    for (let k = 0; k < nS; k++) {
+      const d = 1200 + 2600 * rng(), x = ctx.tanHalfH * d * (-0.45 + 1.3 * rng()), g = ctx.terrain.height(from + x, d);
+      const top = g + Math.min(0.5 * d, 480 + 0.22 * d), H = top - g, pts = [[x, top]];
+      for (let j = 1; j <= SEG; j++) pts.push([pts[j - 1][0] + (rng() - 0.5) * 0.13 * H, top - (H * j) / SEG]);
+      const segs = [];
+      for (let j = 0; j < SEG; j++) segs.push([pts[j], pts[j + 1], 1]);
+      for (let b = 0; b < 2; b++) {                              // branches that fade out before the ground
+        let p = pts[3 + Math.floor(rng() * 6)]; const lean = (rng() < 0.5 ? -1 : 1) * (0.5 + 0.5 * rng());
+        for (let j = 0; j < 4; j++) { const q = [p[0] + lean * 0.07 * H + (rng() - 0.5) * 0.05 * H, p[1] - 0.06 * H]; segs.push([p, q, 0.6 - 0.12 * j]); p = q; }
+      }
+      strikes.push({ at, d, x, g, top, segs, base: total });
+      total += segs.length + 2;
+      at += 0.9 + 2.2 * rng();
+    }
+    const B = block(total);
+    const level = (ta) => (ta < 0 ? 0 : Math.max(Math.exp(-ta / 0.05), ta > 0.13 ? 0.8 * Math.exp(-(ta - 0.13) / 0.06) : 0, ta > 0.32 ? 0.6 * Math.exp(-(ta - 0.32) / 0.12) : 0));
+    let flash = 0;
+    return blockShow(B, (t, moved) => {
+      B.mesh.position.x = -moved;
+      flash = 0;
+      for (const st of strikes) {
+        const I = level(t - st.at), px = st.d * 0.0021;
+        let i = st.base;
+        flash = Math.max(flash, I * (1 - st.d / 6500));
+        for (const [p, q, w] of st.segs) {
+          if (I < 0.02) { hide(B.packed, i++); continue; }
+          set(B.packed, i++, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, -st.d, Math.hypot(q[0] - p[0], q[1] - p[1]) * 0.56, px * (1.2 + 1.8 * w), px, 0.9, 0.95, 1.0, Math.min(1, I * w * 1.4), Math.atan2(q[1] - p[1], q[0] - p[0]));
+        }
+        if (I < 0.01) { hide(B.packed, i++); hide(B.packed, i++); continue; }
+        set(B.packed, i++, st.x, st.top, -st.d - 5, 0.3 * st.d, 0.12 * st.d, 0.1 * st.d, 0.8, 0.85, 1.0, 0.4 * I);          // the cloud lit from inside
+        set(B.packed, i++, st.x, st.g + 0.03 * st.d, -st.d + 5, 0.1 * st.d, 0.05 * st.d, 0.05 * st.d, 0.9, 0.92, 1.0, 0.3 * I);   // and the ground where it lands
+      }
+      touched(B.mesh, B.packed);
+      return t < strikes[strikes.length - 1].at + 1.4;
+    }, { look: () => ({ flash }) });
+  }
+
+  // 13. The aurora: three curtains of rays hung across the northern sky, green below and violet at
+  // the top, rippling. In the eye's frame (it is far too distant to slide), and made of lights.
+  function makeAurora(rng, ctx) {
+    const CUR = 3, RAYS = 70, DUR = 30, W = ctx.tanHalfH * 2.5;
+    const curtains = [];
+    for (let c = 0; c < CUR; c++) curtains.push({ D: 7000 + 1400 * c + 600 * rng(), yb: 0.15 + 0.045 * c + 0.03 * rng(), hh: 0.11 + 0.1 * rng(), ph: rng() * 6.283, w: 2.5 + 2 * rng() });
+    const B = block(CUR * RAYS * 2);
+    return blockShow(B, (t) => {
+      const env = smooth01(t / 4) * smooth01((DUR - t) / 5);
+      let i = 0;
+      for (const cu of curtains) {
+        for (let r = 0; r < RAYS; r++) {
+          const u = r / (RAYS - 1), D = cu.D + 900 * Math.sin(cu.w * u + cu.ph + 0.05 * t);
+          const x = (u - 0.5) * W * D + 0.012 * D * Math.sin(0.2 * t + 5 * u + cu.ph), sp = (W * D) / RAYS;
+          const hh = cu.hh * D * (0.7 + 0.3 * Math.sin(7 * u + cu.ph + 0.13 * t)), yb = cu.yb * D + 0.02 * D * Math.sin(cu.w * u + cu.ph);
+          const a = env * 0.3 * (0.5 + 0.5 * Math.sin(1.1 * t - 9 * u + cu.ph)) * (0.55 + 0.45 * Math.sin(0.37 * t + 23 * u));
+          set(B.packed, i++, x, yb + 0.42 * hh, -D, sp * 0.5, hh * 0.42, sp * 0.3, 0.25, 1.0, 0.5, Math.max(0, a));
+          set(B.packed, i++, x, yb + 0.95 * hh, -D, sp * 0.5, hh * 0.3, sp * 0.3, 0.7, 0.4, 1.0, Math.max(0, a * 0.55));
+        }
+      }
+      touched(B.mesh, B.packed);
+      return t < DUR;
+    });
+  }
+
+  // 14. A drone show over the city: a hundred and sixty lights lift off, draw three or four figures
+  // in the sky one after another (a ring, a heart, a star, a spiral, a face), and scatter.
+  const DRONE_COLS = [[1.0, 0.25, 0.3], [0.3, 0.8, 1.0], [1.0, 0.85, 0.3], [0.5, 1.0, 0.55], [0.85, 0.45, 1.0], [1.0, 1.0, 1.0]];
+  function droneFigure(kind, N) {
+    const pts = [];
+    const poly = (vs) => {                                       // N points spread evenly round a closed polygon
+      const lens = vs.map((v, i) => Math.hypot(vs[(i + 1) % vs.length][0] - v[0], vs[(i + 1) % vs.length][1] - v[1])), tot = lens.reduce((a, b) => a + b, 0);
+      for (let i = 0; i < N; i++) {
+        let s = ((i + 0.5) / N) * tot, k = 0;
+        while (s > lens[k]) { s -= lens[k]; k++; }
+        const a = vs[k], b = vs[(k + 1) % vs.length], f = s / lens[k];
+        pts.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+      }
+    };
+    if (kind === 'heart') for (let i = 0; i < N; i++) { const a = (i / N) * 6.283, s = Math.sin(a); pts.push([s * s * s, (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) / 16 + 0.1]); }
+    else if (kind === 'star') poly(Array.from({ length: 10 }, (_, i) => { const a = (i / 10) * 6.283 + 1.5708, r = i % 2 ? 0.42 : 1; return [r * Math.cos(a), r * Math.sin(a)]; }));
+    else if (kind === 'spiral') for (let i = 0; i < N; i++) { const r = 0.12 + 0.88 * (i / N), a = i * 0.33; pts.push([r * Math.cos(a), r * Math.sin(a)]); }
+    else if (kind === 'face') for (let i = 0; i < N; i++) {
+      const f = i / N;
+      if (f < 0.6) { const a = (f / 0.6) * 6.283; pts.push([Math.cos(a), Math.sin(a)]); }
+      else if (f < 0.72) { const a = ((f - 0.6) / 0.12) * 6.283; pts.push([-0.38 + 0.12 * Math.cos(a), 0.32 + 0.12 * Math.sin(a)]); }
+      else if (f < 0.84) { const a = ((f - 0.72) / 0.12) * 6.283; pts.push([0.38 + 0.12 * Math.cos(a), 0.32 + 0.12 * Math.sin(a)]); }
+      else { const a = 3.6 + ((f - 0.84) / 0.16) * 2.2; pts.push([0.58 * Math.cos(a), 0.58 * Math.sin(a)]); }
+    }
+    else for (let i = 0; i < N; i++) { const a = (i / N) * 6.283, r = i % 2 ? 1 : 0.8; pts.push([r * Math.cos(a), r * Math.sin(a)]); }   // a double ring
+    return pts;
+  }
+  function makeDrones(rng, ctx) {
+    const N = 160, D = 450 + 400 * rng(), R = 0.19 * D, cy = CAMERA_HEIGHT + 0.3 * D, x0 = ctx.tanHalfH * D * 0.7, from = S.travelled;
+    const g = ctx.terrain.height(from + x0, D), px = D * 0.0021;
+    const kinds = ['ring', 'heart', 'star', 'spiral', 'face'].sort(() => rng() - 0.5).slice(0, 3 + Math.floor(rng() * 2));
+    const figs = kinds.map((k) => droneFigure(k, N)), cols = kinds.map(() => pick(rng, DRONE_COLS));
+    const ground = Array.from({ length: N }, () => [(rng() - 0.5) * 1.2, rng() * 0.05, rng()]);
+    const HOLD = 3.4, MORPH = 1.7, RISE = 3, STEP = HOLD + MORPH, END = RISE + figs.length * STEP;
+    const B = block(N);
+    return blockShow(B, (t, moved) => {
+      B.mesh.position.x = -moved;
+      const drift = 9 * t;
+      for (let i = 0; i < N; i++) {
+        const lag = ground[i][2] * 0.8;
+        let x, y, c;
+        const k = Math.floor(Math.max(0, t - RISE) / STEP), kk = Math.min(figs.length - 1, k), into = t - RISE - k * STEP;
+        const P = (f) => [x0 + drift + figs[f][i][0] * R, cy + figs[f][i][1] * R];
+        if (t < RISE) {
+          const e = smooth01((t - lag) / (RISE - 0.8)), p = P(0);
+          x = x0 + drift + ground[i][0] * R * (1 - e) + (p[0] - x0 - drift) * e; y = g + 2 + (p[1] - g - 2) * e; c = cols[0];
+        } else if (k >= figs.length) {
+          const e = smooth01((t - END - lag) / 2.5), p = P(figs.length - 1);
+          x = p[0] + ground[i][0] * R * e; y = p[1] - (p[1] - g) * e * e; c = cols[figs.length - 1];
+        } else if (into > HOLD && kk + 1 < figs.length) {
+          const e = smooth01((into - HOLD - lag * 0.6) / (MORPH - 0.5)), p = P(kk), q = P(kk + 1);
+          x = p[0] + (q[0] - p[0]) * e; y = p[1] + (q[1] - p[1]) * e;
+          c = [cols[kk][0] + (cols[kk + 1][0] - cols[kk][0]) * e, cols[kk][1] + (cols[kk + 1][1] - cols[kk][1]) * e, cols[kk][2] + (cols[kk + 1][2] - cols[kk][2]) * e];
+          const m = Math.max(c[0], c[1], c[2]); c = [c[0] / m, c[1] / m, c[2] / m];   // (it stays a light through the change)
+        } else { const p = P(kk); x = p[0]; y = p[1]; c = cols[kk]; }
+        const a = Math.min(1, t / 1) * Math.min(1, Math.max(0, (END + 3.2 - t) / 1.2));
+        set(B.packed, i, x, y, -D, px * 1.5, px * 1.5, px, c[0], c[1], c[2], a);
+      }
+      touched(B.mesh, B.packed);
+      return t < END + 3.4;
+    });
+  }
+
+  // 15. An airliner low on its approach, crossing the window: landing lamps, the red and green of
+  // its wingtips, a row of cabin windows, the beacon and the strobes. In the eye's frame.
+  function makeAircraft(rng, ctx) {
+    const D = 900 + 900 * rng(), dir = rng() < 0.5 ? 1 : -1, T = 15 + 5 * rng(), W = ctx.tanHalfH * D * 1.2, s = D / 520, px = D * 0.0021;
+    const y0 = CAMERA_HEIGHT + D * (0.2 + 0.1 * rng()), sink = D * 0.004 * (rng() < 0.6 ? -1 : 1), WIN = 14;
+    const B = block(8 + WIN);
+    return blockShow(B, (t) => {
+      const x = dir * (W - (2 * W * t) / T), y = y0 + sink * t, z = -D;
+      const a = Math.min(1, t / 1.2) * Math.min(1, Math.max(0, T - t));
+      let i = 0;
+      set(B.packed, i++, x, y, z, 19 * s, 2.1 * s, 2 * s, 0.07, 0.075, 0.09, 0.9 * a);                                   // the fuselage, a darker shape on the night
+      set(B.packed, i++, x - dir * 16 * s, y + 3.5 * s, z, 3 * s, 3.5 * s, 0.5 * s, 0.07, 0.075, 0.09, 0.9 * a);              // the fin
+      for (let k = 0; k < WIN; k++) set(B.packed, i++, x + (k - WIN / 2 + 1.5) * 2.2 * s * 1, y + 0.5 * s, z + 2, px * 0.9, px * 0.7, px, 1.0, 0.88, 0.62, 0.8 * a);
+      set(B.packed, i++, x + dir * 6 * s, y - 2.2 * s, z + 3, px * 2.6, px * 2.6, px, 1.0, 0.98, 0.92, a);                       // landing lamps
+      set(B.packed, i++, x + dir * 2 * s, y - 2.4 * s, z + 3, px * 2.2, px * 2.2, px, 1.0, 0.98, 0.92, a);
+      set(B.packed, i++, x - dir * 3 * s, y - 0.6 * s, z + 18 * s, px * 1.5, px * 1.5, px, 1.0, 0.12, 0.1, a);                    // port: red (the near wing or the far one)
+      set(B.packed, i++, x - dir * 3 * s, y - 0.2 * s, z - 18 * s, px * 1.5, px * 1.5, px, 0.15, 1.0, 0.3, a);                    // starboard: green
+      set(B.packed, i++, x, y - 2.4 * s, z + 1, px * 2, px * 2, px, 1.0, 0.15, 0.1, (t % 1.1) < 0.12 ? a : 0);                     // the beacon
+      const strobe = (t % 1.3) < 0.06 || ((t % 1.3) > 0.16 && (t % 1.3) < 0.22) ? a : 0;
+      set(B.packed, i++, x - dir * 17 * s, y + 1 * s, z, px * 2.4, px * 2.4, px, 1.0, 1.0, 1.0, strobe);                           // the tail strobe
+      touched(B.mesh, B.packed);
+      return t < T;
+    });
+  }
+
+  // 16. A sandstorm (a white dust storm on the salt): the air closes in over five seconds, sand
+  // streams past the glass and rolls across the middle distance, and half a minute later it has
+  // gone through. The engine does the closing in (look().haze: the haze drawn in to a few hundred
+  // metres and turned the colour of the dust); the splats here are the veil over the sky, the
+  // rolling clouds and the streaming sand. In the eye's frame.
+  function makeSandstorm(rng, ctx, strength) {
+    const salt = ctx.biome.name === 'saltflat';
+    const col = salt ? [0.6, 0.59, 0.56] : [0.52, 0.36, 0.2], pale = salt ? [0.8, 0.8, 0.77] : [0.8, 0.66, 0.44];   // the air, and the sand lit in it
+    const DUR = 24 + 8 * rng(), VEIL = 22, CLOUD = 14, STREAK = 260;
+    const veil = [], clouds = [], streaks = [];
+    for (let i = 0; i < VEIL; i++) veil.push({ x: ((i >> 1) / (VEIL / 2 - 1) - 0.5) * 2 * ctx.tanHalfH * 3200 * 1.4, y: i % 2 ? 250 + 500 * rng() : 1300 + 900 * rng(), ph: rng() * 6.283 });
+    for (let i = 0; i < CLOUD; i++) { const d = 120 + 520 * rng(); clouds.push({ d, u: rng(), y: 0.06 * d + 0.12 * d * rng(), v: 5 + 6 * rng(), ph: rng() * 6.283 }); }
+    for (let i = 0; i < STREAK; i++) { const d = 3 + 70 * rng() * rng(); streaks.push({ d, u: rng(), y: 0.2 + (2.5 + 0.1 * d) * rng() * rng(), v: 14 + 16 * rng(), len: (0.7 + 1.6 * rng()) * (1 + d / 25), th: (0.03 + 0.04 * rng()) * (1 + d / 12), gate: rng(), ph: rng() * 6.283 }); }
+    const B = block(VEIL + CLOUD + STREAK);
+    let env = 0;
+    const wrap = (u, v, t, W) => W * (1 - 2 * (((u + (v * t) / (2 * W)) % 1 + 1) % 1));
+    return blockShow(B, (t) => {
+      env = smooth01(t / 5) * smooth01((DUR - t) / 6);
+      let i = 0;
+      for (const o of veil) set(B.packed, i++, o.x + 300 * Math.sin(0.1 * t + o.ph), o.y, -3200, 1000, 800, 300, col[0], col[1], col[2], 0.93 * env, 0, 5);
+      for (const o of clouds) {
+        const W = ctx.tanHalfH * o.d * 1.5 + 0.5 * o.d;
+        set(B.packed, i++, wrap(o.u, o.v, t, W), o.y + 0.03 * o.d * Math.sin(0.4 * t + o.ph), -o.d, 0.42 * o.d, 0.16 * o.d, 0.2 * o.d, pale[0] * 0.85, pale[1] * 0.85, pale[2] * 0.85, 0.38 * env, 0, 5);
+      }
+      for (const o of streaks) {
+        if (o.gate > env) { hide(B.packed, i++); continue; }
+        const W = ctx.tanHalfH * o.d * 1.2 + 2;
+        set(B.packed, i++, wrap(o.u, o.v, t, W), o.y + 0.25 * Math.sin(2.1 * t + o.ph), -o.d, o.len, o.th, 0.05, pale[0], pale[1], pale[2], 0.45 + 0.3 * o.gate, 0.06 * Math.sin(1.3 * t + o.ph));
+      }
+      touched(B.mesh, B.packed);
+      return t < DUR;
+    }, { look: () => ({ haze: 0.95 * env, color: col }) });
+  }
+
+  // ---- choosing and running ---------------------------------------------------------------------
+  const MAKERS = {
+    train: makeTrain, flock: makeFlock, fireworks: makeFireworks, meteors: makeMeteors, balloons: makeBalloons, lanterns: makeLanterns,
+    kites: makeKites, flurry: makeFlurry, fireflies: makeFireflies, herd: makeHerd, skein: makeSkein, lightning: makeLightning,
+    aurora: makeAurora, drones: makeDrones, aircraft: makeAircraft, sandstorm: makeSandstorm,
+  };
+  // What each scenery's music sets off. drop: the energetic shows; calm: what a breakdown brings.
+  // An entry is [show, weight, hours, style]: hours are letters, d day, k dusk and dawn, n night
+  // (all three if left out); style picks the show's variant. Shows that need a starry sky (meteors,
+  // the aurora) wait for one. The flock is everywhere still, but nowhere the only thing.
+  const NEEDS_STARS = new Set(['meteors', 'aurora']);
+  const EVENTS = {
+    _default: { drop: [['train', 3], ['fireworks', 3, 'n'], ['flock', 1, 'dk']], calm: [['flock', 2, 'dk'], ['balloons', 2, 'dk'], ['meteors', 3, 'n'], ['fireflies', 1, 'n']] },
+    downs: {
+      drop: [['train', 3], ['herd', 3, 'dk', 'horses'], ['kites', 1, 'd'], ['fireworks', 3, 'n']],
+      calm: [['balloons', 3, 'dk'], ['skein', 2, 'dk'], ['flurry', 2, 'd', 'butterflies'], ['flock', 1, 'dk'], ['meteors', 3, 'n'], ['fireflies', 2, 'kn']],
+    },
+    pinewood: {
+      drop: [['train', 3], ['skein', 2, 'dk'], ['flock', 1, 'dk'], ['lightning', 1]],
+      calm: [['aurora', 4, 'n'], ['meteors', 2, 'n'], ['fireflies', 3, 'kn'], ['skein', 2, 'dk'], ['balloons', 1, 'd'], ['flock', 1, 'dk']],
+    },
+    saltflat: {
+      drop: [['sandstorm', 3], ['herd', 3, 'dk', 'vicunas'], ['train', 2], ['fireworks', 1, 'n']],
+      calm: [['flock', 3, 'dk'], ['balloons', 1, 'd'], ['sandstorm', 1, 'dk'], ['meteors', 4, 'n']],
+    },
+    dunes: {
+      drop: [['sandstorm', 4], ['herd', 2, 'dk', 'gazelles'], ['train', 2]],
+      calm: [['balloons', 2, 'dk'], ['sandstorm', 1, 'dk'], ['flock', 1, 'dk'], ['meteors', 4, 'n'], ['lanterns', 1, 'n']],
+    },
+    nightcity: {
+      drop: [['fireworks', 3], ['drones', 3], ['train', 3], ['aircraft', 1]],
+      calm: [['drones', 2], ['aircraft', 2], ['lanterns', 2], ['meteors', 1]],
+    },
+    motorway: {
+      drop: [['fireworks', 4], ['train', 2], ['aircraft', 1]],
+      calm: [['meteors', 4], ['aircraft', 2], ['lanterns', 1], ['drones', 1]],
+    },
+    karst: {
+      drop: [['fireworks', 3, 'kn'], ['train', 2], ['kites', 2, 'd'], ['flock', 1, 'dk']],
+      calm: [['lanterns', 4, 'kn'], ['flock', 2, 'dk'], ['kites', 2, 'd'], ['flurry', 1, 'd', 'petals'], ['fireflies', 2, 'n'], ['meteors', 1, 'n']],
+    },
+    himalaya: {
+      drop: [['flurry', 3, 'dkn', 'snow'], ['balloons', 2, 'd', 'paraglider'], ['train', 1], ['lightning', 1]],
+      calm: [['kites', 2, 'd'], ['lanterns', 2, 'kn'], ['flock', 1, 'dk'], ['flurry', 1, 'dk', 'snow'], ['meteors', 4, 'n']],
+    },
+    winter: {
+      drop: [['flurry', 3, 'dkn', 'snow'], ['herd', 3, 'dk', 'reindeer'], ['train', 2], ['fireworks', 3, 'n']],
+      calm: [['aurora', 4, 'n'], ['lanterns', 2, 'kn'], ['meteors', 2, 'n'], ['skein', 1, 'dk'], ['flock', 1, 'dk']],
+    },
+    fuji: {
+      drop: [['fireworks', 4, 'kn'], ['train', 3], ['kites', 2, 'd'], ['flurry', 2, 'dk', 'petals']],
+      calm: [['flurry', 4, 'dk', 'petals'], ['lanterns', 3, 'kn'], ['skein', 2, 'dk', 'cranes'], ['flock', 1, 'dk'], ['fireflies', 2, 'n'], ['meteors', 1, 'n']],
+    },
+    tropics: {
+      drop: [['lightning', 3], ['flock', 3, 'dk'], ['train', 2], ['fireworks', 2, 'n']],
+      calm: [['flurry', 3, 'd', 'butterflies'], ['flock', 2, 'dk'], ['lanterns', 2, 'kn'], ['fireflies', 3, 'kn'], ['meteors', 2, 'n']],
+    },
+    alps: {
+      drop: [['balloons', 3, 'd', 'paraglider'], ['train', 3], ['fireworks', 2, 'n'], ['lightning', 1]],
+      calm: [['balloons', 3, 'dk'], ['flurry', 2, 'd', 'butterflies'], ['flock', 1, 'dk'], ['meteors', 3, 'n']],
+    },
+    monsoon: {
+      drop: [['lightning', 5], ['train', 2], ['flock', 1, 'dk']],
+      calm: [['flock', 2, 'dk'], ['lanterns', 3, 'kn'], ['fireflies', 3, 'kn'], ['kites', 1, 'd']],
+    },
+    tuscany: {
+      drop: [['train', 3], ['fireworks', 3, 'kn'], ['herd', 1, 'dk', 'horses'], ['kites', 1, 'd']],
+      calm: [['balloons', 4, 'dk'], ['flock', 2, 'dk'], ['flurry', 1, 'd', 'butterflies'], ['fireflies', 3, 'kn'], ['meteors', 2, 'n']],
+    },
+    autumn: {
+      drop: [['flurry', 4, 'dk', 'leaves'], ['skein', 3, 'dk'], ['train', 2]],
+      calm: [['skein', 3, 'dk'], ['flurry', 2, 'dk', 'leaves'], ['balloons', 1, 'd'], ['aurora', 3, 'n'], ['meteors', 2, 'n']],
+    },
+    atlantic: {
+      drop: [['flock', 2, 'dk'], ['lightning', 2], ['train', 1], ['fireworks', 1, 'n']],
+      calm: [['skein', 3, 'dk'], ['flock', 2, 'dk'], ['aurora', 2, 'n'], ['meteors', 2, 'n']],   // (nothing that stands on the ground: out there is the sea)
+    },
+    estuary: {
+      drop: [['train', 3], ['aircraft', 2], ['lightning', 1], ['fireworks', 1, 'n']],
+      calm: [['skein', 3], ['aircraft', 2], ['drones', 1, 'n'], ['meteors', 1, 'n']],
+    },
+    bayou: {
+      drop: [['lightning', 3], ['flock', 2, 'dk'], ['fireworks', 2, 'n'], ['train', 1]],
+      calm: [['fireflies', 4, 'kn'], ['flock', 2, 'dk'], ['skein', 1, 'dk'], ['lanterns', 2, 'kn'], ['meteors', 1, 'n']],
+    },
+  };
+  const keyOf = (kind, opt) => kind + ':' + ((opt && opt.style) || '');
+  // -> [show, opt] or null. Never one of the last two shows run, while the scenery has others.
+  function choose(kind, ctx) {
+    const tbl = EVENTS[ctx.biome.name] || EVENTS._default;
+    const phase = ctx.night ? 'n' : ctx.dusk ? 'k' : 'd';
+    const all = (kind === 'drop' ? tbl.drop : kind === 'breakdown' ? tbl.calm : [])
+      .filter(([k, , when = 'dkn']) => when.includes(phase) && (!NEEDS_STARS.has(k) || ctx.starsOut));
+    if (!all.length) return null;
+    const key = (e) => keyOf(e[0], e[3] && { style: e[3] });
+    let list = all.filter((e) => !lastKeys.slice(-2).includes(key(e)));
+    if (!list.length) list = all.filter((e) => key(e) !== lastKeys[lastKeys.length - 1]);
+    if (!list.length) list = all;
+    let r = Math.random() * list.reduce((s, e) => s + e[1], 0);
+    for (const e of list) { r -= e[1]; if (r < 0) return [e[0], e[3] ? { style: e[3] } : {}]; }
+    return [list[0][0], list[0][3] ? { style: list[0][3] } : {}];
+  }
+  function start(kind, ctx, { direct = false, strength = 1, seed, opt = {} } = {}) {
     end();
     const rng = makeRng(seed);
-    const obj = MAKERS[kind](rng, ctx, strength);
+    const obj = MAKERS[kind](rng, ctx, strength, opt);
     show = { kind, t: 0, direct, moved: 0, from: S.travelled, obj };
-    lastKind = kind;
+    lastKeys.push(keyOf(kind, opt)); if (lastKeys.length > 4) lastKeys.shift();
   }
   function end() { if (show) { show.obj.dispose(); show = null; } }
 
@@ -444,16 +1050,17 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
     if (pending && ctx.running) {
       if (!on) pending = '';
       else if (pending === 'drop' || pending === 'breakdown') { director.fireEvent(pending); pending = ''; }
-      else if (!MAKERS[pending]) pending = '';
-      else if (!tunnel && !ctx.stopped) { fired++; start(pending, ctx, { direct: true, seed: hashInts(S.seed, 7001, fired) }); pending = ''; }
+      // (a show by name, with its style after a colon: fire=flurry:leaves, fire=herd:reindeer)
+      else if (!MAKERS[pending.split(':')[0]]) pending = '';
+      else if (!tunnel && !ctx.stopped) { fired++; const [k, style] = pending.split(':'); start(k, ctx, { direct: true, seed: hashInts(S.seed, 7001, fired), opt: style ? { style } : {} }); pending = ''; }
     }
     // the music's events (the director has already kept them out of tunnels, stops and quiet spells)
     const ev = S.event;
     if (ev && ev.seq !== lastSeq) {
       lastSeq = ev.seq;
       if (on && ctx.running && !ctx.stopped && !tunnel && S.time - ev.at < 2) {
-        const kind = choose(ev.kind, ctx);
-        if (kind) start(kind, ctx, { strength: ev.strength || 1, seed: hashInts(S.seed, 7002, ev.seq) });
+        const pickd = choose(ev.kind, ctx);
+        if (pickd) start(pickd[0], ctx, { strength: ev.strength || 1, seed: hashInts(S.seed, 7002, ev.seq), opt: pickd[1] });
       }
     }
     if (!show) return;
@@ -469,6 +1076,9 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
   return {
     update,
     busy: () => !!show,                    // the engine stays out of its idle mode while a show runs
+    // What the show now running does to the light and the air, if anything: { flash: 0..1 } lights
+    // the land for an instant, { haze: 0..1, color } draws the haze in and colours it. null otherwise.
+    look: () => (show && show.obj.look ? show.obj.look() : null),
     clear: end,                            // a change of scenery ends any show
     stats: () => (show ? { kind: show.kind, t: +show.t.toFixed(2), splats: show.obj.splats() } : null),
     dispose: end,

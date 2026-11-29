@@ -53,7 +53,7 @@ const {
   holdOverlay,
   hideOverlay,
   resetGracePeriod
-} = useInteraction({ touch, running: computed(() => !hasStarted.value || running.value) });   // before Start the train is not held back
+} = useInteraction({ touch, running: computed(() => !hasStarted.value || running.value), paused: userPaused });   // before Start the train is not held back
 // The overlay shows for a few seconds after the mouse moves, but never while the window is not
 // the one in use: a pointer crossing a background window should not bring it up.
 const overlayMoveTime = computed(() => (isFocused.value ? lastMouseMoveTime.value : 0));
@@ -90,7 +90,7 @@ const {
   volumeMultiplier,
   baseVolume,
   setAudioElement
-} = usePlaybackControl(distractionScore, computed(() => cheat.value && !touch.value));   // nothing to ignore on a touch screen
+} = usePlaybackControl(distractionScore, computed(() => cheat.value && !touch.value && !userPaused.value));   // nothing to ignore on a touch screen; a pause is never ignored
 
 // Set saved volume. A touch screen has no slider (the phone's own buttons set the volume), so
 // there the radio plays at full and nothing is saved.
@@ -118,10 +118,10 @@ function startRadio() {
   if (windowRef.value) windowRef.value.resumeAudio();
   return audioPlayerRef.value ? audioPlayerRef.value.playNow({ rejoin }) : Promise.resolve();
 }
-// The pause button. Pausing brakes the train as distraction does on a desktop; where the volume can
-// fade the radio is paused once the train has stopped, elsewhere at once.
+// The pause button (and, with a keyboard, the space bar). Pausing brakes the train as distraction
+// does; where the volume can fade the radio is paused once the train has stopped, elsewhere at once.
 function togglePause() {
-  if (!touch.value || !hasStarted.value) return;
+  if (!hasStarted.value) return;
   if (!userPaused.value) {
     userPaused.value = true;
     if (!volumeSettable) stopRadio();
@@ -130,11 +130,18 @@ function togglePause() {
     needsTap.value = false;
     startRadio().catch((err) => console.warn('Could not restart the radio:', err && err.name));   // inside the tap
   }
-  holdOverlay();
+  if (touch.value) holdOverlay();
 }
 watch(distractionScore, (score) => {
-  if (touch.value && userPaused.value && score >= 100) stopRadio();
+  if (userPaused.value && score >= 100) stopRadio();
 });
+function handlePauseKey(e) {
+  if (e.code !== 'Space' || e.repeat || touch.value || !hasStarted.value) return;
+  const t = e.target;
+  if (t && t.closest && t.closest('input, textarea, select, button, a, [contenteditable]')) return;
+  e.preventDefault();
+  togglePause();
+}
 // The page left for the background (another app, another tab, the screen locked): the radio stops
 // at once. Back in view it starts again by itself, or asks for a tap where the browser insists.
 function handleVisibility() {
@@ -154,7 +161,9 @@ function handleResumeTap() {
 }
 // Something else started the radio while it should be silent (lock-screen or headset controls).
 function handlePlaying() {
-  if (touch.value && hasStarted.value && (document.hidden || userPaused.value)) stopRadio();
+  if (!hasStarted.value) return;
+  // (with a mouse a pause fades the radio out first: it may still be playing until the train stands)
+  if (touch.value ? document.hidden || userPaused.value : userPaused.value && distractionScore.value >= 100) stopRadio();
 }
 
 // Keeping the screen awake: off unless asked for, and only while the journey is under way. The
@@ -187,10 +196,12 @@ function setKeepAwake(on) { wakeNote.value = ''; keepAwake.value = on; }
 const onTouchQuery = (e) => { if (urlParams.touch !== 0 && urlParams.touch !== 1) touch.value = e.matches; };
 onMounted(() => {
   document.addEventListener('visibilitychange', handleVisibility);
+  document.addEventListener('keydown', handlePauseKey);
   if (touchQuery && touchQuery.addEventListener) touchQuery.addEventListener('change', onTouchQuery);
 });
 onUnmounted(() => {
   document.removeEventListener('visibilitychange', handleVisibility);
+  document.removeEventListener('keydown', handlePauseKey);
   if (touchQuery && touchQuery.removeEventListener) touchQuery.removeEventListener('change', onTouchQuery);
 });
 
@@ -212,14 +223,14 @@ onMounted(async () => {
   // Fetch channels
   await fetchChannels();
 
-  // Set initial channel from localStorage, Digitalis, or first channel
+  // Set initial channel from localStorage, PopTron, or first channel
   if (savedChannelId.value && channels.value.find(ch => ch.id === savedChannelId.value)) {
     await setChannel(savedChannelId.value);
   } else {
-    // Try to find Digitalis as the default
-    const digitalis = channels.value.find(ch => ch.id === 'digitalis');
-    if (digitalis) {
-      await setChannel('digitalis');
+    // PopTron is the default
+    const first = channels.value.find(ch => ch.id === 'poptron');
+    if (first) {
+      await setChannel('poptron');
     } else if (channels.value.length > 0) {
       await setChannel(channels.value[0].id);
     }
@@ -291,7 +302,7 @@ onMounted(() => {
       :key="audioKey"
       ref="audioPlayerRef"
       :cors="audioCors"
-      :resume="touch ? running : hasStarted"
+      :resume="touch ? running : hasStarted && !userPaused"
       @playing="handlePlaying"
       @cors-failed="handleCorsFailed"
       :stream-url="streamUrl"

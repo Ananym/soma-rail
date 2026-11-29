@@ -35,8 +35,23 @@
 // so they read as steps from a kilometre off. (xAt returns a shared object that the site functions
 // also move: copy what you need from it before calling anything that may lay out a site.)
 //
-// The beat: buildings, trees and lights answer it (beatKinds); people and animals flash
-// (MOVE.FLASH), boats and parked mopeds are rigid (MOVE.STILL), whatever rides the road rides.
+// The beat, in turns (never the whole view at once):
+//   plants     every palm, banana, bamboo clump and village tree (plant()) answers in a grove
+//              (kit grove()): palms and village trees on groups 0 and 2, bananas and bamboo on 1
+//              and 3 (two apart: never lit on the same beat), and which of its pair from a
+//              checkerboard of 6 m cells, so neighbours of a kind alternate; every splat of a plant
+//              (stem, culms, leaves, fronds) carries its one group. The mid band's far trees (a
+//              hamlet's ring, seen as single crowns) the same, through plant().
+//   lotus      each clump of pads and flowers in the ponds is one of the eight groups of a chorus
+//              (kit chorus()), as are the bundles of seedlings waiting on a dyke
+//   buildings  each house, shop, stilt house, temple, gate, market stall and family tomb is a chorus
+//              group of its own (houseOut), not a grove: their lit windows and signs are lights,
+//              which never hop, so a house on a grove would jump off its own lights on every beat
+//   lights     answer by themselves (beatKinds); the station and the kilns, each alone in its
+//              view, stay on the unison beat (beatKinds: KIND.BUILDING)
+// People and animals flash (MOVE.FLASH), boats and parked mopeds are rigid (MOVE.STILL), whatever
+// rides the road rides, the rain falls (MOVE.FALL). Still: the land, the water, and the forest mass
+// on the hills (emitForest, KIND.HEDGE): a continuous mass would breathe as one lump.
 //
 // Surreal dials (all 0 at level 0, so level 0 shows none of this):
 //   scale     giant lotus standing in the paddies and ponds
@@ -49,7 +64,7 @@ import { makeTerrain } from '../terrain.js';
 import {
   KIND, MOVE, makeOut, worldSeed, worldRng, cellsAround, detail, shade, jitter, mul3, mix3, smooth,
   clamp, lerp, quatYaw, quatMul, quatXTo, rotY, SUN, strut, blob, treeSplats, flightCell, flyBody, flyWing, Q_ID,
-  rideCell, FLY_CELL, broadleaf as kitBroadleaf,
+  rideCell, FLY_CELL, broadleaf as kitBroadleaf, grove, chorus,
 } from './kit.js';
 
 const PAL = {
@@ -126,6 +141,26 @@ function* built(out, what, wx, d, g) {
   if (log) log.push({ what, wx: Math.round(wx * 10) / 10, d: Math.round(d * 10) / 10, layer: out.ctx.layer, x0: out.ctx.x0, n: out.n - n0, skip: false, cut: false, over: Math.max(0, out.n - Math.max(n0, lim)) });
 }
 const inX = (ctx, wx, m = 0) => wx >= ctx.x0 - m && wx < ctx.x0 + ctx.length + m;
+// An out that tags every splat with one motion class, unless the splat names its own (a kiln's
+// smoke stays MOVE.VAPOUR, a flag MOVE.FLAG, a ladder MOVE.STILL). Cached per out and class; n and
+// limit pass through, so built() and the bands' prop limits see the one count.
+const moveOuts = new WeakMap();
+function tagOut(out, move) {
+  let byMove = moveOuts.get(out);
+  if (!byMove) { byMove = new Map(); moveOuts.set(out, byMove); }
+  let m = byMove.get(move);
+  if (m) return m;
+  m = (x, y, z, sx, sy, sz, r, g, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, mv = 0) => out(x, y, z, sx, sy, sz, r, g, b, o, qx, qy, qz, qw, kind, mv || move);
+  m.q = (x, y, z, sx, sy, sz, c, o, q, k) => m(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, k);
+  m.due = out.due; m.density = out.density; m.detailK = out.detailK; m.ctx = out.ctx;
+  m.left = () => out.left();
+  Object.defineProperty(m, 'n', { get: () => out.n });
+  Object.defineProperty(m, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
+  byMove.set(move, m);
+  return m;
+}
+// A building's beat: a chorus group of its own, from its seed (see "The beat" above).
+const houseOut = (out, seed) => tagOut(out, chorus((seed >>> 5) & 7));
 const pick = (list, r) => list[Math.min(list.length - 1, Math.floor(r() * list.length))];
 
 // Rotation whose local x axis is the unit vector a and local y axis b (made perpendicular to a).
@@ -1207,7 +1242,7 @@ function* kilns(ctx, out, W, dLo, dHi) {
 // Lotus in the ponds among the paddies: big round pads crowding the water, pink flowers standing
 // above them on their stems (drawn large: they stand 40 m and more out).
 const LOTCELL = 26;
-function* lotusPonds(ctx, out, W, dLo, dHi) {
+function* lotusPonds(ctx, out0, W, dLo, dHi) {
   for (const { i, wx0 } of cellsAround(ctx, LOTCELL, 10)) {
     const r = worldRng(ctx, 181, i);
     for (let t = 0; t < 4; t++) {
@@ -1217,6 +1252,7 @@ function* lotusPonds(ctx, out, W, dLo, dHi) {
       const p = paddyAt(W, wx, d);
       if (p.dyke || p.t !== PT.POND) continue;
       const y = W.H(wx, d) + 0.08, k = 1.6 * farK(d), lx = wx - ctx.x0;
+      const out = tagOut(out0, chorus(hashInts(W.ws, 183, i, t) & 7));   // the clump answers as one, in a chorus
       const n = 18 + Math.floor(r() * 14);
       for (let j = 0; j < n; j++) {
         const px = lx + (r() - 0.5) * 9, pd = d + (r() - 0.5) * 5, pr = (0.35 + 0.3 * r()) * k;
@@ -1230,7 +1266,7 @@ function* lotusPonds(ctx, out, W, dLo, dHi) {
         out(px, y + hh + 0.1 * k, -pd, 0.16 * k, 0.2 * k, 0.16 * k, 0.8, 0.44, 0.6, 1, 0, 0, 0, 1, KIND.TREE);
         out(px, y + hh + 0.22 * k, -pd, 0.08 * k, 0.1 * k, 0.08 * k, 0.8, 0.62, 0.72, 1, 0, 0, 0, 1, KIND.TREE);
       }
-      if (out.due()) yield;
+      if (out0.due()) yield;
     }
   }
 }
@@ -1238,7 +1274,7 @@ function* lotusPonds(ctx, out, W, dLo, dHi) {
 // ---------------------------------------------------------------------------------------------
 // Plants: bamboo, banana, areca and coconut palms, and the dark, wet broadleaf trees of the
 // villages (longan, jackfruit, banyan). function* (ctx, out, x, d, opts) with chunk-local x; opts
-// { rng, y, height, n }. All KIND.TREE, so they answer the beat (beatKinds).
+// { rng, y, height, n }. All KIND.TREE; plant() tags each with its grove group (see "The beat").
 // ---------------------------------------------------------------------------------------------
 const LEAF = { bamboo: [0.26, 0.42, 0.14], bambooLit: [0.4, 0.54, 0.2], culm: [0.38, 0.46, 0.2], banana: [0.3, 0.5, 0.14], palm: [0.2, 0.36, 0.12], tree: [0.1, 0.24, 0.09], treeLit: [0.2, 0.36, 0.12], bark: [0.22, 0.18, 0.14] };
 // Bamboo: culms arching out of a dense clump, feathery sprays hanging from them (after karst.js).
@@ -1370,7 +1406,10 @@ function farTree(out, x, y, d, H, r, c = LEAF.tree) {
 }
 // One plant of a kind ('bamboo' | 'banana' | 'areca' | 'coconut' | 'tree'), at distance d; far off
 // (beyond 260 m) every kind is a far tree of its shape.
-function* plant(ctx, out, kindName, x, d, y, r, scale = 1) {
+const PLANT_PAIR = { areca: 0, coconut: 0, tree: 0, banana: 1, bamboo: 1 };
+function* plant(ctx, out0, kindName, x, d, y, r, scale = 1) {
+  const wx = ctx.x0 + x, flip = (Math.floor(wx / 6) + Math.floor(d / 6)) & 1;
+  const out = tagOut(out0, grove(PLANT_PAIR[kindName] + 2 * flip));
   if (d > 260) {
     const H = (kindName === 'banana' ? 4 : kindName === 'areca' ? 12 : kindName === 'coconut' ? 12 : 10) * scale;
     farTree(out, x, y, d, H, r, kindName === 'bamboo' ? LEAF.bamboo : kindName === 'banana' ? LEAF.banana : kindName === 'tree' ? LEAF.tree : LEAF.palm);
@@ -1581,7 +1620,8 @@ function roadPlant(W, i) {
 // ---------------------------------------------------------------------------------------------
 function templeOf(t) { return t.kind === 'church' ? church : t.kind === 'dinh' ? dinh : pagoda; }
 function* drawHouse(ctx, out, h, night) {
-  const g = h.type === 'tube' ? tubeHouse(ctx, out, h, night) : h.type === 'shop' ? tinShop(ctx, out, h, night) : tiledHouse(ctx, out, h, night);
+  const o = houseOut(out, h.seed);
+  const g = h.type === 'tube' ? tubeHouse(ctx, o, h, night) : h.type === 'shop' ? tinShop(ctx, o, h, night) : tiledHouse(ctx, o, h, night);
   yield* built(out, h.type, h.wx, h.d, g);
 }
 function* drawPlant(ctx, out, p, W) {
@@ -1594,8 +1634,8 @@ function* villages(ctx, out, W, dLo, dHi, night) {
     const v = village(W, i);
     if (!v || v.cx + v.half + 40 < ctx.x0 || v.cx - v.half - 40 > ctx.x0 + L) continue;
     note('village', v.cx, v.rd0);
-    if (v.temple && v.temple.d >= dLo && v.temple.d < dHi && inX(ctx, v.temple.wx, 30)) { note(v.temple.kind, v.temple.wx, v.temple.d); yield* built(out, v.temple.kind, v.temple.wx, v.temple.d, templeOf(v.temple)(ctx, out, v.temple, night)); }
-    if (v.gate && v.gate.d >= dLo && v.gate.d < dHi && inX(ctx, v.gate.wx, 6)) { note('gate', v.gate.wx, v.gate.d); yield* built(out, 'gate', v.gate.wx, v.gate.d, gate(ctx, out, v.gate)); }
+    if (v.temple && v.temple.d >= dLo && v.temple.d < dHi && inX(ctx, v.temple.wx, 30)) { note(v.temple.kind, v.temple.wx, v.temple.d); yield* built(out, v.temple.kind, v.temple.wx, v.temple.d, templeOf(v.temple)(ctx, houseOut(out, v.temple.seed), v.temple, night)); }
+    if (v.gate && v.gate.d >= dLo && v.gate.d < dHi && inX(ctx, v.gate.wx, 6)) { note('gate', v.gate.wx, v.gate.d); yield* built(out, 'gate', v.gate.wx, v.gate.d, gate(ctx, houseOut(out, v.gate.seed), v.gate)); }
     if (v.market && v.market.d >= dLo && v.market.d < dHi && inX(ctx, v.market.wx, 24)) { note('market', v.market.wx, v.market.d); yield* built(out, 'market', v.market.wx, v.market.d, market(ctx, out, W, v.market, night)); }
     for (const h of v.houses) if (h.d >= dLo && h.d < dHi && inX(ctx, h.wx, h.w)) yield* drawHouse(ctx, out, h, night);
     for (const p of v.plants) if (p.d >= dLo && p.d < dHi && inX(ctx, p.wx, 8)) yield* drawPlant(ctx, out, p, W);
@@ -1610,20 +1650,20 @@ function* hamlets(ctx, out, W, dLo, dHi, night) {
     note('hamlet', h.cx, h.dc);
     for (const p of h.plants) if (p.d >= dLo && p.d < dHi && inX(ctx, p.wx, 8)) yield* drawPlant(ctx, out, p, W);
     for (const hs of h.houses) if (hs.d >= dLo && hs.d < dHi && inX(ctx, hs.wx, hs.w)) yield* drawHouse(ctx, out, hs, night);
-    if (h.temple && h.temple.d >= dLo && h.temple.d < dHi && inX(ctx, h.temple.wx, 30)) { note(h.temple.kind, h.temple.wx, h.temple.d); yield* built(out, h.temple.kind, h.temple.wx, h.temple.d, templeOf(h.temple)(ctx, out, h.temple, night)); }
+    if (h.temple && h.temple.d >= dLo && h.temple.d < dHi && inX(ctx, h.temple.wx, 30)) { note(h.temple.kind, h.temple.wx, h.temple.d); yield* built(out, h.temple.kind, h.temple.wx, h.temple.d, templeOf(h.temple)(ctx, houseOut(out, h.temple.seed), h.temple, night)); }
   }
 }
 function* tombsDraw(ctx, out, W, dLo, dHi) {
   for (const { i } of cellsAround(ctx, TOMBCELL, 10)) {
     const t = tombs(W, i);
     if (!t || t.d < dLo || t.d >= dHi || !inX(ctx, t.wx, 8)) continue;
-    yield* built(out, 'tombs', t.wx, t.d, tombGroup(ctx, out, W, t, i));
+    yield* built(out, 'tombs', t.wx, t.d, tombGroup(ctx, houseOut(out, hashInts(W.ws, 123, i)), W, t, i));
   }
 }
 function* tombGroup(ctx, out, W, t, i) {
   {
     const x = t.wx - ctx.x0, s = bs(out, t.d, 1.2), rr = makeRng(hashInts(W.ws, 122, i));
-    out(x, t.y + 0.1, -t.d, t.list.length * 1.4 + 1, 0.4, 2.2, 0.26, 0.34, 0.14, 1, 0, 0, 0, 1, KIND.GROUND);
+    out(x, t.y + 0.1, -t.d, t.list.length * 1.4 + 1, 0.4, 2.2, 0.26, 0.34, 0.14, 1, 0, 0, 0, 1, KIND.GROUND, MOVE.STILL);   // (the plot's turf: not in the tombs' chorus)
     for (const g of t.list) {
       const gx = x + g.dx, gz = -(t.d + g.dz);
       yield* front(out, gx - 0.6, t.y + 0.2, gz + 0.6, 1.2, g.h, s, () => faceTone(g.col, 0, 1), KIND.BUILDING, rr);
@@ -1641,7 +1681,7 @@ function* stiltsDraw(ctx, out, W, dLo, dHi, night) {
     for (const h of g.list) {
       if (h.d < dLo || h.d >= dHi || !inX(ctx, h.wx, 10)) continue;
       note('stilt', h.wx, h.d);
-      yield* built(out, 'stilt', h.wx, h.d, stiltHouse(ctx, out, h, night));
+      yield* built(out, 'stilt', h.wx, h.d, stiltHouse(ctx, houseOut(out, h.seed), h, night));
       const r = makeRng(h.seed ^ 77);
       yield* plant(ctx, out, h.plant, h.wx - ctx.x0 + (r() < 0.5 ? -1 : 1) * (h.w * 0.5 + 3), h.d + 3, W.H(h.wx, h.d + 3), r);
     }
@@ -1665,6 +1705,56 @@ function* roadPlants(ctx, out, W, dLo, dHi) {
     if (p && p.d >= dLo && p.d < dHi && inX(ctx, p.wx, 8)) yield* drawPlant(ctx, out, p, W);
   }
 }
+// Trees in the valley stretches: bamboo clumps, bananas and trees growing on the steep bank below
+// the road's shelf (their crowns rise over its edge), out on the valley floor and up the terraced
+// far side (on the bunds and by the paths, as they do round Mu Cang Chai), in ones and twos. They
+// are what answers the beat in the valley: without them the view was the shelf, the drop and
+// terraces under forest mass, and nothing in it but a few people moved on any beat. Drawn through
+// plant(), so each is in its grove (and beyond 260 m one of plant()'s far trees). Placed from
+// world cells, so every band draws the same ones; one whose top the shelf's edge hides is skipped.
+const VTCELL = 26;
+function* valleyTrees(ctx, out, W, dLo, dHi) {
+  for (const { i, wx0 } of cellsAround(ctx, VTCELL, 10)) {
+    const r = makeRng(hashInts(W.ws, 191, i));
+    const x = xAt(W, wx0 + VTCELL / 2), v = x.v, dA = x.dA, dB = x.dB, ft = x.ft, rc = x.rc, rw = x.rw;
+    if (v < 0.5 || r() > 0.85) continue;
+    const n = 1 + Math.floor(r() * 2.6);
+    for (let j = 0; j < n; j++) {
+      // (nearly half on the bank, a fifth on the floor, the rest up the terraces)
+      const z = r(), u = r();
+      // (on the bank only its upper part, where a crown clears the shelf's edge; bamboo most of all)
+      const wx = wx0 + VTCELL * r(), d = z < 0.45 ? dA + 8 + u * Math.min(24, dB - dA - 14) : z < 0.65 ? dB + 15 + u * (ft - dB - 15) : ft + 10 + Math.pow(u, 1.3) * 650;
+      const k = z < 0.45 ? pick(['bamboo', 'bamboo', 'banana', 'tree', 'areca'], r) : pick(['bamboo', 'tree', 'tree', 'bamboo', 'banana', 'areca'], r);
+      const pr = makeRng(hashInts(W.ws, 192, i, j));
+      if (d < dLo || d >= dHi || !inX(ctx, wx, 8)) continue;
+      if (Math.abs(d - rc) < rw / 2 + 8) continue;                         // not in the river
+      const y = W.H(wx, d);
+      if (y > cloudBase(W, wx) - 20) continue;                             // nor up in the cloud
+      if ((y + 7 - CAMY) / d < (W.H(wx, dA) - CAMY) / dA) continue;        // nor where the shelf hides it
+      yield* plant(ctx, out, k, wx - ctx.x0, d, y - 0.1, pr);
+      // up the terraces, where a tree is a few pixels, it stands with two or three more round it
+      // (a far tree is two splats: a clump costs nothing, and a lone dot answering showed nothing)
+      if (z >= 0.65) for (let m = 0, nm = 2 + Math.floor(pr() * 3); m < nm; m++) {
+        const mx = wx + (pr() - 0.5) * 22, md = d + (pr() - 0.5) * 16, mk = pick(['bamboo', 'tree', 'tree', 'areca'], pr);
+        if (md < dLo || md >= dHi || !inX(ctx, mx, 8)) continue;
+        const my = W.H(mx, md);
+        if (my < cloudBase(W, mx) - 20) yield* plant(ctx, out, mk, mx - ctx.x0, md, my - 0.1, pr);
+      }
+    }
+  }
+  // and more on the bank, where a crown is big in the window (one in about every 30 m)
+  if (dLo > 120 || dHi < 50) return;
+  for (const { i, wx0 } of cellsAround(ctx, 15, 10)) {
+    const r = makeRng(hashInts(W.ws, 193, i));
+    const x = xAt(W, wx0 + 7.5), v = x.v, dA = x.dA, dB = x.dB;
+    if (v < 0.5 || r() > 0.5) continue;
+    const wx = wx0 + 15 * r(), d = dA + 8 + r() * Math.min(22, dB - dA - 14), k = pick(['bamboo', 'bamboo', 'banana', 'banana', 'tree', 'areca'], r);
+    if (d < dLo || d >= dHi || !inX(ctx, wx, 8)) continue;
+    const y = W.H(wx, d);
+    if ((y + 7 - CAMY) / d < (W.H(wx, dA) - CAMY) / dA) continue;
+    yield* plant(ctx, out, k, wx - ctx.x0, d, y - 0.1, makeRng(hashInts(W.ws, 194, i)));
+  }
+}
 // The market: stalls under tarpaulins of every colour on bamboo poles, the produce heaped on
 // trays (greens, fruit, chillies), sellers in conical hats squatting among them.
 function* market(ctx, out, W, m, night) {
@@ -1675,7 +1765,8 @@ function* market(ctx, out, W, m, night) {
     const tx = x - 17 + k * 5.6 + (r() - 0.5), td = m.d + 1.5 + r() * 9, tw = 4 + r() * 1.5, tdp = 3.2 + r(), th = 2.4 + 0.4 * r();
     const c = pick(TARPS, r), y = m.y;
     const tilt = 0.5, sl = Math.hypot(tdp, tilt);
-    yield* panel(out, [tx - tw / 2, y + th + tilt, -(td + tdp)], [1, 0, 0], [0, -tilt / sl, tdp / sl], tw, sl, s, () => soft(c, 0.7), KO, r, 0.1);
+    // each stall's tarpaulin a chorus group of its own (its poles, trays and fringe keep theirs)
+    yield* panel(tagOut(out, chorus((k * 3 + (m.seed >>> 5)) & 7)), [tx - tw / 2, y + th + tilt, -(td + tdp)], [1, 0, 0], [0, -tilt / sl, tdp / sl], tw, sl, s, () => soft(c, 0.7), KO, r, 0.1);
     for (let j = 0; j < 3; j++) out(tx - tw / 2 + (j + 0.5) * tw / 3, y + th - 0.1, -td + 0.05, tw / 6, 0.14, 0.04, c[0] * 0.9, c[1] * 0.9, c[2] * 0.9, 1, 0, 0, 0, 1, KO, MOVE.FLAG);
     for (const ex of [tx - tw / 2 + 0.2, tx + tw / 2 - 0.2]) bar(out, ex, y, -td, ex, y + th, -td, Math.max(0.05, thin(m.d)), [0.5, 0.44, 0.28], 2, KIND.BUILDING, MOVE.STILL);
     // the trays of produce and a seller
@@ -2091,7 +2182,7 @@ function* life(ctx, out, W, dLo, dHi) {
         for (let j = 1; j <= 4; j++) for (const vv of [-0.35, 0.35]) { const q = f.P(0.75 + j * 0.42, 0, vv); out(q[0], y + 0.16, q[2], 0.07 * pk, 0.15, 0.07 * pk, 0.34, 0.56, 0.18, 1, 0, 0, 0, 1, KIND.GROUND); }
       }
       // the bundles of seedlings waiting on the dyke
-      for (let k = 0; k < 4; k++) out(lx + (r() - 0.5) * 8, y + 0.2, -(d + 3 + r() * 2), 0.35, 0.25, 0.35, 0.3, 0.52, 0.16, 1, 0, 0, 0, 1, KIND.TREE);
+      for (let k = 0; k < 4; k++) out(lx + (r() - 0.5) * 8, y + 0.2, -(d + 3 + r() * 2), 0.35, 0.25, 0.35, 0.3, 0.52, 0.16, 1, 0, 0, 0, 1, KIND.TREE, chorus(k * 3));
     } else if ((pt === PT.WATER || pt === PT.MUD) && w < 0.62) {
       note('plough', wx, d);
       const wade = 0.22, yaw = side();
@@ -2273,7 +2364,7 @@ function* streams(ctx, out, W, dLo, dHi) {
 // (Rain falling upward was asked for, but the shader's fall only runs downward, so it is not drawn.)
 // ---------------------------------------------------------------------------------------------
 const LOTUSCELL = 260;
-function* giantLotus(ctx, out, W, dLo, dHi, amount) {
+function* giantLotus(ctx, out0, W, dLo, dHi, amount) {
   for (const { i } of cellsAround(ctx, LOTUSCELL, 40)) {
     const r = makeRng(hashInts(W.ws, 401, i));
     if (r() > 0.55 * amount) continue;
@@ -2282,7 +2373,7 @@ function* giantLotus(ctx, out, W, dLo, dHi, amount) {
     if (d < dLo || d >= dHi || !inX(ctx, wx, 20)) continue;
     note('lotus', wx, d);
     const y0 = W.H(wx, d), H = (16 + 16 * r()) * (0.6 + 0.5 * amount), lx = wx - ctx.x0;
-    const K = KIND.SURREAL, stem = [0.24, 0.42, 0.14];
+    const K = KIND.SURREAL, stem = [0.24, 0.42, 0.14], out = tagOut(out0, grove(2 * (i & 1)));   // in turns, one and the next
     const sw = (r() - 0.5) * 0.15;
     bar(out, lx, y0, -d, lx + sw * H, y0 + H, -d, Math.max(0.25, H * 0.02), stem, 6, K);
     // a great pad, tilted a little, on its own stem
@@ -2303,7 +2394,7 @@ function* giantLotus(ctx, out, W, dLo, dHi, amount) {
       out(cx, cy, cz, pl * 0.32, pl * 0.62, Math.max(0.05, pl * 0.06), c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], K);
     }
     out(fx, fy + pl * 0.45, -d, pl * 0.3, pl * 0.18, pl * 0.3, 0.8, 0.7, 0.2, 1, 0, 0, 0, 1, K);
-    if (out.due()) yield;
+    if (out0.due()) yield;
   }
 }
 // Stairs: tread on tread rising off a hilltop and on into the cloud, each a level slab of water or
@@ -2533,6 +2624,7 @@ function* near(ctx0, emit) {
   yield* lotusPonds(ctx, out, W, lo, 200);
   yield* polesDraw(ctx, out, W, lo, hi, night);
   yield* roadPlants(ctx, out, W, lo, hi);
+  yield* valleyTrees(ctx, out, W, lo, hi);
   yield* streams(ctx, out, W, lo, hi);
   note('near props %', ctx.x0, 100 * out.n / ctx.count);
   out.limit = Infinity;
@@ -2559,6 +2651,7 @@ function* mid(ctx0, emit) {
   yield* hamlets(ctx, out, W, lo, hi, night);
   yield* stiltsDraw(ctx, out, W, lo, hi, night);
   yield* kilns(ctx, out, W, lo, hi);
+  yield* valleyTrees(ctx, out, W, lo, 1800);
   note('mid props %', ctx.x0, 100 * out.n / ctx.count);
   out.limit = Infinity;
   yield* cloudCap(ctx, out, W, ctx.zNear, ctx.zFar, 110, 0.12, 0.8);
@@ -2586,9 +2679,11 @@ export const monsoonBiome = {
   shares: { trackside: 0.17, near: 0.46, mid: 0.28, far: 0.09 },
   // day and dusk under cloud; never night (the rain needs light to be seen)
   slots: { dawn: 0.12, day: 0.5, dusk: 0.38, night: 0 },
-  // Buildings, trees and lights answer the beat; people and animals flash (MOVE.FLASH); boats and
-  // vehicles tag their own splats MOVE.STILL. The land, the forest mass and the water stay still.
-  beatKinds: [KIND.BUILDING, KIND.TREE, KIND.LIGHT],
+  // Plants answer in turns (grove), buildings and lotus in a chorus, every one tagged by hand (see
+  // "The beat" at the top); by kind, only lights and the few buildings left untagged (the station,
+  // the kilns). People and animals flash (MOVE.FLASH); boats and vehicles tag their own splats
+  // MOVE.STILL. The land, the forest mass and the water stay still.
+  beatKinds: [KIND.BUILDING, KIND.LIGHT],
   sky: { overcast: 1 },
   generators: { trackside, near, mid, far },
 };

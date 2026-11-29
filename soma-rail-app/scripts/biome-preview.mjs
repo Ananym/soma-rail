@@ -58,6 +58,21 @@ for (const layer of LAYERS) {
     };
     const emit = (x, y, z, sx, sy, sz, r, g, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = 10, mv = 0) => {
       const cls = mv & 15, grp = (mv >> 4) & 3;
+      // a vehicle's body (kit.js trafficBody): the shader shows a marker only where a vehicle is. Here
+      // every other 48 m cell of the lane holds one, standing still: a car, or a lorry in lane 2.
+      if (cls >= 2 && cls <= 4 && b > 0.9 && r < 0.5) {
+        const wxb = x0 + x, cell = Math.floor(wxb / 48), fb = (wxb / 48 - cell - 0.5) * 48, part = Math.round(sz * 50);
+        const lorry = cls === 4 && cell % 4 === 0, halfL = lorry ? 6.5 : 2.1;
+        if (cell % 2) return;
+        const show = part === 1 ? Math.abs(fb) < halfL : part === 2 ? (lorry ? fb > halfL - 2.4 && fb < halfL : fb > -1.5 && fb < 0.55)
+          : part === 3 ? lorry && fb > -halfL && fb < halfL - 2.9 : Math.abs(Math.abs(fb) - (halfL - 1)) < 0.6;
+        if (!show) return;
+        const h1 = Math.abs(Math.sin(cell * 12.9898) * 43758.5453) % 1, h2 = Math.abs(Math.sin(cell * 78.233) * 43758.5453) % 1;
+        const paint = [0.25 + 0.4 * h1, 0.25 + 0.4 * h2, 0.3 + 0.3 * ((h1 + h2) % 1)];
+        const c = part === 2 && !lorry ? [0.05, 0.06, 0.08] : part === 3 ? [0.62, 0.62, 0.6] : part === 4 ? [0.03, 0.03, 0.03] : paint;
+        splats.push([x0 + x, y, z, sx, sy, 0.85, Math.min(0.95, c[0] * 2.6), Math.min(0.95, c[1] * 2.6), Math.min(0.95, c[2] * 2.6), 1, qx, qy, qz, qw]);
+        return;
+      }
       // (as sparkPatch.js lights tree group g: fract(g / 4 + beatSeq * 0.382) <= 0.4)
       if (BSEQ != null && (cls === 6 || (cls === 15 && ((grp * 0.25 + BSEQ * 0.382) % 1) <= 0.4))) { sx *= 1.42; sy *= 1.42; sz *= 1.42; y += 0.3 * sy; }
       if (TAGS) { const t = cls === 15 ? [[0.95, 0.25, 0.15], [0.95, 0.47, 0.43], [0.95, 0.69, 0.71], [0.95, 0.91, 0.99]][grp] : cls === 13 ? [0.2, 0.2, 0.2] : null; if (t) { r = t[0]; g = t[1]; b = t[2]; } else { r *= 0.3; g *= 0.3; b *= 0.3; } }

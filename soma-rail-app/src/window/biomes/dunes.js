@@ -10,8 +10,9 @@
 //     sharp brink and a steep slip face, on top of the shared terrain;
 //   - oases, dry wadis, black gravel plateaus (hamada) and, in some stretches, a far rock range
 //     (jebel), which flatten, cut or replace the sand where they are;
-//   - the places (caravans, camps, herds, forts, towns, tracks: placesIn), the animals (wildIn)
-//     and the cacti (cactiIn), each a layer of world cells of its own.
+//   - the places (caravans, camps, herds, forts, towns, tracks: placesIn), the animals (wildIn),
+//     the cacti (cactiIn) and the landmarks of the open sand (palm clumps in the hollows, stacks of
+//     rock, saints' tombs, dust devils: landmarksIn), each a layer of world cells of its own.
 // People, animals and what they build are drawn larger than life (BIG) and stand near the line:
 // at life size and 170 m a camel was 16 px tall beside a 15 m palm.
 // `surface()` gives height, slope and material at any world point, so the ground fill of every
@@ -24,6 +25,16 @@
 // The dune evaluation reports which side of the brink a point is on and the slope is taken on that
 // side only, so the crest is never smeared by a disc straddling it.
 //
+// The beat (the owner: "stronger beat magnitude? Everything should beat"): beatGain 1.5, and
+// everything the biome draws answers in its own way, in turns rather than all together. Palms,
+// acacias, tamarisks, scrub, tussocks and cacti, houses, tents, wells, forts, towns, tombs and
+// rocks are kit grove() groups (gPair / gAny below: neighbours of one kind never lit together);
+// small things by the dozen (stones and tufts by the line, scrub up the dune flanks, glints on the
+// crests, graves) are chorus() groups; people and animals FLASH; the lorry is STILL; flags and tent
+// curtains FLAG; smoke, dust, spindrift and dust devils VAPOUR. The dead tree under the vultures is
+// MOVE.BEAT (a grove's hop would lift it off the perched birds). The sand never swells. beatKinds
+// stays as a net for any TREE or BUILDING splat left untagged (there should be none).
+//
 // Surreal dials (all 0 at level 0, so level 0 shows none of this):
 //   scale     a dune of impossible height whose crest curls over like a breaking wave; a perfect
 //             sphere of stone resting on the sand
@@ -34,7 +45,7 @@ import { makeRng } from '../rng.js';
 import { makeTerrain } from '../terrain.js';
 import {
   KIND, MOVE, strut, makeOut, worldSeed, worldRng, worldHash, cellsAround, stick, blob, wires, lamp, detail, treeSplats,
-  flightCell, flyBody, flyWing, FLIGHT, facetRock,
+  flightCell, flyBody, flyWing, FLIGHT, facetRock, grove, chorus,
   jitter, mul3, mix3, shade, smooth, clamp, lerp, quatYaw, quatRoll, quatPitch, quatMul, quatUpTo, norm3, rotY, Q_ID, SUN,
 } from './kit.js';
 import { telegraphPole } from './saltflat.js';
@@ -539,7 +550,9 @@ function oasisFloor(W, o, wx, d) {
 // Crest lines: a thin row of lit splats along the brink of every dune of family `fi` in the band,
 // so the knife edge between the glowing flank and the shadowed one stays crisp at any budget.
 // Walks each ridge along its crest coordinate v and solves for the brink, all in world terms.
-function* crestLines(ctx, out, W, fi, dLo, dHi, n) {
+//   extra: { glint, drift } also draws glints of light along the lit side of the brink (a chorus)
+//   and spindrift off the sharpest crests (see "Life in the open sand")
+function* crestLines(ctx, out, W, fi, dLo, dHi, n, extra = null) {
   const F = W.fams[fi];
   const M = 40 + 0.05 * dHi;
   const xs = [ctx.x0 - M, ctx.x0 + ctx.length + M], ds = [dLo, dHi];
@@ -607,6 +620,27 @@ function* crestLines(ctx, out, W, fi, dLo, dHi, n) {
         if (d > 700) cs = mix3(cs, C.sandFar, smooth(700, 9000, d) * 0.45);
         const lo = Math.min(sOff, 0.25 * F.SL * H);
         out(wx + F.ca * lo * 0.9 - ctx.x0, y - lo * 0.62, -(d + F.sa * lo * 0.9), Math.min(dv * 0.6, 2.5 * lo), Math.max(0.02, w * 0.2), lo * 0.8, cs[0], cs[1], cs[2], 1, qs[0], qs[1], qs[2], qs[3], KIND.GROUND);
+      }
+      if (extra) {
+        const hh = hashInts(F.seed, 9, Math.round(wx), Math.round(d)), u1 = (hh & 1023) / 1023, u2 = ((hh >>> 10) & 1023) / 1023;
+        // a glint of light just upwind of the brink, on the lit flank, answering in a chorus
+        if (extra.glint && u1 < 0.22 && d < 300) {
+          const o = 0.5 + 0.012 * d, gx = wx - F.ca * o, gd = d - F.sa * o, gs = Math.max(0.06, detail(out, gd, 0.5));
+          const yg = heightAt(W, gx, gd);
+          // (at rest barely paler than the lit sand, so between beats it is not a speck; on its beat
+          // it swells and brightens past white: a flash of sun off the crest)
+          out(gx - ctx.x0, yg + gs * 0.4, -gd, gs * 1.6, gs * 0.45, gs, 0.8, 0.73, 0.57, 1, q[0], q[1], q[2], q[3], KIND.OTHER, chorus((hh >>> 20) & 7));
+        }
+        // spindrift: sand smoking off the sharpest crests, downwind and a little up, in patches
+        // along a crest (a stretch of ridge where the wind is up), sparse
+        if (extra.drift && u2 < 0.4 && H > (fi === 1 ? 6 : 45) && noise1(v / (fi === 1 ? 260 : 1400), F.seed + 77) > 0.64) {
+          const Ls = (1.5 + 0.06 * H) * (1 + 0.004 * d) * (0.7 + 0.6 * u1);
+          const dx = F.ca, dd = F.sa, l = Math.hypot(dx, 0.22, dd), qd = quatXTo(dx / l, 0.22 / l, -dd / l);
+          for (let j = 0; j < 2; j++) {
+            const t = 0.35 + 0.75 * j, c = mix3([0.8, 0.7, 0.55], [0.8, 0.76, 0.66], 0.4 * j);
+            out(wx + dx * Ls * t - ctx.x0, y + 0.2 + Ls * 0.22 * t, -(d + dd * Ls * t), Ls * 0.55, 0.04 * Ls + 0.0015 * d, 0.1 * Ls, c[0], c[1], c[2], 0.22 - 0.08 * j, qd[0], qd[1], qd[2], qd[3], KIND.OTHER, MOVE.VAPOUR);
+          }
+        }
       }
       if (out.due()) yield;
     }
@@ -728,8 +762,10 @@ function* panel(out, o, e, f, U, V, s, colorAt, q, kind, rng, opacity = 1) {
 
 // A date palm: a tall, slightly curved trunk ringed by old leaf bases and a crown of long arching
 // fronds, the old ones drooping, now and then a skirt of dead fronds and bunches of dates.
-//   opts: { height, y, rng, n (splats), lean, leanA, fronds, kind, wrong (0..1, the logic dial) }
+//   opts: { height, y, rng, n (splats), lean, leanA, fronds, kind, wrong (0..1, the logic dial),
+//           move (a motion class for every splat of the palm: its grove group) }
 export function* datePalm(ctx, out, x, d, opts = {}) {
+  if (opts.move) out = mv(out, opts.move);
   const rng = opts.rng || ctx.rng;
   const H = opts.height || 11;
   const y0 = opts.y != null ? opts.y : gy(ctx, x, d) - 0.2;
@@ -808,8 +844,10 @@ export function palmSplats(out, d, H) {
 //   opts: { w (along the track), depth, h, wall, yaw, rng, s, y, windows (true/false/'slits'),
 //           door (true/false/'gate'), parapet (m), beams, lit (0..1 share of lit windows), kind,
 //           mag (the whole house, doors and windows too, drawn this many times life size about
-//           the middle of its base; w, depth, h and s (the final splat size) stay as given) }
+//           the middle of its base; w, depth, h and s (the final splat size) stay as given),
+//           move (a motion class for every splat: its grove group) }
 export function* mudHouse(ctx, out, x, d, opts = {}) {
+  if (opts.move) out = mv(out, opts.move);
   const rng = opts.rng || ctx.rng;
   const w = opts.w || 8, dep = opts.depth || 6, h = opts.h || 3.6;
   const yaw = opts.yaw || 0, q = quatYaw(yaw);
@@ -922,8 +960,8 @@ export function* mudTower(ctx, out, x, d, opts = {}) {
   const h = opts.h || 14, w = opts.w || 3;
   const wall = opts.wall || C.mud[1], mag = opts.mag || 1;
   const y = opts.y != null ? opts.y : lowGround(ctx, x, d, w * mag / 2) - 0.3;
-  yield* mudHouse(ctx, out, x, d, { w, depth: w, h, wall, rng, y, windows: 'slits', door: false, parapet: 0.5, beams: false, lit: opts.lit, s: opts.s, kind: opts.kind, mag });
-  yield* mudHouse(ctx, out, x, d, { w: w * 0.62, depth: w * 0.62, h: 2.0, wall: mul3(wall, 1.03), rng, y: y + (h + 0.6) * mag, windows: false, door: false, parapet: 0.2, beams: false, s: opts.s, kind: opts.kind, mag });
+  yield* mudHouse(ctx, out, x, d, { w, depth: w, h, wall, rng, y, windows: 'slits', door: false, parapet: 0.5, beams: false, lit: opts.lit, s: opts.s, kind: opts.kind, mag, move: opts.move });
+  yield* mudHouse(ctx, out, x, d, { w: w * 0.62, depth: w * 0.62, h: 2.0, wall: mul3(wall, 1.03), rng, y: y + (h + 0.6) * mag, windows: false, door: false, parapet: 0.2, beams: false, s: opts.s, kind: opts.kind, mag, move: opts.move });
 }
 
 // A walled compound: a mud wall round a yard with a gateway, houses inside along the back wall.
@@ -933,11 +971,13 @@ function* compound(ctx, out, x, d, rng, opts = {}) {
   const y = lowGround(ctx, x, d + mag * dep / 2, mag * w / 2, mag * dep / 2 + 0.5) - 0.3;     // the lowest ground under the yard
   if (mag !== 1) out = magOut(out, x, y, -d, mag);
   const nh = 1 + Math.floor(rng() * 3);
+  // the beat: the wall on one group, the houses inside on the two groups beside it, in turn
+  const g = opts.g || 0;
   for (let k = 0; k < nh; k++) {
-    yield* mudHouse(ctx, out, x - w / 2 + (k + 0.5) * w / nh, d + dep * 0.75, { w: w / nh - 1.5, depth: 5, h: 3.4 + 2.5 * rng(), wall: C.mud[Math.floor(rng() * C.mud.length)], rng, y, lit: opts.lit, s: opts.s });
+    yield* mudHouse(ctx, out, x - w / 2 + (k + 0.5) * w / nh, d + dep * 0.75, { w: w / nh - 1.5, depth: 5, h: 3.4 + 2.5 * rng(), wall: C.mud[Math.floor(rng() * C.mud.length)], rng, y, lit: opts.lit, s: opts.s, move: grove(g + 1 + 2 * (k & 1)) });
   }
-  yield* mudHouse(ctx, out, x, d, { w, depth: 0.6, h: 2.5, wall, rng, y, windows: false, door: 'gate', parapet: 0.12, beams: false, s: opts.s });
-  for (const sg of [-1, 1]) yield* mudHouse(ctx, out, x + sg * (w / 2 - 0.3), d + dep / 2, { w: 0.6, depth: dep, h: 2.5, wall, rng, y, windows: false, door: false, parapet: 0.12, beams: false, s: opts.s });
+  yield* mudHouse(ctx, out, x, d, { w, depth: 0.6, h: 2.5, wall, rng, y, windows: false, door: 'gate', parapet: 0.12, beams: false, s: opts.s, move: grove(g) });
+  for (const sg of [-1, 1]) yield* mudHouse(ctx, out, x + sg * (w / 2 - 0.3), d + dep / 2, { w: 0.6, depth: dep, h: 2.5, wall, rng, y, windows: false, door: false, parapet: 0.12, beams: false, s: opts.s, move: grove(g) });
 }
 
 // An `out` that tags every splat with a motion class (kit.js MOVE): out.q and kit strut() have no
@@ -948,8 +988,30 @@ function withMove(out, move) {
   m.due = out.due; m.left = out.left; m.density = out.density; m.detailK = out.detailK; m.ctx = out.ctx;
   Object.defineProperty(m, 'n', { get: () => out.n });
   Object.defineProperty(m, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
+  m.raw = out.raw || out;           // (shadows on the sand go through this: they never answer the beat)
   return m;
 }
+// The same, cached per `out` and motion class, for props drawn by the hundred (bushes, stones).
+const mvCache = new WeakMap();
+function mv(out, move) {
+  if (!move) return out;
+  let M = mvCache.get(out);
+  if (!M) { M = new Map(); mvCache.set(out, M); }
+  let m = M.get(move);
+  if (!m) { m = withMove(out, move); M.set(move, m); }
+  return m;
+}
+const rawOf = (o) => o.raw || o;
+// The beat, in turns (kit.js grove / chorus; see the header). Each thing takes its group from its
+// world position, so a thing on a chunk border answers alike in both chunks, and neighbours of
+// one kind take one or the other at random. gPair(base): one of the two groups base and base + 2,
+// which are never lit on the same beat (palms, tamarisk and organ pipes take 0/2; acacias, scrub,
+// saguaros take 1/3). gAny: any of the four (buildings, tents, rocks: mixed kinds already
+// contrast). gChorus: one of the eight chorus groups (small things by the dozen).
+const bh = (salt, wx, d) => hashInts(salt, Math.round(wx * 2), Math.round(d * 2));
+const gPair = (base, salt, wx, d) => grove(base + 2 * ((bh(salt, wx, d) >>> 7) & 1));
+const gAny = (salt, wx, d) => grove((bh(salt, wx, d) >>> 7) & 3);
+const gChorus = (salt, wx, d) => chorus((bh(salt, wx, d) >>> 7) & 7);
 // An `out` that magnifies whatever is drawn through it by k about the fixed point (ax, ay, az):
 // positions move out from the point and every splat grows by k, so a prop written in life-size
 // metres comes out larger than life with its proportions kept. detail() through it gives splats k
@@ -968,7 +1030,7 @@ function magOut(out, ax, ay, az, k, move) {
 // How much larger than life things are drawn. A camel at life size is 16 px tall at the 170 m the
 // caravans used to pass at, a person 12 px: lost beside a 15 m palm. People, animals and what
 // they build are drawn this much larger (and stand nearer the line, see placesIn), so they read.
-const BIG = { camel: 1.75, person: 1.75, goat: 2.4, tent: 1.6, well: 1.7, hut: 1.6, lorry: 1.7, house: 1.3, fort: 1.8, town: 1.6, fire: 1.5, oryx: 1.9, ostrich: 1.75, vulture: 2.6, fox: 2.8 };
+const BIG = { camel: 1.75, person: 1.75, goat: 2.4, tent: 1.6, well: 1.7, hut: 1.6, lorry: 1.7, house: 1.3, fort: 1.8, town: 1.6, fire: 1.5, oryx: 1.9, ostrich: 1.75, vulture: 2.6, fox: 2.8, tomb: 1.6 };
 // For scripts that look for things: globalThis.__dunesLog, if set, is called with (kind, world x,
 // distance, height in metres) for every person, animal, cactus and small structure drawn.
 function note(kind, wx, d, h) { const log = globalThis.__dunesLog; if (log) log(kind, wx, d, h); }
@@ -1155,7 +1217,11 @@ function* box(out, x, yb, d, ex, ed, L, Wd, Hh, col, s, kind, rng) {
 
 // A black goat-hair tent: low, dark and wide, its roof sagging between the poles, the front open.
 //   k: how many times life size (width, depth and height alike)
+// On the beat the cloth roof answers with its grove group (gAny from its place); the side curtains
+// flap (MOVE.FLAG), and a door flap hangs half open at the front, flapping too.
 function* tent(ctx, out, x, d, rng, night, k = 1) {
+  const o0 = out;
+  out = mv(out, gAny(1401, ctx.x0 + x, d));
   const w = (8 + 5 * rng()) * k, dep = (4 + 1.5 * rng()) * k, H = (1.7 + 0.5 * rng()) * k;
   const y0 = gy(ctx, x, d);
   note('tent', ctx.x0 + x, d, H);
@@ -1185,11 +1251,20 @@ function* tent(ctx, out, x, d, rng, night, k = 1) {
     const hh = H * ridge * 0.4;
     out(x - w / 2 + u * w, gAt(u) + hh * 0.55, -(d - dep / 2 + 0.3 * k), w / nf * 0.62, hh * 0.55, 0.1 * k, 0.06, 0.05, 0.05, 1, 0, 0, 0, 1, KIND.BUILDING);
   }
-  for (const sg of [-1, 1]) out(x + sg * w / 2, gAt(sg < 0 ? 0 : 1) + H * 0.3, -d, 0.12 * k, H * 0.3, dep * 0.45, 0.13, 0.1, 0.09, 1, 0, 0, 0, 1, KIND.BUILDING);
+  // the side curtains, flapping in the wind (in pieces: FLAG moves a splat by its own size)
+  for (const sg of [-1, 1]) {
+    const yb = gAt(sg < 0 ? 0 : 1);
+    for (let a = 0; a < 2; a++) for (let b = 0; b < 3; b++) {
+      o0(x + sg * w / 2, yb + H * (0.15 + 0.3 * a), -(d - dep * 0.3 + dep * 0.3 * b), 0.1 * k, H * 0.17, dep * 0.11, 0.13, 0.1, 0.09, 1, 0, 0, 0, 1, KIND.BUILDING, MOVE.FLAG);
+    }
+  }
+  // a striped door flap thrown back over the front edge, flapping
+  const ux = x + (rng() - 0.5) * w * 0.5, uy = gAt(0.5 + (ux - x) / w) + H * 0.55;
+  for (let b = 0; b < 3; b++) o0(ux + (b - 1) * 0.42 * k, uy - b * 0.04 * k, -(d - dep / 2 - 0.25 * k), 0.22 * k, 0.32 * k, 0.03 * k, b === 1 ? 0.62 : 0.3, b === 1 ? 0.18 : 0.12, b === 1 ? 0.12 : 0.1, 1, 0, 0, 0, 1, KIND.BUILDING, MOVE.FLAG);
   // at night, a fire in front of the tent
   if (night) {
     const fx = x + (rng() - 0.5) * w * 0.6, fd = d - dep / 2 - (3 + 2 * rng()) * k;
-    const fy = gy(ctx, fx, fd), fo = magOut(out, fx, fy, -fd, k);
+    const fy = gy(ctx, fx, fd), fo = magOut(o0, fx, fy, -fd, k);
     fo(fx, fy + 0.25, -fd, 0.22, 0.3, 0.22, 1.0, 0.55, 0.18, 1, 0, 0, 0, 1, KIND.LIGHT);
     fo(fx, fy + 0.5, -fd, 0.12, 0.22, 0.12, 1.0, 0.82, 0.45, 1, 0, 0, 0, 1, KIND.LIGHT);
     fo(fx, fy + 0.4, -(fd + 0.1), 1.6, 1.1, 0.6, 1.0, 0.5, 0.2, 0.16, 0, 0, 0, 1, KIND.LIGHT);
@@ -1199,12 +1274,17 @@ function* tent(ctx, out, x, d, rng, night, k = 1) {
 
 // A well: a low stone ring, a pulley frame of two posts and a beam with a wheel, a trough.
 function* well(ctx, out, x, d, rng) {
+  out = mv(out, gAny(1402, ctx.x0 + x, d));          // the whole well on one grove group
   const y0 = gy(ctx, x, d);
   note('well', ctx.x0 + x, d, 2.95 * (out.mag || 1));
   const stoneC = [0.52, 0.45, 0.38];
-  for (let a = 0; a < 14; a++) {
-    const th = (a / 14) * Math.PI * 2, c = shade(stoneC, Math.cos(th), 0.3, Math.sin(th), 0.6, 0.5);
-    out(x + Math.cos(th) * 0.9, y0 + 0.4, -(d - Math.sin(th) * 0.9), 0.3, 0.42, 0.3, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.BUILDING);
+  // the ring in courses of small stones (it was fourteen splats the size of the wall: a soft grey
+  // blur once the well was drawn larger than life), a lit capstone course on top
+  for (let t = 0; t < 3; t++) {
+    for (let a = 0; a < 22; a++) {
+      const th = ((a + 0.5 * (t & 1)) / 22) * Math.PI * 2, c = mul3(shade(stoneC, Math.cos(th), 0.3, Math.sin(th), 0.6, 0.5), (t === 2 ? 1.1 : 0.92) * (0.9 + 0.2 * rng()));
+      out(x + Math.cos(th) * 0.9, y0 + 0.14 + t * 0.27, -(d - Math.sin(th) * 0.9), 0.15, 0.13, 0.12, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.BUILDING);
+    }
   }
   out(x, y0 + 0.78, -d, 0.6, 0.06, 0.6, 0.08, 0.07, 0.06, 1, 0, 0, 0, 1, KIND.BUILDING);
   const wood = [0.32, 0.24, 0.17];
@@ -1216,7 +1296,9 @@ function* well(ctx, out, x, d, rng) {
 }
 
 // An acacia: a thin forked trunk under a flat, wide umbrella crown.
-function* acacia(ctx, out, x, d, rng, scale = 1) {
+//   move: the motion class of the whole tree (default its grove group, 1 or 3 by its place)
+function* acacia(ctx, out, x, d, rng, scale = 1, move = gPair(1, 1403, ctx.x0 + x, d)) {
+  out = mv(out, move);
   const H = (4 + 3 * rng()) * scale, Wc = H * (1.1 + 0.4 * rng());
   const y0 = gy(ctx, x, d) - 0.1;
   const n = Math.max(4, Math.round(treeSplats(out, d, Wc) * 0.5));
@@ -1227,16 +1309,19 @@ function* acacia(ctx, out, x, d, rng, scale = 1) {
   yield* blob(ctx, out, x, y0 + H * 0.9, d, Wc / 2, H * 0.12, Wc * 0.38, { n, color: jitter(C.acacia, rng, 0.1), rng, kind: KIND.TREE, inner: 0.35, clump: 0.6 });
 }
 // A tamarisk: a rounded, feathery grey-green tree.
-function* tamarisk(ctx, out, x, d, rng, scale = 1) {
+//   (grove group 0 or 2 by its place)
+function* tamarisk(ctx, out, x, d, rng, scale = 1, move = gPair(0, 1404, ctx.x0 + x, d)) {
+  out = mv(out, move);
   const H = (3 + 3 * rng()) * scale, Wc = H * 1.1;
   const y0 = gy(ctx, x, d) - 0.1;
   const n = Math.max(4, Math.round(treeSplats(out, d, Wc) * 0.6));
   yield* blob(ctx, out, x, y0 + H * 0.55, d, Wc / 2, H * 0.48, Wc * 0.4, { n, color: jitter(C.tamarisk, rng, 0.1), rng, kind: KIND.TREE, inner: 0.45, clump: 0.7 });
 }
-// Dry grass tussock: a small pale clump of spiky blades with its shadow.
-function tussock(out, x, y0, d, rng, size = 1) {
+// Dry grass tussock: a small pale clump of spiky blades with its shadow. `move`: the blades' motion
+// class (a grove or chorus group); the shadow never answers.
+function tussock(out, x, y0, d, rng, size = 1, move = 0) {
   const c0 = jitter(C.tussock, rng, 0.12);
-  const nb = d < 15 ? 6 : d < 60 ? 3 : 1;
+  const nb = d < 15 ? 6 : 3;          // (one blade far off was a soft pale ball on the skyline)
   const w = 0.35 * size;
   out(x + w * 0.5, y0 + 0.02, -(d + 0.05), w * 1.1, 0.01, w * 0.6, 0.36, 0.26, 0.2, 0.6, 0, 0, 0, 1, KIND.GROUND);
   for (let b = 0; b < nb; b++) {
@@ -1244,32 +1329,38 @@ function tussock(out, x, y0, d, rng, size = 1) {
     const hb = (0.3 + 0.3 * rng()) * size;
     const q = quatRoll(a);
     const c = mul3(c0, 0.75 + 0.4 * rng());
-    out(x + Math.sin(-a) * hb * 0.5 + (rng() - 0.5) * w, y0 + hb * 0.5, -(d + (rng() - 0.5) * w * 0.5), nb > 1 ? 0.03 + 0.02 * size : w * 0.6, hb * 0.5, 0.03, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.HEDGE);
+    out(x + Math.sin(-a) * hb * 0.5 + (rng() - 0.5) * w, y0 + hb * 0.5, -(d + (rng() - 0.5) * w * 0.5), nb > 1 ? 0.03 + 0.02 * size : w * 0.6, hb * 0.5, 0.03, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.HEDGE, move);
   }
 }
-// A camel-thorn bush: low, dense, grey-green, with a dark shadow.
-function* thornBush(ctx, out, x, d, rng, size = 1) {
+// A camel-thorn bush: low, dense, grey-green, with a dark shadow. `move` as tussock (default its
+// grove group, 1 or 3 by its place).
+function* thornBush(ctx, out, x, d, rng, size = 1, move = gPair(1, 1405, ctx.x0 + x, d)) {
   const y0 = gy(ctx, x, d);
   const w = (0.8 + 0.8 * rng()) * size, h = (0.35 + 0.3 * rng()) * size;
-  out(x + w * 0.45, y0 + 0.02, -(d + 0.1), w * 0.8, 0.01, w * 0.45, 0.3, 0.22, 0.17, 0.7, 0, 0, 0, 1, KIND.GROUND);
+  rawOf(out)(x + w * 0.45, y0 + 0.02, -(d + 0.1), w * 0.8, 0.01, w * 0.45, 0.3, 0.22, 0.17, 0.7, 0, 0, 0, 1, KIND.GROUND);
   // a low dome of small grey-green twigs, so it reads as scrub rather than a soft ball
-  const n = d < 15 ? 26 : d < 60 ? 8 : 3;
-  yield* blob(ctx, out, x, y0 + h * 0.4, d, w / 2, h * 0.6, w * 0.4, { n, color: jitter(C.thorn, rng, 0.12), rng, kind: KIND.HEDGE, inner: 0.5, clump: 0.8, size: n > 10 ? Math.max(0.05, w * 0.09) : undefined });
+  // (far off, still eight twiggy splats and not three soft ones: a chorus swells it by up to
+  // nine tenths, and three swollen splats were a fuzzy ball)
+  const n = d < 15 ? 26 : 8;
+  yield* blob(ctx, mv(out, move), x, y0 + h * 0.4, d, w / 2, h * 0.6, w * 0.4, { n, color: jitter(C.thorn, rng, 0.12), rng, kind: KIND.HEDGE, inner: 0.5, clump: 0.8, size: n > 10 ? Math.max(0.05, w * 0.09) : Math.max(w * 0.16, 0.0008 * d) });
 }
 // A stone, half sunk in the sand, with its shadow. Drawn as kit facetRock() (it was one or two
 // soft splats the size of the stone, a dark smudge with no edge): bare, sun-baked facets. Small
 // stones are kept cheap (there are about one a metre by the line): a pebble is three tight
 // ellipsoids, a stone up to half a metre one splat a facet.
-function stone(out, x, y0, d, r, rng, col) {
+// `move`: the stone's motion class (a chorus group for stones by the line, grove for boulders).
+function stone(out, x, y0, d, r, rng, col, move = 0) {
   const c = jitter(col || C.rockDark, rng, 0.2);
-  out(x + r * 0.5, y0 + 0.01, -(d + r * 0.2), r * 1.1, 0.01, r * 0.6, 0.36, 0.26, 0.2, 0.6, 0, 0, 0, 1, KIND.GROUND);
-  facetRock(out, x, y0, d, r, r * 0.9, r * 0.8, { color: c, rng, n: r < 0.15 ? 4 : r < 0.5 ? 14 : 160, sink: r * 0.2, cracks: r > 0.6 ? 1 : 0 });
+  rawOf(out)(x + r * 0.5, y0 + 0.01, -(d + r * 0.2), r * 1.1, 0.01, r * 0.6, 0.36, 0.26, 0.2, 0.6, 0, 0, 0, 1, KIND.GROUND);
+  facetRock(out, x, y0, d, r, r * 0.9, r * 0.8, { color: c, rng, n: r < 0.15 ? 4 : r < 0.5 ? 14 : 160, sink: r * 0.2, cracks: r > 0.6 ? 1 : 0, move });
 }
 // A dark rock outcrop: a low, jagged ridge of black rock breaking out of the sand, drawn as a
 // curtain facing the line with a second, offset curtain behind for depth. Faces turned toward the
 // sun (left) are lit, the others dark; the top edge is a crisp, broken skyline.
-//   hMax: no higher than this
-export function* outcrop(ctx, out, x, d, R, rng, hMax = Infinity) {
+//   hMax: no higher than this; move: its motion class (default a grove group from its place: the
+//   owner wants everything to answer, rocks too)
+export function* outcrop(ctx, out, x, d, R, rng, hMax = Infinity, move = gAny(1406, ctx.x0 + x, d)) {
+  out = mv(out, move);
   const s = Math.max(0.3, detail(out, d, 1.2));
   const w = R * (2 + 1.5 * rng()), h = Math.min(R * (0.35 + 0.35 * rng()), hMax);
   const salt = Math.floor(rng() * 1e4);
@@ -1306,7 +1397,7 @@ function* buriedHut(ctx, out, x, d, rng, k = 1) {
   const y0 = gy(ctx, x, d);
   const sink = (0.8 + 0.8 * rng()) * k;
   note('hut', ctx.x0 + x, d, 3.1 * k - sink);
-  yield* mudHouse(ctx, out, x, d, { w: 5 + 2 * rng(), depth: 4, h: 2.6, wall: [0.5, 0.44, 0.38], rng, y: y0 - sink, parapet: 0.2, beams: false, door: false, mag: k });
+  yield* mudHouse(ctx, out, x, d, { w: 5 + 2 * rng(), depth: 4, h: 2.6, wall: [0.5, 0.44, 0.38], rng, y: y0 - sink, parapet: 0.2, beams: false, door: false, mag: k, move: gAny(1407, ctx.x0 + x, d) });
   // the drift banked against the windward end
   const s = Math.max(0.15, detail(out, d, 1.2));
   for (let i = 0; i < 40; i++) {
@@ -1558,11 +1649,12 @@ function* trackScatter(ctx, out, W, dLo, dHi) {
       if (u < stony * 0.8) {
         const s = surface(W, wx, d, 0.3);
         if (s.oasis > 0.3) continue;
-        stone(out, x, s.y, d, (0.05 + 0.22 * sz * sz) * (1 + d / 40), r, sz < 0.5 ? C.rockDark : C.rock);
+        // (small things by the line answer in a chorus, a group to each from its place)
+        stone(out, x, s.y, d, (0.05 + 0.22 * sz * sz) * (1 + d / 40), r, sz < 0.5 ? C.rockDark : C.rock, gChorus(1408, wx, d));
       } else if (u < stony * 0.8 + 0.3 * grassy) {
-        tussock(out, x, heightAt(W, wx, d), d, r, 0.8 + 1.4 * sz);
+        tussock(out, x, heightAt(W, wx, d), d, r, 0.8 + 1.4 * sz, gChorus(1408, wx, d));
       } else if (u > 0.992) {
-        yield* thornBush(sandCtx(ctx, W), out, x, Math.max(d, 7.5), r, 0.8 + 0.8 * sz);
+        yield* thornBush(sandCtx(ctx, W), out, x, Math.max(d, 7.5), r, 0.8 + 0.8 * sz, gChorus(1408, wx, d));
       }
     }
     if (out.due()) yield;
@@ -1665,16 +1757,17 @@ function* oases(ctx, out, W, dLo, dHi, lod, cap) {
           yield* mudHouse(sc, out, wx - ctx.x0, d, {
             w: 6 + 5 * hr(), depth: 5 + 3 * hr(), h: tall ? 5.6 + 1.5 * hr() : 3 + 1.4 * hr(),
             wall: jitter(C.mud[Math.floor(hr() * C.mud.length)], hr, 0.04), yaw: (hr() - 0.5) * 0.12, rng: hr, lit, mag: BIG.house,
+            move: grove(((gx & 1) << 1) | (gd & 1)),      // in turns: neighbours along the line are two groups apart
           });
           if (out.n > cap) return;
         }
       }
       const cr = worldRng(ctx, 862, i);
       const cxw = v.x - o.vSide * v.R * 0.95, cd = v.d + v.R * 0.15;
-      if (cd >= dLo && cd < dHi && cxw > ctx.x0 - 40 && cxw < ctx.x0 + ctx.length + 40) yield* compound(sc, out, cxw - ctx.x0, cd, cr, { lit, mag: BIG.house });
+      if (cd >= dLo && cd < dHi && cxw > ctx.x0 - 40 && cxw < ctx.x0 + ctx.length + 40) yield* compound(sc, out, cxw - ctx.x0, cd, cr, { lit, mag: BIG.house, g: i & 3 });
       if (o.tower) {
         const tx = v.x + (cr() - 0.5) * v.R * 0.6, td = v.d + v.R * 0.5;
-        if (td >= dLo && td < dHi) yield* mudTower(sc, out, tx - ctx.x0, td, { h: 14 + 8 * cr(), w: 2.8 + cr(), wall: C.mud[3], rng: cr, lit, mag: BIG.house });
+        if (td >= dLo && td < dHi) yield* mudTower(sc, out, tx - ctx.x0, td, { h: 14 + 8 * cr(), w: 2.8 + cr(), wall: C.mud[3], rng: cr, lit, mag: BIG.house, move: grove((i + 2) & 3) });
       }
     }
     // the palm grove: a jittered world grid inside the oasis, outside the village and the pool
@@ -1694,7 +1787,9 @@ function* oases(ctx, out, W, dLo, dHi, lod, cap) {
         const front = oasisRho(o, wx, d - 16) > 0.97;
         let n = palmSplats(out, d, H);
         if (!lod && !front) n = Math.max(8, n * 0.35);
-        yield* datePalm(sc, out, wx - ctx.x0, d, { height: H, rng: pr, n });
+        // (the grove in turns: a checkerboard of the two groups of a pair, the pair changing every
+        // second row, so neighbours are never lit together and every beat lights some of the grove)
+        yield* datePalm(sc, out, wx - ctx.x0, d, { height: H, rng: pr, n, move: grove(((gd >> 1) & 1) | (((gx + gd) & 1) << 1)) });
         if (out.n > cap) return;
       }
     }
@@ -1716,7 +1811,7 @@ function* hollows(ctx, out, W, dLo, dHi, cap, wadiOnly = false) {
       const green = s.wadi > 0 ? 0.6 : 0.08;
       if (open && (u < green * 0.3 || u >= 0.45)) continue;                       // no tree or bush in front of the animals or a camp
       if (u < green * 0.3) yield* (sz < 0.5 ? acacia(sc, out, x, d, r, 0.9 + 0.5 * sz) : tamarisk(sc, out, x, d, r, 0.8 + 0.5 * sz));
-      else if (u < 0.45) tussock(out, x, s.y, d, r, 1 + 1.5 * sz + d / 80);
+      else if (u < 0.45) tussock(out, x, s.y, d, r, 1 + 1.5 * sz + d / 80, gPair(0, 1409, wx, d));
       else if (u < 0.5 + green) yield* thornBush(sc, out, x, d, r, 1 + sz + d / 120);
     }
     if (out.due()) yield;
@@ -1747,8 +1842,12 @@ function* rareNear(ctx, out, W, dLo, dHi) {
   const night = isNight(ctx);
   for (const { i, wx0 } of cellsAround(ctx, 700, 80)) {
     const r = worldRng(ctx, 891, i);
-    if (r() > 0.6) continue;
-    const type = r();
+    // (in the open sand sea, where little else stands, more often, and more often a caravan on a
+    // crest: a file of camels against the sky is the sand sea's own sight)
+    const sea = seaAt(W, wx0 + 350);
+    if (r() > 0.6 + 0.3 * sea) continue;
+    const t0 = r(), cv = 0.3 + 0.3 * sea;
+    const type = t0 < cv ? t0 * 0.3 / cv : 0.3 + (t0 - cv) * 0.7 / (1 - cv);      // (the old shares below 0.3 and above it, rescaled)
     // candidate spots: the highest for a caravan, the lowest for the rest
     let best = null, bv = type < 0.3 ? -1 : 1e9;
     for (let k = 0; k < 14; k++) {
@@ -1991,7 +2090,7 @@ function* campPlace(ctx, out, W, p, r, flash, night) {
   // a pennant on a pole beside the first tent
   const px = fx0 + 6 * BIG.tent, pd = fd0 - 1.5, py = heightAt(W, px, pd);
   out = magOut(out0, px - ctx.x0, py, -pd, BIG.tent);
-  strut(out, px - ctx.x0, py - 0.2, -pd, px - ctx.x0, py + 4.6, -pd, limb(0.04, pd), [0.32, 0.25, 0.18], 3, 1, KIND.BUILDING);
+  strut(mv(out, MOVE.STILL), px - ctx.x0, py - 0.2, -pd, px - ctx.x0, py + 4.6, -pd, limb(0.04, pd), [0.32, 0.25, 0.18], 3, 1, KIND.BUILDING);   // (the pole stands still under its flag)
   const pc = r() < 0.5 ? [0.72, 0.14, 0.1] : [0.12, 0.42, 0.2];
   for (let k = 0; k < 3; k++) out(px - ctx.x0 + 0.35 + k * 0.38, py + 4.35 - k * 0.04, -pd, 0.22, 0.2 - k * 0.05, 0.02, pc[0], pc[1], pc[2], 1, 0, 0, 0, 1, KIND.OTHER, MOVE.FLAG);
   // couched camels and people about the camp
@@ -2067,7 +2166,7 @@ function* rockPlace(ctx, out, W, p, r) {
   for (let k = 0; k < 22; k++) {
     const wx = p.x + (r() - 0.5) * 160, d = p.d + (r() - 0.5) * 50, R = 0.3 + 1.4 * r() * r(), dark = r() < 0.6;
     if (d < ctx.zNear + 3) continue;
-    stone(out, wx - ctx.x0, heightAt(W, wx, d), d, R, makeRng(p.seed + 101 * k), dark ? C.rockDark : C.rock);
+    stone(out, wx - ctx.x0, heightAt(W, wx, d), d, R, makeRng(p.seed + 101 * k), dark ? C.rockDark : C.rock, gAny(1410, wx, d));
   }
   if (out.due()) yield;
 }
@@ -2093,19 +2192,22 @@ function* fortPlace(ctx, out, W, p, r, night) {
   const s = Math.max(0.3, detail(out, p.d, 0.6));       // (before magnifying: the walls are plain, and as many splats draw them large as small)
   const lit = night && !ruin ? 0.3 : 0;
   note('fort', p.x, p.d, (H + 5) * k + base - gLo);
-  yield* plinth(ctx, out, W, xa, xb, da, db, base + 0.2, s * k * 0.8, m, p.seed & 0xffff);
+  // The beat, in two turns: the rock and the curtain walls on one group, the keep and the corner
+  // towers on the group two away (never lit together), so the fort answers part by part.
+  const ga = (p.seed >>> 3) & 3, gw = grove(ga), gt = grove((ga + 2) & 3);
+  yield* plinth(ctx, mv(out, gw), W, xa, xb, da, db, base + 0.2, s * k * 0.8, m, p.seed & 0xffff);
   // black crags in front of it and at its foot, no higher than the table
-  yield* outcrop(ctx, out, x, da - 3, R, makeRng(p.seed + 3), Math.max(2.5, base - heightAt(W, p.x, da - 3) + 1.5));
+  yield* outcrop(ctx, out, x, da - 3, R, makeRng(p.seed + 3), Math.max(2.5, base - heightAt(W, p.x, da - 3) + 1.5), gw);
   out = magOut(out, x, base, -d0, k);
-  const o = { rng: r, y: base, s, beams: false, wall, ruin, lit };
+  const o = { rng: r, y: base, s, beams: false, wall, ruin, lit, move: gw };
   const kh = H + 6 + 3 * r();
-  yield* mudHouse(ctx, out, x, d0 + F * 0.45, { ...o, w: 12, depth: 10, h: kh, windows: 'slits', door: false, ruinSalt: 1, merlons: true });   // the keep
+  yield* mudHouse(ctx, out, x, d0 + F * 0.45, { ...o, w: 12, depth: 10, h: kh, windows: 'slits', door: false, ruinSalt: 1, merlons: true, move: gt });   // the keep
   yield* mudHouse(ctx, out, x, d0, { ...o, w: F, depth: 1.2, h: H, windows: false, door: 'gate', parapet: 0.6, ruinSalt: 2, merlons: true });  // front wall
   for (const sg of [-1, 1]) yield* mudHouse(ctx, out, x + sg * F / 2, d0 + F / 2, { ...o, w: 1.2, depth: F, h: H, windows: false, door: false, parapet: 0.6, ruinSalt: 3 + sg, merlons: true });
   yield* mudHouse(ctx, out, x, d0 + F, { ...o, w: F, depth: 1.2, h: H - 0.5, windows: false, door: false, parapet: 0.6, ruinSalt: 6 });
   for (const [ux, ud] of [[-1, 0], [1, 0], [-1, 1], [1, 1]]) {
     const th = H + 3.5 + 1.5 * r(), cut = 0.55 + 0.4 * r();
-    yield* mudHouse(ctx, out, x + ux * F / 2, d0 + ud * F, { ...o, w: 5.2, depth: 5.2, h: ruin ? th * cut : th, windows: 'slits', door: false, parapet: 0.8, ruinSalt: 10 + ux + 3 * ud, merlons: true, ruin: ruin * 0.7 });
+    yield* mudHouse(ctx, out, x + ux * F / 2, d0 + ud * F, { ...o, w: 5.2, depth: 5.2, h: ruin ? th * cut : th, windows: 'slits', door: false, parapet: 0.8, ruinSalt: 10 + ux + 3 * ud, merlons: true, ruin: ruin * 0.7, move: gt });
   }
 }
 
@@ -2126,7 +2228,8 @@ function* townPlace(ctx, out, W, p, r, night) {
       if (skip || Math.abs(u) > 0.5 - 0.25 * Math.pow(j / nd, 2)) continue;
       const wx = p.x + u * span + (jx - 0.5) * 3 * mag, d = p.d + j * sp + (4 + (jd - 0.5) * 3) * mag;
       const hh = 3.2 + 4 * hr * hr + (j > nd / 2 ? 1.5 : 0);
-      yield* mudHouse(ctx, out, wx - ctx.x0, d, { w: 6 + 4 * wr, depth: 7, h: hh, wall: C.mud[Math.floor(cr * C.mud.length)], rng: makeRng(p.seed + 1000 + j * 97 + k), s, lit, beams: false, mag });    // (on the lowest ground under its corners)
+      // (on the lowest ground under its corners; on the beat in turns, neighbours along the line two groups apart)
+      yield* mudHouse(ctx, out, wx - ctx.x0, d, { w: 6 + 4 * wr, depth: 7, h: hh, wall: C.mud[Math.floor(cr * C.mud.length)], rng: makeRng(p.seed + 1000 + j * 97 + k), s, lit, beams: false, mag, move: grove(((k & 1) << 1) | (j & 1)) });
     }
   }
   // the town wall along the front, with a gate
@@ -2136,21 +2239,22 @@ function* townPlace(ctx, out, W, p, r, night) {
   for (let g = 0; g < segs; g++) {
     const wx = p.x + ((g + 0.5) / segs - 0.5) * (span0 + 8) * mag;
     if (wx < ctx.x0 - 30 || wx > ctx.x0 + ctx.length + 30) continue;
-    yield* mudHouse(ctx, out, wx - ctx.x0, p.d, { w: sw + 0.4, depth: 0.9, h: 5, wall: wc, rng: makeRng(p.seed + 1 + 13 * g), s, windows: false, door: g === (segs >> 1) ? 'gate' : false, parapet: 0.4, beams: false, merlons: true, mag });
+    // (lengths of wall in turns: three on one group, three on the group two away)
+    yield* mudHouse(ctx, out, wx - ctx.x0, p.d, { w: sw + 0.4, depth: 0.9, h: 5, wall: wc, rng: makeRng(p.seed + 1 + 13 * g), s, windows: false, door: g === (segs >> 1) ? 'gate' : false, parapet: 0.4, beams: false, merlons: true, mag, move: grove(1 + 2 * (Math.floor(g / 3) & 1)) });
   }
-  // minaret and dome
+  // minaret and dome (the dome on its own beat, the minaret on the one two away)
   const mx = p.x + (r() - 0.5) * span * 0.5, md = p.d + deep * 0.4, mh = 22 + 10 * r();
-  yield* mudTower(ctx, out, mx - ctx.x0, md, { h: mh, w: 3.6, wall: C.mud[3], rng: makeRng(p.seed + 2), lit, s, mag });
+  yield* mudTower(ctx, out, mx - ctx.x0, md, { h: mh, w: 3.6, wall: C.mud[3], rng: makeRng(p.seed + 2), lit, s, mag, move: grove(0) });
   const dx = mx + 14 * mag * (r() < 0.5 ? 1 : -1), dd = md + 4 * mag;
   const dy = lowGround(ctx, dx - ctx.x0, dd, 6 * mag) - 0.4;
-  yield* mudHouse(ctx, out, dx - ctx.x0, dd, { w: 12, depth: 12, h: 6, wall: [0.74, 0.72, 0.66], rng: makeRng(p.seed + 3), s, windows: false, door: false, beams: false, y: dy, mag });
-  yield* blob(ctx, out, dx - ctx.x0, dy + 6.6 * mag, dd, 5 * mag, 4.5 * mag, 5 * mag, { n: 40, color: [0.78, 0.77, 0.72], rng: makeRng(p.seed + 4), kind: KIND.BUILDING, inner: 0.15, clump: 0, amb: 0.7 });
+  yield* mudHouse(ctx, out, dx - ctx.x0, dd, { w: 12, depth: 12, h: 6, wall: [0.74, 0.72, 0.66], rng: makeRng(p.seed + 3), s, windows: false, door: false, beams: false, y: dy, mag, move: grove(2) });
+  yield* blob(ctx, mv(out, grove(2)), dx - ctx.x0, dy + 6.6 * mag, dd, 5 * mag, 4.5 * mag, 5 * mag, { n: 40, color: [0.78, 0.77, 0.72], rng: makeRng(p.seed + 4), kind: KIND.BUILDING, inner: 0.15, clump: 0, amb: 0.7 });
   // palms round the town
   const np = 6 + Math.floor(r() * 10);
   for (let k = 0; k < np; k++) {
     const side = r() < 0.5 ? -1 : 1, a = r(), b = r(), hh = r();
     const wx = p.x + side * (span / 2 + 6 + 30 * a), d = p.d + b * deep;
-    yield* datePalm(ctx, out, wx - ctx.x0, d, { height: 10 + 7 * hh, rng: makeRng(p.seed + 401 * k), n: Math.max(10, palmSplats(out, d, 14) * 0.5) });
+    yield* datePalm(ctx, out, wx - ctx.x0, d, { height: 10 + 7 * hh, rng: makeRng(p.seed + 401 * k), n: Math.max(10, palmSplats(out, d, 14) * 0.5), move: grove(2 * (k & 1)) });
   }
 }
 
@@ -2272,7 +2376,7 @@ function* trackPlace(ctx, out, W, p, still) {
 // A recurring part of the scenery, mostly on the firm ground between the dunes: tall branching
 // columns (saguaro-like), stands of plain columns (organ pipe), and low clumps of prickly pear and
 // barrel cactus, singly and in stands, thick in some stretches of the line and sparse in others.
-// All KIND.TREE, so they answer the beat with the palms. They are a layer of their own, placed from
+// All KIND.TREE, each on a grove group (see cacti()). They are a layer of their own, placed from
 // world cells (cactiIn), clear of the places, the tracks and the animals.
 const CG = { stem: [0.27, 0.34, 0.19], pad: [0.3, 0.41, 0.23], barrel: [0.22, 0.33, 0.18], bloom: [0.78, 0.74, 0.56], fruit: [0.66, 0.15, 0.2], gold: [0.78, 0.6, 0.15] };
 const SHADOW = [0.36, 0.26, 0.2];
@@ -2302,7 +2406,7 @@ function cactusStem(out, ax, ay, az, bx, by, bz, r, col, rng) {
 }
 // The shadow a plant throws on the sand, to the right (the sun is on the left).
 function plantShadow(out, x, y0, d, len, wid) {
-  out(x + len * 0.9, y0 + 0.06, -(d + 0.15), len, 0.015, wid, SHADOW[0], SHADOW[1], SHADOW[2], 0.5, 0, 0, 0, 1, KIND.GROUND);
+  rawOf(out)(x + len * 0.9, y0 + 0.06, -(d + 0.15), len, 0.015, wid, SHADOW[0], SHADOW[1], SHADOW[2], 0.5, 0, 0, 0, 1, KIND.GROUND);
 }
 // A saguaro: one tall fat column and up to four arms, each leaving the trunk sideways and turning
 // straight up. The arms go mostly along the line (so the candelabra shows side on), alternate sides.
@@ -2470,10 +2574,13 @@ function* cacti(ctx, out, W) {
     for (const c of cactiIn(W, i)) {
       if (c.d < ctx.zNear || c.d >= ctx.zFar || c.x < ctx.x0 - 12 || c.x > ctx.x0 + ctx.length + 12) continue;
       const r = makeRng(c.seed);
-      if (c.type === 'saguaro') yield* saguaro(ctx, out, W, c, r);
-      else if (c.type === 'organ') yield* organPipe(ctx, out, W, c, r);
-      else if (c.type === 'pear') yield* pricklyPear(ctx, out, W, c, r);
-      else yield* barrels(ctx, out, W, c, r);
+      // the beat in turns: saguaros and barrels on groups 1 and 3, organ pipes and prickly pears
+      // on 0 and 2, each plant one of its pair from its place
+      const o = mv(out, gPair(c.type === 'saguaro' || c.type === 'barrel' ? 1 : 0, 1411, c.x, c.d));
+      if (c.type === 'saguaro') yield* saguaro(ctx, o, W, c, r);
+      else if (c.type === 'organ') yield* organPipe(ctx, o, W, c, r);
+      else if (c.type === 'pear') yield* pricklyPear(ctx, o, W, c, r);
+      else yield* barrels(ctx, o, W, c, r);
     }
   }
 }
@@ -2659,7 +2766,9 @@ function snag(out, x, y0, d, r) {
 function* vultureTree(ctx, out, W, w, r) {
   const X = w.x - ctx.x0, y0 = heightAt(W, w.x, w.d);
   plantShadow(out, X, y0 + 0.2, w.d, 3, 0.5);
-  const ends = snag(out, X, y0, w.d, r);
+  // the dead tree swells on the beat (MOVE.BEAT, which does not hop: a grove's hop would lift the
+  // boughs off the vultures perched on them, which only flash)
+  const ends = snag(mv(out, MOVE.BEAT), X, y0, w.d, r);
   const k = BIG.vulture;
   note('vultures', w.x, w.d, 9);
   for (const [ex, ey, ez] of ends) {
@@ -2719,15 +2828,232 @@ function* foxRock(ctx, out, W, w, r) {
   const rc = jitter(C.rockDark, r, 0.1);
   out(X + 2.6, y0 + 0.08, -(d + 1.2), 3.4, 0.02, 1.6, SHADOW[0], SHADOW[1], SHADOW[2], 0.55, 0, 0, 0, 1, KIND.GROUND);
   const rr = makeRng(hashInts(W.ws, 2713, Math.round(w.x)));
+  // (the slabs answer the beat in two turns, the foxes flash)
+  const ga = (hashInts(W.ws, 2714, Math.round(w.x)) >>> 5) & 1;
+  let si = 0;
   for (const [u, h, w, dd, k2] of [[-0.6, 2.9, 2.0, 1.9, 1], [1.6, 2.2, 1.7, 1.7, 0.85], [-2.6, 1.7, 1.3, 1.6, 1.1], [3.4, 1.2, 1.2, 1.4, 0.9]]) {
-    facetRock(out, X + u, y0, d + dd, w * 1.15, h * 0.95, 0.95, { color: mul3(rc, k2 * 1.15), rng: rr, slab: 0.5 });
+    facetRock(out, X + u, y0, d + dd, w * 1.15, h * 0.95, 0.95, { color: mul3(rc, k2 * 1.15), rng: rr, slab: 0.5, move: grove(ga + 2 * (si++ & 1)) });
     if (out.due()) yield;
   }
-  facetRock(out, X - 2.1, y0, d + 0.8, 1.1, 0.72, 0.7, { color: mul3(C.rockDark, 1.25), rng: rr, slab: 1, cracks: 0 });   // the ledge
+  facetRock(out, X - 2.1, y0, d + 0.8, 1.1, 0.72, 0.7, { color: mul3(C.rockDark, 1.25), rng: rr, slab: 1, cracks: 0 });   // the ledge (still: a fox sits on it, and a grove hops)
   const dir = r() < 0.5 ? 1 : -1;
   fox(magOut(out, X - 2.1, y0 + 0.72, -(d + 0.5), k, MOVE.FLASH), X - 2.1, y0 + 0.72, d + 0.5, dir, r, true);
   if (r() < 0.75) { const fx = X + 0.6 + 1.6 * r(), fd = d - 0.4 - r(), fy = heightAt(W, ctx.x0 + fx, fd); fox(magOut(out, fx, fy, -fd, k, MOVE.FLASH), fx, fy, fd, r() < 0.5 ? 1 : -1, r, r() < 0.4); }
   if (out.due()) yield;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Life in the open sand, landmarks, and the standing weather
+// ---------------------------------------------------------------------------------------------
+// The open sand sea had nothing in it to answer the music for minutes at a time. Now:
+//   - scrub and grass dotted up the windward flanks of the near dunes (duneScrub), answering in a
+//     chorus (eight groups, a few on each beat, on the hats), so every view of bare dunes has some;
+//   - glints of light along the near crests (crestLines), also a chorus;
+//   - landmarks from world cells of LMC metres (landmarksIn): a clump of palms in an interdune
+//     hollow, a lone stack of rock, a saint's tomb (a white domed marabout), each on the beat in
+//     its grove group; and far out, a dust devil;
+//   - the standing weather the engine's sandstorm grows out of: spindrift smoking off the sharpest
+//     crests (crestLines), the dust devils, and sand blowing low across the gravel flats
+//     (blowingSand), all MOVE.VAPOUR, sparse.
+const LMC = 1200;
+function landmarksIn(W, i) {
+  if (!W.lands) W.lands = new Map();
+  let L = W.lands.get(i);
+  if (L) return L;
+  L = [];
+  const r = makeRng(hashInts(W.ws, 1501, i)), x0 = i * LMC;
+  const sea = seaAt(W, x0 + LMC / 2);
+  // the lowest and flattest of a few spots round (x, d), clear of the oases and the places
+  const spot = (x, d, sx, sd, open = 0) => {
+    let best = null, bv = 1e9;
+    for (let c = 0; c < 6; c++) {
+      const wx = x + (r() - 0.5) * sx, dd = Math.max(40, d + (r() - 0.5) * sd);
+      const sf = surface(W, wx, dd, 1);
+      if (sf.oasis > 0 || sf.wadi > 0.3 || sf.ham > 0.3 || sf.jeb > 2) continue;
+      let v = sf.dune + 6 * Math.hypot(sf.gx, sf.gd);
+      if (!clearOfOasis(W, wx, dd, 1.3) || (dd < 320 && (busy(W, wx, dd, 15, 30) || nearWild(W, wx, dd, 120)))) v += 50;
+      if (open && !seen(W, wx, dd, open)) v += 20;
+      if (v < bv) { bv = v; best = [wx, dd, v]; }
+    }
+    return best;
+  };
+  // a clump of palms in a hollow between the dunes (more of them in the sand sea, where the water
+  // table comes near the surface between the ridges)
+  if (r() < 0.3 + 0.45 * sea) {
+    const p = spot(x0 + LMC * (0.1 + 0.8 * r()), 70 + 650 * Math.pow(r(), 1.4), 200, 80, 6);
+    if (p && p[2] < 6) L.push({ kind: 'palms', x: p[0], d: p[1], n: 3 + Math.floor(r() * 6), seed: hashInts(W.ws, 1502, i) });
+  }
+  // a lone stack of rock: more on the gravel plains
+  if (r() < 0.25 + 0.4 * (1 - sea)) {
+    const p = spot(x0 + LMC * (0.1 + 0.8 * r()), 90 + 1100 * Math.pow(r(), 1.3), 300, 200, 10);
+    if (p && p[2] < 10) L.push({ kind: 'stack', x: p[0], d: p[1], H: 12 + 18 * r() + p[1] / 120, seed: hashInts(W.ws, 1503, i) });
+  }
+  // a marabout, a saint's tomb: a white cube with a dome, a low wall and a few graves
+  if (r() < 0.22) {
+    const p = spot(x0 + LMC * (0.1 + 0.8 * r()), 110 + 420 * r(), 200, 100, 5);
+    if (p && p[2] < 4) L.push({ kind: 'tomb', x: p[0], d: p[1], seed: hashInts(W.ws, 1504, i) });
+  }
+  // a dust devil far out, standing over a flat
+  if (r() < 0.35) {
+    const p = spot(x0 + LMC * (0.1 + 0.8 * r()), 700 + 1900 * r(), 400, 400);
+    if (p) L.push({ kind: 'devil', x: p[0], d: p[1], H: 90 + 110 * r(), seed: hashInts(W.ws, 1505, i) });
+  }
+  if (W.lands.size > 4000) W.lands.clear();
+  W.lands.set(i, L);
+  return L;
+}
+function* landmarks(ctx, out, W) {
+  const sc = sandCtx(ctx, W);
+  for (const { i } of cellsAround(ctx, LMC, 300)) {
+    for (const m of landmarksIn(W, i)) {
+      if (m.x < ctx.x0 - 300 || m.x > ctx.x0 + ctx.length + 300) continue;
+      const r = makeRng(m.seed);
+      if (m.kind === 'palms') {
+        for (let k = 0; k < m.n; k++) {
+          const a = r() * 6.283, rad = 4 + 18 * Math.sqrt(r()), H = 9 + 7 * r(), pr = makeRng(m.seed + 31 * k);
+          const wx = m.x + Math.cos(a) * rad * 1.4, d = m.d + Math.sin(a) * rad * 0.7;
+          if (d < ctx.zNear || d >= ctx.zFar) continue;
+          yield* datePalm(sc, out, wx - ctx.x0, d, { height: H, rng: pr, n: palmSplats(out, d, H), move: gPair(0, 1506, wx, d) });
+          if (k < 4) tussock(out, wx - ctx.x0 + 3, heightAt(W, wx + 3, d - 2), d - 2, pr, 1.5 + d / 70, gPair(1, 1507, wx, d));
+        }
+      } else if (m.d >= ctx.zNear && m.d < ctx.zFar) {
+        if (m.kind === 'stack') yield* rockStack(ctx, out, W, m, r);
+        else if (m.kind === 'tomb') yield* marabout(sc, out, W, m, r);
+        else if (m.kind === 'devil') yield* dustDevil(ctx, out, W, m, r);
+      }
+    }
+  }
+}
+// A stack of rock standing alone on the sand: a weathered pillar of three or four blocks, each a
+// kit facetRock (hard facets, a lit top), narrowing up to a waist and capped by a wider block, as
+// the wind cuts them. The whole stack answers the beat in one grove group (gAny from its place).
+function* rockStack(ctx, out, W, m, r) {
+  const X = m.x - ctx.x0, d = m.d, H = m.H;
+  const y0 = Math.min(heightAt(W, m.x, d), heightAt(W, m.x - H * 0.3, d), heightAt(W, m.x + H * 0.3, d)) - 0.6;
+  const col = jitter(r() < 0.5 ? [0.42, 0.28, 0.22] : [0.3, 0.24, 0.22], r, 0.06);
+  const move = gAny(1508, m.x, d), rr = makeRng(m.seed + 1);
+  note('rock stack', m.x, d, H);
+  const nb = 3 + Math.floor(r() * 2);
+  const W0 = H * (0.32 + 0.1 * r());
+  let y = y0;
+  for (let b = 0; b < nb; b++) {
+    const t = b / (nb - 1), top = b === nb - 1;
+    const hb = H / nb * (top ? 0.8 : 1.05);
+    const wb = W0 * (top ? 0.95 : 1 - 0.45 * t) * (0.9 + 0.2 * r());
+    const off = (r() - 0.5) * wb * 0.25;
+    // (each block overlaps the one under it by a fifth, so no seam of sky opens between them)
+    facetRock(out, X + off, y, d, wb, hb * 1.2, wb * 0.8, { color: mul3(col, 0.9 + 0.2 * r()), rng: rr, move, sink: hb * 0.2, slab: top ? 0.6 : 0.2, cracks: 1 });
+    y += hb;
+    if (out.due()) yield;
+  }
+  // its shadow on the sand, to the right, and a few fallen blocks at its foot
+  rawOf(out)(X + H * 0.5, y0 + 0.7, -(d + 1), H * 0.55, 0.05, W0 * 0.7, SHADOW[0], SHADOW[1], SHADOW[2], 0.45, 0, 0, 0, 1, KIND.GROUND);
+  for (let k = 0; k < 4; k++) {
+    const bx = X + (r() - 0.5) * W0 * 4, bd = d + (r() - 0.3) * W0 * 2, R = W0 * (0.08 + 0.12 * r());
+    stone(out, bx, heightAt(W, ctx.x0 + bx, bd), bd, R, rr, col, move);
+  }
+}
+// A marabout: a saint's tomb, a white cube under a white dome, with a low wall round it and a few
+// graves (upright stones) in the sand outside. Drawn larger than life, on the beat as one thing.
+function* marabout(ctx, out, W, m, r) {
+  const k = BIG.tomb, X = m.x - ctx.x0, d = m.d;
+  const move = gAny(1509, m.x, d);
+  const y = lowGround(ctx, X, d, 3.5 * k, 7 * k) - 0.3;
+  const white = jitter([0.78, 0.76, 0.7], r, 0.02);
+  note('tomb', m.x, d, 7.2 * k);
+  yield* mudHouse(ctx, out, X, d, { w: 6, depth: 6, h: 4, wall: white, rng: r, y, windows: false, door: true, parapet: 0.5, beams: false, mag: k, move });
+  // the dome on a short drum, and a finial
+  const dy = y + 4.8 * k;
+  // (small splats, so the dome has an edge: the blob's own size made a soft white puff)
+  yield* blob(ctx, mv(out, move), X, dy + 1.1 * k, d, 2.6 * k, 2.2 * k, 2.6 * k, { n: Math.max(30, Math.round(110 * Math.sqrt(out.density))), color: [0.8, 0.79, 0.74], rng: r, kind: KIND.BUILDING, inner: 0.25, clump: 0, amb: 0.6, size: Math.max(0.42 * k, 0.0022 * d) });
+  // the drum under the dome
+  yield* mudHouse(ctx, out, X, d, { w: 4.4, depth: 4.4, h: 0.7, wall: mul3(white, 0.97), rng: r, y: dy - 0.4 * k, windows: false, door: false, parapet: 0.05, beams: false, mag: k, move });
+  strut(mv(out, move), X, dy + 3.2 * k, -d, X, dy + 4.2 * k, -d, limb(0.06 * k, d), [0.55, 0.5, 0.3], 2, 1, KIND.BUILDING);
+  // the low wall round the court in front, in two turns with the tomb
+  const wm = grove((((move >> 4) & 3) + 2) & 3);
+  yield* mudHouse(ctx, out, X, d - 7 * k, { w: 15, depth: 0.5, h: 1.1, wall: mul3(white, 0.92), rng: r, y, windows: false, door: 'gate', parapet: 0.05, beams: false, mag: k, move: wm });
+  // graves: low upright stones in the sand beside it, a small chorus
+  for (let g = 0; g < 7; g++) {
+    const gx = X + (r() < 0.5 ? -1 : 1) * (6 + 6 * r()) * k, gd = d - (2 + 6 * r()) * k;
+    const gy0 = heightAt(W, ctx.x0 + gx, gd);
+    out(gx, gy0 + 0.35 * k, -gd, 0.16 * k, 0.4 * k, 0.08 * k, 0.56, 0.52, 0.46, 1, 0, 0, 0, 1, KIND.ROCK, gChorus(1510, ctx.x0 + gx, gd));
+  }
+  if (out.due()) yield;
+}
+// A dust devil: a tall thin column of whirling sand over a flat, leaning a little with the wind and
+// widening upward into a faint plume, a skirt of dust at its foot. VAPOUR: it billows slowly.
+function* dustDevil(ctx, out, W, m, r) {
+  const X = m.x - ctx.x0, d = m.d, H = m.H, y0 = heightAt(W, m.x, d);
+  const n = Math.max(24, Math.round(70 * Math.sqrt(out.density)));
+  const lean = (r() < 0.5 ? -1 : 1) * (0.1 + 0.15 * r());
+  note('dust devil', m.x, d, H);
+  for (let k = 0; k < n; k++) {
+    const t = Math.pow((k + r()) / n, 0.85);
+    const rad = 2.5 + 16 * t * t, wob = Math.sin(t * 9 + r() * 0.6) * (2 + 6 * t);
+    const c = mix3([0.76, 0.62, 0.46], [0.78, 0.7, 0.6], t);
+    const s = Math.max(rad * 0.75, 0.003 * d);
+    out(X + lean * H * t + wob, y0 + H * t, -(d + (r() - 0.5) * rad), s, Math.max(s, H / n * 1.4), s, c[0], c[1], c[2], 0.34 * (1 - 0.6 * t), 0, 0, 0, 1, KIND.OTHER, MOVE.VAPOUR);
+  }
+  for (let k = 0; k < 8; k++) {
+    const a = r() * 6.283, rad = 6 + 10 * r();
+    out(X + Math.cos(a) * rad, y0 + 2 + 3 * r(), -(d + Math.sin(a) * rad * 0.6), 8 + 6 * r(), 3 + 2 * r(), 8, 0.74, 0.62, 0.48, 0.22, 0, 0, 0, 1, KIND.OTHER, MOVE.VAPOUR);
+  }
+  if (out.due()) yield;
+}
+
+// Scrub and grass up the windward flanks of the near dunes and on their feet: small dark tufts on
+// the lit sand, a chorus (each from its place one of the eight groups), drawn larger than life
+// further out so a tuft stays a few pixels across. On the windward side only: none on a slip face,
+// nor near a brink (they would stand on the skyline).
+//   per: candidates per 20 m of line
+function* duneScrub(ctx, out, W, dLo, dHi, per = 16) {
+  const sc = sandCtx(ctx, W), cell = 20;
+  for (const { i, wx0 } of cellsAround(ctx, cell, 6)) {
+    const r = worldRng(ctx, 1511, i);
+    const patch = 0.5 + 0.5 * smooth(0.3, 0.6, noise1(wx0 / 400, W.ws + 1512));       // thicker in some stretches
+    for (let k = 0; k < per; k++) {
+      const wx = wx0 + r() * cell, d = dLo + (dHi - dLo) * Math.pow(r(), 1.5), u = r(), sz = r();
+      if (u > patch) continue;
+      const s = surface(W, wx, d, 0.6);
+      if (s.oasis > 0 || s.wadi > 0.3 || s.ham > 0.3 || s.jeb > 1) continue;
+      const slope = Math.hypot(s.gx, s.gd);
+      const flank = s.fam > 0 && s.dune > 0.6;
+      if (flank && (s.side > 0 || -s.p < 0.25 * s.H + 3 || slope > 0.42)) continue;
+      if (!flank && u > patch * 0.6) continue;                                     // fewer on the flats, which have their own
+      if (d < 300 && (busy(W, wx, d, 0, 20) || nearWild(W, wx, d, 60))) continue;
+      const x = wx - ctx.x0, g = gChorus(1513, wx, d), grow = 1 + Math.min(d, 420) / 90;
+      if (sz < 0.62) yield* thornBush(sc, out, x, d, r, (0.9 + 0.8 * sz) * grow, g);
+      else tussock(out, x, s.y, d, r, (1 + 0.8 * sz) * Math.min(grow, 2.4), g);
+    }
+    if (out.due()) yield;
+  }
+}
+
+// Sand blowing low across the gravel flats: long thin pale streaks a metre or so off the ground,
+// along the wind, in gusts that come and go along the line. VAPOUR, translucent, sparse.
+function* blowingSand(ctx, out, W, dLo, dHi) {
+  const cell = 40, a = W.fams[0].ang + 0.4, ca = Math.cos(a), sa = Math.sin(a);
+  const q = quatXTo(ca, 0, -sa);
+  for (const { i, wx0 } of cellsAround(ctx, cell, 30)) {
+    const gust = smooth(0.55, 0.75, noise1(wx0 / 700, W.ws + 1514));
+    if (gust <= 0) continue;
+    const r = worldRng(ctx, 1515, i);
+    for (let k = 0; k < 4; k++) {
+      const wx = wx0 + r() * cell, d = dLo + (dHi - dLo) * Math.pow(r(), 1.3), u = r(), L = (6 + 14 * r()) * (1 + d / 150);
+      if (u > gust * 0.8) continue;
+      const s = surface(W, wx, d, 1);
+      const cover = clamp(s.dune / (0.5 + 0.004 * d), 0, 1);
+      const bare = (1 - cover) * smooth(0.42, 0.62, noise2(wx / 380, d / 260, W.ws + 972));
+      if (bare < 0.3 || s.oasis > 0 || busy(W, wx, d, 10, 30)) continue;        // (not across a camp or a herd)
+      // (thin wisps, not sheets: a broad translucent streak read as a grey smear on whatever stood behind it)
+      for (let j = 0; j < 5; j++) {
+        const h = 0.15 + 0.7 * r() * (1 + d / 200), t = (r() - 0.5) * 2;
+        const c = mix3([0.78, 0.68, 0.52], [0.8, 0.74, 0.62], r());
+        out(wx - ctx.x0 + ca * t * L * 0.6, s.y + h, -(d + sa * t * L * 0.6 + (r() - 0.5) * 3), L * (0.2 + 0.15 * r()), 0.05 + 0.0012 * d, 0.1 + 0.002 * d, c[0], c[1], c[2], 0.3 + 0.15 * r(), q[0], q[1], q[2], q[3], KIND.OTHER, MOVE.VAPOUR);
+      }
+    }
+    if (out.due()) yield;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2978,11 +3304,15 @@ function* near(ctx, emit) {
   yield* cacti(ctx, out, W);
   yield* oases(ctx, out, W, ctx.zNear, ctx.zFar, 0, N * 0.45);
   yield* rareNear(ctx, out, W, ctx.zNear, ctx.zFar);
+  yield* landmarks(ctx, out, W);
   if ((dz.logic || 0) > 0) { yield* repeatingPalm(ctx, out, W, dz.logic); yield* repeatingCaravan(ctx, out, W, dz.logic); }
   if ((dz.scale || 0) > 0) yield* stoneSphere(ctx, out, W, dz.scale);
   yield* hollows(ctx, out, W, ctx.zNear, ctx.zFar, N * 0.58);
-  out.limit = N * 0.72;
-  yield* crestLines(ctx, out, W, 1, ctx.zNear, ctx.zFar, N * 0.04);
+  out.limit = N * 0.66;
+  yield* duneScrub(ctx, out, W, ctx.zNear, ctx.zFar);
+  out.limit = N * 0.74;
+  yield* blowingSand(ctx, out, W, ctx.zNear, 260);
+  yield* crestLines(ctx, out, W, 1, ctx.zNear, ctx.zFar, N * 0.04, { glint: true, drift: true });
   yield* ripples(ctx, out, W, ctx.zNear, 75, Math.round(N * 0.06));
   yield* fillSand(ctx, out, W, { power: 1.45, cover: 3.2, maxR: 0.03 });
 }
@@ -2997,12 +3327,15 @@ function* mid(ctx, emit) {
   yield* starDunes(ctx, out, W);
   yield* oases(ctx, out, W, ctx.zNear, ctx.zFar, 1, N * 0.45);
   yield* outcrops(ctx, out, W, ctx.zNear, ctx.zFar);
+  yield* landmarks(ctx, out, W);
   yield* hollows(ctx, out, W, ctx.zNear, 1400, N * 0.5);
+  out.limit = N * 0.64;
+  yield* duneScrub(ctx, out, W, ctx.zNear, 800, 8);
   if ((dz.scale || 0) > 0) yield* waveDune(ctx, out, W, dz.scale);
   if ((dz.topology || 0) > 0) yield* sandRibbon(ctx, out, W, dz.topology);
   out.limit = N * 0.72;
-  yield* crestLines(ctx, out, W, 1, ctx.zNear, 900, N * 0.03);
-  yield* crestLines(ctx, out, W, 2, ctx.zNear, ctx.zFar, N * 0.06);
+  yield* crestLines(ctx, out, W, 1, ctx.zNear, 900, N * 0.03, { drift: true });
+  yield* crestLines(ctx, out, W, 2, ctx.zNear, ctx.zFar, N * 0.06, { drift: true });
   yield* fillSand(ctx, out, W, { power: 1.25, cover: 3.0, maxR: 0.03 });
 }
 
@@ -3026,12 +3359,14 @@ export const dunesBiome = {
   // biome (jebelH) so it can be gated to some stretches and carved.
   terrain: { cutting: 0.8, roll: 4, rollScale: 260, rise: 0.02, hills: 70, hillScale: 1800, mountains: 0, mountainScale: 9000, mountainStart: 7000 },
   hazeDist: 9000,
-  // On the beat, the things a viewer can pick out swell and brighten: palms, acacias, tamarisks and
-  // cacti (TREE), houses, towers, forts, tents and wells (BUILDING). The lorry is rigid and tagged MOVE.STILL.
-  // Camels, goats, people, oryx, ostriches, perched vultures and foxes are tagged MOVE.FLASH
-  // (they brighten without swelling). The sand itself (the high ground here) stays still: a swell
-  // on a mass of overlapping sand splats could not be seen.
+  // On the beat, everything a viewer can pick out answers, in turns (see the header: grove and
+  // chorus groups, FLASH, STILL, FLAG, VAPOUR). The sand itself (the high ground here) stays still:
+  // a swell on a mass of overlapping sand splats could not be seen. beatKinds is only a net: every
+  // TREE and BUILDING splat carries its own motion class, and the engine applies beatKinds only to
+  // untagged ones (without the list, the raised rule would swell the dunes).
   beatKinds: [KIND.TREE, KIND.BUILDING],
+  // a stronger beat than elsewhere (the owner: "stronger beat magnitude?"); the engine caps a pulse at 1.6
+  beatGain: 1.5,
   generators: { trackside, near, mid, far },
 };
 

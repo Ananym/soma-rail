@@ -1647,8 +1647,10 @@ function planTree(ctx, out, sp, wx, d, y, r, opts = {}) {
   return {
     fn: K.fn, sp, x: wx - ctx.x0, d, w: (H * Wd) / (d * d), nMax: opts.cap ? Math.min(opts.cap, nMax) : nMax, refl: !!opts.refl,
     // (a tree across the water answers with its colour, as the crowns round it; one on the near side
-    // with its neighbours alternating)
-    group: opts.refl ? colourGroup(crownSel = crownOf(sp, r()), sp) : treeGroup(sp, alt),
+    // with its neighbours alternating; colourGroup takes the crown's top colour, as crowns() gives it:
+    // given the [top, lower] pair it put every broadleaf of the front rank on group 2, so the whole
+    // shoreline swelled as one band)
+    group: opts.refl ? colourGroup((crownSel = crownOf(sp, r()))[0], sp) : treeGroup(sp, alt),
     opts: { rng: r, height: H, width: opts.tall ? Wd * 0.75 : Wd, y, kind: opts.kind, crown: opts.refl ? crownSel : crownOf(sp, r()), open: opts.open, tall: opts.tall },
     across: !!opts.refl,
   };
