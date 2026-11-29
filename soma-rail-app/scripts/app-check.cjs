@@ -252,7 +252,9 @@ const outDir = process.argv[2] || '.';
       T.portrait = await layout();
       await page.screenshot({ path: path.join(outDir, 'app-touch-portrait.png'), timeout: 120000 }).catch(() => console.log('(screenshot skipped: renderer too slow)'));
       await page.setViewportSize({ width: 844, height: 390 });
-      await page.waitForTimeout(2500);
+      // (the view follows a turn of the screen on its next frame; a software renderer in the middle of building a world can take seconds over that, so wait for it and not for the clock)
+      await until(() => page.evaluate(() => { const c = document.querySelector('.window-container canvas'); return c.width > c.height; }), 15000);
+      await page.waitForTimeout(500);
       T.landscape = await layout();
       T.engineAspect = await page.evaluate(() => { const c = document.querySelector('.window-container canvas'); return +(c.width / c.height).toFixed(2); });
       await page.screenshot({ path: path.join(outDir, 'app-touch-landscape.png'), timeout: 120000 }).catch(() => console.log('(screenshot skipped: renderer too slow)'));
