@@ -339,3 +339,43 @@ first entry under "Shape and focus" above; and in each the owner took it for blu
 
 Not seen in motion by anyone when this was written: the moss's sway, the dolphins' MOVE.RIDE, the
 gulls' slow beat, the swell crests' march, the estuary's effects on real music.
+
+## 12 December 2026: shows in two tiers (highlights and ambients)
+
+The owner asked for more events throughout: highlights at the song's high points, "especially
+dynamically responsive to the music", and ambient events that "serve to make the scene feel more
+real and alive, generally not too intrusive"; every scenery, the drafts included, to have at least
+one highlight and a few ambients.
+
+- `events.js` now runs two shows at once, one of each tier. A drop sets off one of a scenery's
+  `drop` list (the highlights), a breakdown one of its `calm` list, and the `ambient` list runs on
+  its own clock (one 18 to 40 s after the last ended, begun on a beat). `fire=ambient` starts one.
+- New shows live one to a file in `src/window/shows/`, each `{ name, make(T, rng, ctx, strength,
+  opt) }`: lasers, jets, murmuration, avalanche, breach, contrail, helicopter, satellite, rainbow,
+  blimp, rider, caravan, dustdevil, raptors. The older shows in `events.js` were given beat-timed
+  moments and live responses, `opt.n` small versions for the ambient tier, and new styles.
+- Looking at a show without a browser: `biome-preview.mjs` takes `fire=<show>[:style[:k=v]]` and
+  `eventT=`, with `pulse=`, `mid=`, `bpm=`, `chase=` for the music held in the still, and `show=<file
+  url>` for a module not yet registered. `scripts/check-shows.mjs` runs every listed show through its
+  life in every scenery and hour it is listed for, and counts each scenery's tiers by hour.
+
+What went wrong on the way, and what it was:
+
+- *Mountains with flat terrain.* In himalaya, alps, winter and fjord `terrain.height` is flat; the
+  land is the biome's own. Those biomes now have `ground(wx, d, terrain)`, and the runner hands the
+  shows that as `ctx.terrain.height` (`ctx.rawTerrain` is the plain one). Sea sceneries have
+  `seaAt(wx, terrain)` for the whales.
+- *A rider nobody could see.* Shows that pace themselves against the train read its speed when
+  made; fired at page load the train is still pulling away, so the rider was placed behind it and
+  gone at once. Shows plan by `ctx.pace` (the cruising speed) now.
+- *The fjord is held in polar night* (and the estuary at blue hour), so a list of daytime shows
+  there is never seen. `check-shows.mjs` fails a scenery with no highlight, or fewer than three
+  ambients, at an hour it can be seen at.
+- *The CPU preview flatters small things less than a downscaled screenshot does.* A figure 50 px
+  tall at 1080p is 20 px in a half-scale browser capture; riders were first taken for missing, then
+  for too small, before the real fault (above) was found. They were also drawn 1.5 times larger.
+
+Not seen in motion on real music by anyone when this was written: any of the beat responses (they
+were checked in stills with the pulse held at 0 and 1, and on a synthetic beat in the life runs).
+Judged only in stills: herd camels (left out of the table), spindrift (faint), the avalanche on
+alps (mostly hidden; weight 1).

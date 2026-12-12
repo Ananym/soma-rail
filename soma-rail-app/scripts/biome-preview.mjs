@@ -104,6 +104,45 @@ if (biome.backdrop && (!only || only.includes('backdrop'))) {
   while (!gen.next().done);
   genMs += performance.now() - t0;
 }
+// a show from events.js, held at eventT seconds after it began (fire=<show>[:style[:key=val,...]]; show=<file url> first
+// registers a show module that events.js does not list yet). The music it hears: pulse=0..1 (the beat and both band
+// pulses), mid=0..1, bpm= and chase=<beats> (the beat clock; bpm alone leaves it at 0), stars=1 for a starry sky.
+if (q.get('fire')) {
+  const THREE = await import('three');
+  const { createEvents } = await import(`${APP}/events.js?${Date.now()}`);
+  const meshes = new Set(), rec = (c, s, r, a, col) => [c.x, c.y, c.z, s.x, s.y, s.z, col.r, col.g, col.b, a, r.x, r.y, r.z, r.w];
+  class PackedSplats {
+    constructor() { this.numSplats = 0; this.packedArray = new Uint32Array(64); this.recs = []; }
+    ensureSplats(n) { if (this.packedArray.length < n * 4) { const a = new Uint32Array(Math.max(n * 4, this.packedArray.length * 2)); a.set(this.packedArray); this.packedArray = a; } }
+    setSplat(i, c, s, r, a, col) { this.ensureSplats(i + 1); this.recs[i] = rec(c, s, r, a, col); this.packedArray[i * 4] = (Math.round(Math.min(1, Math.max(0, a)) * 255) << 24) >>> 0; }
+    pushSplat(...v) { this.setSplat(this.numSplats, ...v); this.numSplats++; }
+    dispose() {}
+  }
+  class SplatMesh { constructor({ packedSplats }) { this.packed = packedSplats; this.position = { x: 0, y: 0, z: 0 }; this.visible = true; } updateVersion() {} dispose() {} }
+  const num = (k, d = 0) => (q.has(k) ? Number(q.get(k)) : d);
+  const eventT = num('eventT', 3), speed = kmh / 3.6, pulse = num('pulse');
+  const S = {
+    seed, travelled: travelled - speed * eventT, speed, time: 100, event: null, tunnel: null, beat: pulse, beatBig: pulse, beatSmall: pulse, mid: num('mid'),
+    chase: num('chase'), chaseOn: num('bpm') ? 1 : 0, bpm: num('bpm'), energy: num('energy', 0.5), sparkle: num('sparkle'),
+  };
+  const params = { events: 1, fire: q.get('fire'), eventT };
+  const sky = { lightTint: { r: tint[0], g: tint[1], b: tint[2] }, stars: () => num('stars'), shower: () => 6, showerAt() {} };
+  const events = createEvents({ THREE, SplatMesh, PackedSplats, scene: { add: (m) => meshes.add(m), remove: (m) => meshes.delete(m) }, sky, director: { state: S, fireEvent() {} }, params, reducedMotion: false });
+  if (q.get('show')) { const m = await import(q.get('show') + '?' + Date.now()); events.register(m.default || m); }
+  events.update({ dt: 1 / 60, running: true, stopped: false, biome, terrain, tanHalfH: tanH, tanHalfV: tanV, shift: 0 });
+  let n = 0;
+  for (const m of meshes) {
+    if (!m.visible) continue;
+    for (let i = 0; i < m.packed.numSplats; i++) {
+      const r = m.packed.recs[i];
+      if (!r || r[9] <= 0) continue;
+      const a8 = m.packed.packedArray[i * 4] >>> 24, sharp = (a8 & 6) === 6 && ((m.packed.packedArray[i * 4] >>> 8) & 1) === 1;   // (events.js SHARP)
+      const sp = r.slice(); sp[0] += travelled + m.position.x; sp[14] = sharp ? 0.2 : 1;
+      splats.push(sp); n++;
+    }
+  }
+  console.log('show', JSON.stringify(events.stats()), 'splats in view list', n, 'look', JSON.stringify(events.look()));
+}
 // sort far to near
 splats.sort((a, b) => a[2] - b[2]);
 const img = new Float32Array(W * H * 3);
@@ -138,7 +177,7 @@ for (const sp of splats) {
   const bb = JC[0] * J[3] + JC[1] * J[4] + JC[2] * J[5];
   const d = JC[3] * J[3] + JC[4] * J[4] + JC[5] * J[5] + 0.3;
   const detOrig = a * d - bb * bb;
-  const mpx = f * motion / Z;
+  const mpx = f * motion * (sp[14] ?? 1) / Z;
   a += (mpx * mpx) / 12;
   const det = a * d - bb * bb;
   const blurAdjust = Math.sqrt(Math.max(0, detOrig / det)) * (1 - blurKeep) + blurKeep;

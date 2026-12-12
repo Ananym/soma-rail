@@ -3206,6 +3206,9 @@ export const alpsBiome = {
   beatKinds: [KIND.BUILDING, KIND.LIGHT],
   sky: { stars: 1.2, deep: 0.6, milkyWay: 0.6, clear: 0.5 },
   generators: { trackside, near, mid, far },
+  // For the shows (events.js): the ground's height as drawn here (the engine's terrain is flat
+  // under this valley). Pure; draws nothing.
+  ground: (wx, d, terrain) => world({ terrain }).H(wx, d),
 };
 
 // ---------------------------------------------------------------------------------------------

@@ -2638,7 +2638,27 @@ export const atlanticBiome = {
   horizon: 0.18,
   sky: { overcast: 0.4 },
   generators: { trackside, near, mid, far },
+  seaAt: (wx, terrain) => seaAt(world({ terrain }), wx),
 };
+
+// For the shows (events.js): the open sea at world x, as distances out from the line. near: past
+// the shore, its breakers and any headland or stack off it there; far: short of any near island;
+// level: the water's height. null where there is no open water to speak of. Pure; draws nothing.
+function seaAt(W, wx) {
+  const x = xinfo(W, wx, {});
+  let near = x.shore + lerp(50, 170, x.dune), far = 14000;
+  for (let i = Math.floor(wx / HCELL) - 1; i <= Math.floor(wx / HCELL) + 1; i++) {
+    const P = headland(W, i);
+    if (!P) continue;
+    if (Math.abs(wx - P.wx) < P.a * 1.3 + 30) near = Math.max(near, P.d + P.b * 1.2 + 40);
+    for (const s of P.stacks) if (Math.abs(wx - s.wx) < s.a * 1.5 + 30) near = Math.max(near, s.d + s.b + 40);
+  }
+  for (let i = Math.floor(wx / ICELL) - 1; i <= Math.floor(wx / ICELL) + 1; i++) {
+    const P = island(W, i, false);
+    if (P && Math.abs(wx - P.wx) < P.a * 1.3 + 40) far = Math.min(far, P.d - P.b * 1.2 - 40);
+  }
+  return far > near + 60 ? { near, far, level: SEA } : null;
+}
 
 // ---------------------------------------------------------------------------------------------
 // For scripts that inspect the layout

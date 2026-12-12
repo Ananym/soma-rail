@@ -3395,6 +3395,13 @@ export const tropicsBiome = {
   beatKinds: [KIND.BUILDING],
   sky: { stars: 1.15, deep: 0.4, milkyWay: 0.5 },
   generators: { trackside, near, mid, far },
+  // For the shows (events.js): the open sea at world x, as distances out from the line: near, past
+  // the surf on the reef; far, the horizon; level, the water's height. null inland. (The lagoon
+  // inside the reef starts at `shore`.) Pure; draws nothing.
+  seaAt(wx, terrain) {
+    const x = xinfo(world({ terrain }), wx, {});
+    return x.coast > 0.6 ? { near: x.reef + 60, far: 8000, level: SEA, shore: x.shore + 20 } : null;
+  },
 };
 
 // ---------------------------------------------------------------------------------------------

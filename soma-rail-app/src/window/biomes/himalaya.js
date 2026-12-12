@@ -4237,6 +4237,9 @@ export const himalayaBiome = {
   beatKinds: [KIND.LIGHT],
   sky: { stars: 1.3, deep: 0.8, milkyWay: 0.8, clear: 0.4 },   // thin, clear air: a rich sky on the rare night here
   generators: { trackside, near, mid, far },
+  // For the shows (events.js): the ground's height as drawn here (the engine's terrain is flat
+  // under this valley). Pure; draws nothing.
+  ground: (wx, d, terrain) => world({ terrain }).H(wx, d),
 };
 
 // ---------------------------------------------------------------------------------------------

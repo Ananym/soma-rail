@@ -1879,7 +1879,33 @@ export const fjordBiome = {
   midHue: 0.12,
   sky: { stars: 1.4, deep: 1, milkyWay: 0.7, clear: 1, aurora: 1 },
   generators: { trackside, near, mid, far },
+  seaAt: (wx, terrain) => seaAt(world({ terrain }), wx),
+  ground: (wx, d, terrain) => groundFor(world({ terrain }), wx, d),
 };
+
+// For the shows (events.js), pure, drawing nothing. seaAt: the open water of the fjord at world x,
+// as distances out from the line (near: past the shore and its floes; far: short of the first wall
+// standing out of it; level: the water's height). ground: the height there, the walls included
+// (each face found by halving along its profile).
+function seaAt(W, wx) {
+  const near = shoreAt(W, wx, {}).dn + 60;
+  let far = 14000;
+  for (let k = 0; k < 3; k++) { const P = wallAt(W, k, wx, {}); if (P.H > 40) { far = P.foot - 80; break; } }
+  return far > near + 60 ? { near, far, level: LV } : null;
+}
+function groundFor(W, wx, d) {
+  const S = shoreAt(W, wx, {});
+  let y = d < S.dn ? groundAt(W, wx, d, S) : LV;
+  for (let k = 0; k < 3; k++) {
+    const P = wallAt(W, k, wx, {});
+    if (d <= P.foot || P.H < 1) continue;
+    let a = 0, b = 1;
+    if (d >= wallD(P, 1)) a = 1;
+    else for (let j = 0; j < 16; j++) { const m = (a + b) / 2; if (wallD(P, m) < d) a = m; else b = m; }
+    y = Math.max(y, wallY(P, a));
+  }
+  return y;
+}
 
 // For scripts: the layout for a seed string. f = _debug.at('7'); f.list(0, 20000)
 export const _debug = {

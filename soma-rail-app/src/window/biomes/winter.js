@@ -2900,6 +2900,8 @@ export const winterBiome = {
   sky: { stars: 1.3, deep: 0.9, milkyWay: 0.8, clear: 0.6 },
   beatKinds: [KIND.BUILDING, KIND.LIGHT],
   generators: { trackside, near, mid, far },
+  // For the shows (events.js): the ground's height as drawn here. Pure; draws nothing.
+  ground: (wx, d, terrain) => world({ terrain }).H(wx, d),
 };
 
 // ---------------------------------------------------------------------------------------------
