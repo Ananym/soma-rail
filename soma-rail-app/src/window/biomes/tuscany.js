@@ -3187,6 +3187,11 @@ export const tuscanyBiome = {
   // (every plant answers in turns through its own grove or chorus tag, so trees are not listed here:
   // nothing of a tree swells in unison; buildings that stand alone and lights keep the plain beat)
   beatKinds: [KIND.BUILDING, KIND.LIGHT],
+  // Vines, olives, cypresses and woods fill the frame here and all of them answer the kick in
+  // turns: at full strength the whole picture heaved (the owner: "so much vegetation that the
+  // full beat is a bit overwhelming"). The big pulse is taken at 0.7; the flowers, the lights and
+  // the people keep theirs.
+  bigGain: 0.7,
   sky: { stars: 1.1, deep: 0.5, milkyWay: 0.6, clear: 0.9 },
   generators: { trackside, near, mid, far },
 };

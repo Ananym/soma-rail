@@ -14,9 +14,10 @@
 //   TERRACE  stepped rice terraces climbing away from the line (rows of flat water or rice, each
 //            behind a grassy riser drawn as its own face), round tea hills striped with clipped rows
 //            along their contours and frost fans on poles, heavy-roofed farmhouses, tea pickers
-//   COAST    the sea on the window's side out to a real horizon: a rocky shore with foam, pine-topped
-//            rock islets and stacks, a torii standing in the water, a fishing harbour with its
-//            breakwater, a small lighthouse, moored boats and nets, boats out on the water
+//   COAST    the sea on the window's side out to a real horizon: a rocky shore with foam, islets of
+//            pale weathered tuff capped with scrub and black pines (as at Matsushima), a torii
+//            standing in the water, a fishing harbour with its breakwater, a small lighthouse, moored
+//            boats and nets, boats out on the water
 //   TOWN     a small town: a station platform under a canopy, a level crossing with children waiting,
 //            tight streets of two-storey houses under tiled roofs with shop signs, lanterns and
 //            vending machines, utility poles and their tangle of wires, a temple and a pagoda over
@@ -37,6 +38,12 @@
 // crowns on a world grid whose rows are split where the slope climbs faster than a crown is tall
 // (crowns()), so a face seen square on stays covered. Terrace risers (faces a metre high with no
 // area on the map) are drawn as faces (terraceRisers()).
+//
+// Trunks: every tree whose foot can be seen stands on a bole() (the placed cedars, maples, cherries,
+// persimmons and pines, and the front rank of every wood within about 420 m), a trunk sized from
+// distance so it is as wide as its own motion smear, in a bark tone lighter than the shade behind it,
+// with a lit sliver. Trees inside a wood keep their crowns only. Things in the sea (islets, boats) are
+// tiled with small splats short along the line, never long slabs: see islet() and boat().
 //
 // Fuji: there is one, and it does not scroll past. It is a backdrop that stays with the journey (the
 // engine's backdrop mesh), about 11 km out and 3.3-3.6 km high: see theFuji and backdropPose. It is
@@ -849,7 +856,7 @@ function* crowns(ctx, out, W, dLo, dHi, opts = {}) {
           // (the front rank: open ground in front of it)
           const front = P > 14 && surface(W, wx, d - s * 1.1).t !== T.WOOD;
           list.push([wx, d, y, H, w, P, n, sp, u1, u2, front, (cx + j + k) & 1, sf.k]);
-          est += n + (front ? 3 : 0);
+          est += n + (front ? 6 : 0);
         }
       }
       d0 += ds;
@@ -873,10 +880,31 @@ function* crownOf(out, x, y, d, H, w, P, n, sp, top, low, mv, front, u) {
   const z = -d, sl = -0.1 * w;     // (the lit side: toward the sun, -x)
   const put = (px, py, sx, sy, c, sz = sx * 0.9) => out(px, py, z, sx, sy, sz, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE, mv);
   if (front) {
-    // the dark under the canopy at the wood's edge, and a trunk or two
-    const dk = [0.04, 0.05, 0.035];
-    put(x, y + H * 0.22, w * 0.42, H * 0.2, dk, w * 0.3);
-    if (sp === SP.CEDAR || sp === SP.PINE) strutG(out, x + w * 0.05, y, z, x + w * 0.05, y + H * 0.45, z, Math.max(0.0007 * d, w * 0.05), [0.24, 0.15, 0.1], 2, mv);
+    // The front rank of a wood, with open ground before it: its feet can be seen, so each crown
+    // stands on a trunk. Within about 420 m (the near band and the start of the mid) the trunk is a
+    // bole() of its own bark, a mid tone lighter than the shade behind it, standing a little in front
+    // of the crown's middle and reaching just into its underside, so the crown does not hang in the
+    // air over a dark smudge (what the owner saw: "trees appearing without trunks"). The dark under
+    // the canopy stays, but set back behind the trunks and no taller than the gap under the crown.
+    // Bamboo shows its culms instead. Further out a crown is a few pixels and keeps the old marks.
+    const dk = [0.045, 0.06, 0.04];
+    const hc = w * (sp === SP.PINE ? 0.7 : 1.15), hk = Math.min(H * 0.78, w * 3.4);
+    const foot = sp === SP.CEDAR ? y + H - hk * (n >= 6 ? 0.98 : 1.1) : sp === SP.BAMBOO ? y + H * 0.32 : y + H - hc * 1.04;
+    if (d < 420) {
+      const gap = Math.max(1.5, foot - y);
+      out(x, y + gap * 0.42, -(d + w * 0.4), w * 0.36, gap * 0.4, w * 0.25, dk[0], dk[1], dk[2], 1, 0, 0, 0, 1, KIND.TREE, mv);
+      if (sp === SP.BAMBOO) {
+        for (let i = 0; i < 3; i++) { const bx = x + (i - 1) * w * 0.16; strutG(out, bx, y - 0.2, -(d + w * 0.08), bx + (i - 1) * w * 0.06, foot + H * 0.15, -(d + w * 0.08), Math.max(0.09, 0.0006 * d), C.bambooCulm, 3, mv); }
+      } else {
+        const bark = sp === SP.CEDAR ? BARK.cedar : sp === SP.PINE ? BARK.pine : sp === SP.CHERRY ? BARK.cherry : BARK.grey;
+        // (a little behind the crown's middle, so the crown draws over its top and it ends inside
+        // the foliage rather than in a point)
+        bole(out, x + w * 0.04 * (u - 0.5), y, d + w * 0.08, foot + 0.3 * (sp === SP.CEDAR ? hk * 0.3 : hc), mul3(bark, 0.82 + 0.3 * u), sp === SP.CEDAR ? 1.25 : 1, (u - 0.5) * 0.6, mv);
+      }
+    } else {
+      put(x, y + H * 0.22, w * 0.42, H * 0.2, dk, w * 0.3);
+      if (sp === SP.CEDAR || sp === SP.PINE) strutG(out, x + w * 0.05, y, z, x + w * 0.05, y + H * 0.45, z, Math.max(0.0007 * d, w * 0.05), [0.24, 0.15, 0.1], 2, mv);
+    }
   }
   if (sp === SP.CEDAR) {
     // a sugi: a tall narrow spire in drooping tiers, dark, a lit edge on the sun's side
@@ -932,6 +960,37 @@ function* crownOf(out, x, y, d, H, w, P, n, sp, top, low, mv, front, u) {
 }
 // A thin straight member with a motion class (kit strut() has none), as a grove tree's trunk.
 function strutG(out, ax, ay, az, bx, by, bz, r, c, n, mv) { strutM(out, ax, ay, az, bx, by, bz, r, c, n, KIND.TREE, mv); }
+
+// Bark: mid tones, lighter than the shade under a wood and darker than a field or the sky, so a trunk
+// separates from whatever stands behind it.
+const BARK = {
+  grey: [0.36, 0.33, 0.29],      // maples, zelkova and the other broadleaves: smooth grey bark
+  cherry: [0.34, 0.23, 0.2],     // dark red-brown, banded
+  cedar: [0.42, 0.25, 0.15],     // sugi: red-brown, fibrous
+  pine: [0.36, 0.27, 0.21],      // black pine: grey-brown plates
+};
+// A trunk that reads at speed: from the ground at y0 up to `top` (just inside the crown's underside),
+// leaning `lean` metres along x at the top. The motion blur smears a splat sideways by about 640 / d
+// px on a 1080p screen, and a trunk r thick shows about 4 r * 1158 / d px wide, so their ratio does
+// not change with distance: r = 0.2 m keeps a trunk about as wide as its own smear at any range, and
+// the floor of 0.0011 d keeps it 5 px wide at 300 m. Three pieces tapering up the bole, and a lit
+// sliver on the sun's side (-x, toward the camera) so it reads as round and not as a dark crack. k
+// scales the thickness (a cedar's is stouter). mv: a motion class for a plain out (the grove
+// group); an out from groveOut() sets its own.
+function bole(out, x, y0, d, top, bark, k = 1, lean = 0, mv = 0) {
+  const r = Math.max(0.2, 0.0011 * d) * k, y1 = Math.max(y0 + 1, top), len = y1 - y0 + 0.3;
+  const q = quatDir(lean, len, 0), sl = (len / 3) * 0.5;
+  for (let i = 0; i < 3; i++) {
+    const t = (i + 0.5) / 3, rr = r * (1.12 - 0.3 * t);
+    out(x + lean * t, y0 - 0.3 + len * t, -d, sl, rr, rr, bark[0], bark[1], bark[2], 1, q[0], q[1], q[2], q[3], KIND.TREE, mv);
+  }
+  const lit = mul3(bark, 1.25);
+  const ls = (len * 0.8 / 2) * 0.5;
+  for (let i = 0; i < 2; i++) {
+    const t = 0.1 + (i + 0.5) / 2 * 0.75;
+    out(x + lean * t - r * 0.4, y0 - 0.3 + len * t, -(d - r * 0.6), ls, r * 0.42, r * 0.42, lit[0], lit[1], lit[2], 1, q[0], q[1], q[2], q[3], KIND.TREE, mv);
+  }
+}
 
 // An out that tags every splat that is not a light with one grove group (lights keep their own
 // class): for trees drawn by the old helpers (cherry(), pine(), conifer(), bamboo()) and buildings.
@@ -1004,8 +1063,8 @@ const W0H = (ctx, x, d) => ctx.terrain.height(ctx.x0 + x, d);
 // A near sugi cedar, drawn whole: a straight red-brown trunk and a tall narrow crown of drooping
 // tiers, each tier a dark mass with its lit upper edge on the sun's side.
 function* sugi(ctx, out, x, d, y0, rng, H = 24) {
-  const w = H * (0.2 + 0.05 * rng()), tr = Math.max(0.2, 0.0007 * d);
-  strut(out, x, y0 - 0.3, -d, x, y0 + H * 0.55, -d, tr, [0.3, 0.17, 0.11], 4, 1, KIND.TREE);
+  const w = H * (0.2 + 0.05 * rng());
+  bole(out, x, y0, d, y0 + H * 0.5, BARK.cedar, 1.3);
   const nt = clamp(Math.round(treeSplats(out, d, w) / 14), 4, 9);
   const per = Math.max(3, Math.round(treeSplats(out, d, w) * 1.2 / nt));
   for (let t = 0; t < nt; t++) {
@@ -1014,16 +1073,16 @@ function* sugi(ctx, out, x, d, y0, rng, H = 24) {
   }
   out(x, y0 + H, -d, w * 0.06, H * 0.05, w * 0.06, 0.12, 0.2, 0.13, 1, 0, 0, 0, 1, KIND.TREE);
 }
-// A near maple: a low spreading dome in the season's colour, on a short grey trunk.
+// A near maple: a low spreading dome in the season's colour, held up on a short grey trunk that
+// shows for a third of the tree's height under it.
 function* maple(ctx, out, x, d, y0, rng, season) {
   const H = 6 + 3 * rng(), Wc = H * (1.3 + 0.3 * rng());
   const cols = crownCols(SP.MAPLE, season === 1 ? 2 : season, rng());
-  const tr = Math.max(0.15, 0.0006 * d);
-  strut(out, x, y0 - 0.2, -d, x + 0.4, y0 + H * 0.45, -d, tr, [0.3, 0.27, 0.24], 3, 1, KIND.TREE);
+  bole(out, x, y0, d, y0 + H * 0.52, BARK.grey, 1, 0.4);
   const n = Math.max(6, Math.round(treeSplats(out, d, Wc)));
   for (let i = 0; i < 3; i++) {
     const f = i - 1;
-    yield* blob(ctx, out, x + 0.4 + f * Wc * 0.25, y0 + H * (0.72 - Math.abs(f) * 0.1), d + (rng() - 0.5) * 2, Wc * 0.33, Wc * 0.2, Wc * 0.3, { n: Math.round(n / 3), color: mix3(cols[0], cols[1], 0.3 * rng()), rng, inner: 0.3, amb: 0.7, clump: 0.6 });
+    yield* blob(ctx, out, x + 0.4 + f * Wc * 0.25, y0 + H * (0.78 - Math.abs(f) * 0.08), d + (rng() - 0.5) * 2, Wc * 0.33, Wc * 0.17, Wc * 0.3, { n: Math.round(n / 3), color: mix3(cols[0], cols[1], 0.3 * rng()), rng, inner: 0.3, amb: 0.7, clump: 0.6 });
   }
 }
 
@@ -1547,10 +1606,10 @@ function* pagoda5(ctx, out, x, d, y0, o) {
 const CHERRY_LEAF = [[C.cherry, C.cherryDeep], [[0.2, 0.32, 0.12], [0.13, 0.22, 0.09]], [[0.74, 0.36, 0.12], [0.6, 0.24, 0.1]]];
 function* cherry(ctx, out, x, d, y0, rng, k = 1, season = 0) {
   const H = (6 + 3 * rng()) * k, Wc = H * (1.35 + 0.3 * rng());
-  const tr = Math.max(0.18, 0.0006 * d) * k;
+  const tr = Math.max(0.2, 0.0011 * d) * k;
   const lean = (rng() - 0.5) * 0.8;
-  strut(out, x, y0 - 0.2, -d, x + lean, y0 + H * 0.4, -d, tr, C.bark, 3, 1, KIND.TREE);
-  for (const sg of [-1, 1]) strut(out, x + lean, y0 + H * 0.4, -d, x + lean + sg * Wc * 0.28, y0 + H * 0.66, -d - (rng() - 0.5), tr * 0.7, C.bark, 2, 1, KIND.TREE);
+  bole(out, x, y0, d, y0 + H * 0.42, BARK.cherry, k, lean);
+  for (const sg of [-1, 1]) strut(out, x + lean, y0 + H * 0.4, -d, x + lean + sg * Wc * 0.28, y0 + H * 0.66, -d - (rng() - 0.5), tr * 0.6, BARK.cherry, 2, 1, KIND.TREE);
   const n = Math.max(6, Math.round(treeSplats(out, d, Wc) * 1.1));
   const lumps = n < 30 ? 1 : 4;
   for (let i = 0; i < lumps; i++) {
@@ -1562,11 +1621,10 @@ function* cherry(ctx, out, x, d, y0, rng, k = 1, season = 0) {
 }
 function* persimmon(ctx, out, x, d, y0, rng) {
   const H = 5 + 2.5 * rng(), Wc = H * 0.85;
-  const tr = Math.max(0.16, 0.0006 * d);
-  strut(out, x, y0 - 0.2, -d, x + 0.3, y0 + H * 0.45, -d, tr, C.bark, 3, 1, KIND.TREE);
+  bole(out, x, y0, d, y0 + H * 0.5, BARK.grey, 0.9, 0.3);
   const n = Math.max(6, Math.round(treeSplats(out, d, Wc) * 0.8));
-  const cy = y0 + H * 0.68;
-  yield* blob(ctx, out, x + 0.3, cy, d, Wc * 0.5, H * 0.32, Wc * 0.45, { n, color: [0.2, 0.25, 0.11], rng, inner: 0.35, opacity: 0.9 });
+  const cy = y0 + H * 0.72;
+  yield* blob(ctx, out, x + 0.3, cy, d, Wc * 0.5, H * 0.28, Wc * 0.45, { n, color: [0.2, 0.25, 0.11], rng, inner: 0.35, opacity: 0.9 });
   // the fruit, hanging all over the crown
   const m = 26 + Math.floor(rng() * 20), fr = Math.max(0.13, detail(out, d, 0.45));
   for (let i = 0; i < m; i++) {
@@ -1579,9 +1637,9 @@ function* persimmon(ctx, out, x, d, y0, rng) {
 }
 function* pine(ctx, out, x, d, y0, rng) {
   const H = 6 + 5 * rng(), lean = (rng() - 0.5) * 3;
-  const tr = Math.max(0.15, 0.0006 * d);
-  strut(out, x, y0 - 0.2, -d, x + lean * 0.5, y0 + H * 0.5, -d, tr, [0.24, 0.18, 0.14], 2, 1, KIND.TREE);
-  strut(out, x + lean * 0.5, y0 + H * 0.5, -d, x + lean, y0 + H * 0.85, -d, tr * 0.8, [0.24, 0.18, 0.14], 2, 1, KIND.TREE);
+  const tr = Math.max(0.2, 0.0011 * d);
+  bole(out, x, y0, d, y0 + H * 0.5, BARK.pine, 1, lean * 0.5);
+  strut(out, x + lean * 0.5, y0 + H * 0.5, -d, x + lean, y0 + H * 0.85, -d, tr * 0.75, BARK.pine, 2, 1, KIND.TREE);
   const pads = 3 + Math.floor(rng() * 3), n = Math.max(4, Math.round(treeSplats(out, d, H * 0.6) * 0.5));
   for (let i = 0; i < pads; i++) {
     const t = 0.45 + 0.55 * (i / (pads - 1 || 1));
@@ -2480,29 +2538,138 @@ function* islets(ctx, out, W, dLo, dHi, topo) {
   for (const { i } of cellsAround(ctx, ICELL, 60)) {
     const s = isletSite(W, i);
     if (!s || !inD(s.d, dLo - s.R, dHi + s.R) || !inX(ctx, s.wx, s.R + 10)) continue;
-    const r = makeRng(s.seed), x = s.wx - ctx.x0;
-    const lift = topo > 0 && s.lift < 0.5 ? topo * (12 + 30 * s.lift) : 0;
-    const y0 = SEA - 1 + lift;
-    // the stack: a few great blocks, the widest at the foot
-    const nb = 2 + Math.floor(r() * 3);
-    for (let k = 0; k < nb; k++) {
-      const f = k / nb, rx = s.R * (1 - 0.45 * f) * (0.8 + 0.3 * r()), ry = s.Hh / nb * 0.9;
-      facetRock(out, x + (r() - 0.5) * s.R * 0.4, y0 + s.Hh * f, s.d + (r() - 0.5) * s.R * 0.3, rx, ry * 1.2, rx * 0.8, { rng: r, n: 380, s: Math.max(0.0012 * s.d, 0.09 * Math.sqrt(rx * Math.max(ry, rx * 0.5))), color: mix3(C.shoreRock, [0.4, 0.36, 0.3], 0.5 * r()), kind: KIND.ROCK });
-      yield;
-    }
-    if (lift > 0) facetRock(out, x, y0 - s.Hh * 0.3, s.d, s.R * 0.5, s.Hh * 0.4, s.R * 0.4, { rng: r, n: 300, color: C.wetRock, kind: KIND.SURREAL });
-    // foam round its foot
-    if (!lift) for (let k = 0; k < 10; k++) { const a = Math.PI * (1 + k / 9); out(x + Math.cos(a) * s.R * 1.05, SEA + 0.05, -(s.d + Math.sin(a) * s.R * 0.8), s.R * 0.32, 0.05, 0.6, C.foam[0], C.foam[1], C.foam[2], 0.8, 0, 0, 0, 1, KIND.GROUND); }
-    // its pines, leaning with the wind
-    const top = y0 + s.Hh * 1.05;
-    for (let k = 0; k < s.pines; k++) {
-      const px = s.wx + (r() - 0.5) * s.R * 0.9, pd = s.d + (r() - 0.5) * s.R * 0.5;
-      if (!inD(pd, dLo, dHi)) continue;
-      const g = placedGroup(true, px, pd), P = 1158 * 8 / pd;
-      if (P > 30) yield* pine(ctx, groveOut(out, g), px - ctx.x0, pd, top - 0.5, r);
-      else yield* crownOf(out, px - ctx.x0, top - 0.5, pd, 8 + 4 * r(), 7, P, P < 7 ? 1 : 3, SP.PINE, [0.15, 0.23, 0.12], [0.06, 0.11, 0.07], grove(g), false, r());
+    yield* islet(ctx, out, s, topo, dLo, dHi);
+  }
+}
+// One islet, as the pine islands of Matsushima: a steep hump of pale weathered tuff standing out of
+// the sea, eaten back into a dark notch at the waterline, with a cap of green scrub and a few black
+// pines on top. It was a stack of two to four facetRock blocks, each a squat solid 10 to 30 m across
+// on 380 splats: from 100 m and more that is a handful of big flat facets a block, and with a ring of
+// foam splats a third of the islet long at its foot it read as stacked slabs with streaks out to each
+// side (the owner: "these.. islands? appear broken"). Now it is one surface of revolution (an ellipse
+// in plan, Rx along the line and Rz across it) tiled with small flat splats lying in the surface, each
+// facing its own way, over the half and a bit that the window sees during a pass; the splat size is
+// about two pixels at its distance, coarser only if the islet would take more than its share; a dark
+// core inside it keeps any seam closed. Its foot is a dark wet band and a line of short foam splats
+// laid along the shore (never along the line, so the blur cannot draw them out). Lifted clear of the
+// sea at the dreamlike level (topology), it shows a rough rocky underside instead of the foam.
+function* islet(ctx, out, s, topo, dLo, dHi) {
+  const r = makeRng(s.seed), x = s.wx - ctx.x0, d0 = s.d;
+  // (every random number of the islet's shape first, a fixed count)
+  const Rx = s.R, Rz = s.R * (0.62 + 0.3 * r()), H = s.Hh, lean = (r() - 0.5) * 0.25, salt = Math.floor(r() * 9973);
+  const Hc = Math.min(H * 0.22, 0.2 * Rx + 0.5);                  // the rounded top
+  const lift = topo > 0 && s.lift < 0.5 ? topo * (12 + 30 * s.lift) : 0;
+  const yW = SEA + lift;
+  const rockC = mix3([0.5, 0.47, 0.4], [0.42, 0.4, 0.36], r()), scrub = [0.15, 0.24, 0.1];
+  const kind = lift > 0 ? KIND.SURREAL : KIND.ROCK;
+  // (its outline in plan, and how it narrows up the face: a notch at the foot, steep sides, a
+  // shoulder rounding into the top)
+  const prof = (t) => (t < 0.1 ? 0.84 + 0.16 * smooth(0, 0.1, t) : 1 - 0.34 * Math.pow(smooth(0.3, 1, t), 1.4));
+  // (and a lumpy outline: bays and buttresses round it, the same at every height but drifting)
+  const lump = (ph, t) => 1 + 0.22 * (noise1(ph * 1.6 + t * 0.7, salt + 9) - 0.5) + 0.1 * (noise1(ph * 4.5, salt + 10) - 0.5);
+  const dprof = (t) => (prof(Math.min(1, t + 0.02)) - prof(Math.max(0, t - 0.02))) / (Math.min(1, t + 0.02) - Math.max(0, t - 0.02));
+  // splat size: about 2.2 px at this distance, coarser if the islet would take more than its share
+  const dens = Math.min(1, out.density || 1);
+  const pxA = (2.4 * Rx * 1158 / d0) * (H * 1158 / d0);
+  const nMax = clamp(pxA / 6, 60, 2000) * dens;
+  const area = Math.PI * (Rx + Rz) * 0.7 * H * 1.05 + Math.PI * Rx * Rz * 0.5;
+  let sz = Math.max(0.1, 0.0019 * d0 / Math.sqrt(dens));
+  if (area / sq(1.3 * sz) > nMax) sz = Math.sqrt(area / nMax) / 1.3;
+  const g = 1.3 * sz;
+  const z0 = -d0;
+  const tone = (c, nx, ny, nz, ph, y) => {
+    let k = 0.8 + 0.32 * noise2(ph * Rx / 3, y / 2.4, salt);           // weathered patches
+    const f = noise1(ph * Rx / 1.1 + y * 0.05, salt + 1);              // fissures and streaks down the face
+    k *= f < 0.22 ? 0.62 : 0.9 + 0.14 * f;
+    return shade(mul3(c, k), nx, ny, nz, 0.5, 0.62);
+  };
+  // the core: dark, well inside, so nothing behind shows through a seam
+  out(x, yW + H * 0.45, z0, Rx * 0.5, H * 0.36, Rz * 0.5, 0.12, 0.12, 0.1, 1, 0, 0, 0, 1, kind);
+  // the faces: rows up the side, each a ring of splats over the side the window sees
+  const rows = Math.max(2, Math.ceil(H / g));
+  for (let iy = 0; iy < rows; iy++) {
+    const t = (iy + 0.5) / rows, y = yW - 0.25 + t * (H + 0.25), p = prof(t), dp = dprof(t);
+    const circ = Math.PI * (Rx + Rz) * p, nph = Math.max(6, Math.ceil(circ / g));
+    for (let j = 0; j < nph; j++) {
+      const ph = ((j + 0.5 * (iy & 1)) / nph) * Math.PI * 2, cp = Math.cos(ph), spn = Math.sin(ph);
+      if (spn < -0.45) continue;                                      // the far side: never seen
+      const lm = lump(ph, t), px = cp * Rx * p * lm + lean * t * Rx, pz = spn * Rz * p * lm;
+      // normal: outward in plan, tipped up where the face narrows going up (down in the notch)
+      let nx = cp * Rz, nz = spn * Rx, nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
+      const ny = -dp * (Rx + Rz) * 0.5 / H;
+      const l = Math.hypot(nx, ny, nz); const ux = nx / l, uy = ny / l, uz = nz / l;
+      const yy = y - yW;
+      let c = tone(rockC, ux, uy, uz, ph, yy);
+      // scrub over the shoulder, hanging down the face in tongues
+      const sc = smooth(0.6, 0.85, t + 0.3 * (noise1(ph * Rx / 4, salt + 2) - 0.5));
+      if (sc > 0) c = mix3(c, shade(mul3(scrub, 0.85 + 0.3 * noise2(ph * 5, t * 6, salt + 4)), ux, Math.max(uy, 0.3), uz, 0.55, 0.5), sc);
+      if (!lift && yy < 1.1) c = mix3(c, C.wetRock, smooth(1.1, 0.2, yy));           // wet and dark at the foot
+      else if (t < 0.1) c = mul3(c, 0.7);                                              // the notch, in shadow
+      const q = quatUpTo(ux, uy, uz);
+      out(x + px, y, z0 + pz, sz, sz * 0.2, sz, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], kind);
     }
     if (out.due()) yield;
+  }
+  // the top: a low dome over the shoulder's outline, green scrub with rock breaking through
+  const pT = prof(1), nr = Math.max(1, Math.ceil(Math.max(Rx, Rz) * pT / g));
+  for (let k = 0; k < nr; k++) {
+    const f = 1 - (k + 0.5) / nr, nph = Math.max(4, Math.ceil(Math.PI * (Rx + Rz) * pT * f / g));
+    for (let j = 0; j < nph; j++) {
+      const ph = ((j + 0.5 * (k & 1)) / nph) * Math.PI * 2, cp = Math.cos(ph), spn = Math.sin(ph);
+      const lm = lump(ph, 1), px = (cp * Rx * pT * f * lm) + lean * Rx, pz = spn * Rz * pT * f * lm, y = yW + H + Hc * (1 - f * f);
+      const nl = Math.hypot(cp * 2 * Hc * f / Math.max(1, Rx * pT), 1, spn * 2 * Hc * f / Math.max(1, Rz * pT));
+      const ux = cp * 2 * Hc * f / Math.max(1, Rx * pT) / nl, uy = 1 / nl, uz = spn * 2 * Hc * f / Math.max(1, Rz * pT) / nl;
+      const c = noise2(ph * 3, f * 4, salt + 3) > 0.7 ? tone(rockC, ux, uy, uz, ph, H) : shade(mul3(scrub, 0.85 + 0.3 * noise2(ph * 5, f * 6, salt + 4)), ux, uy, uz, 0.55, 0.5);
+      const q = quatUpTo(ux, uy, uz);
+      out(x + px, y, z0 + pz, sz, sz * 0.2, sz, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], kind);
+    }
+    if (out.due()) yield;
+  }
+  // scrub along the rim, round lumps that soften the skyline of the top
+  const nLump = Math.min(80, Math.ceil(Math.PI * (Rx + Rz) * pT * 0.7 / Math.max(1, sz * 3)));
+  for (let j = 0; j < nLump; j++) {
+    const ph = Math.PI * (-0.15 + 1.3 * (j + 0.5) / nLump), cp = Math.cos(ph), spn = Math.sin(ph);
+    const ls = Math.max(sz * 1.4, 0.35 + 0.05 * Rx), c = shade(mul3(scrub, 0.8 + 0.4 * h01(s.seed, j, 7)), cp * 0.3, 0.8, spn * 0.5, 0.55, 0.5);
+    const lm = lump(ph, 1) * 0.94;
+    out(x + cp * Rx * pT * lm + lean * Rx, yW + H + ls * 0.4, z0 + spn * Rz * pT * lm, ls * 1.2, ls * 0.75, ls, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE);
+  }
+  if (lift > 0) {
+    // lifted clear of the sea: the rough underside it was torn from, tapering to a point
+    const urows = Math.max(2, Math.ceil(H * 0.7 / g));
+    for (let iy = 0; iy < urows; iy++) {
+      const t = (iy + 0.5) / urows, p = 0.84 * Math.pow(1 - t, 0.8), y = yW - 0.25 - t * H * 0.7;
+      const nph = Math.max(5, Math.ceil(Math.PI * (Rx + Rz) * p / g));
+      for (let j = 0; j < nph; j++) {
+        const ph = ((j + 0.5 * (iy & 1)) / nph) * Math.PI * 2, cp = Math.cos(ph), spn = Math.sin(ph);
+        if (spn < -0.45) continue;
+        const l = Math.hypot(cp, -0.7, spn), c = shade(mul3(C.wetRock, 0.9 + 0.3 * noise2(ph * 3, t * 5, salt + 5)), cp / l, -0.7 / l, spn / l, 0.6, 0.5);
+        const q = quatUpTo(cp / l, -0.7 / l, spn / l);
+        out(x + cp * Rx * p, y, z0 + spn * Rz * p, sz, sz * 0.2, sz, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.SURREAL);
+      }
+      if (out.due()) yield;
+    }
+  } else {
+    // foam where the swell breaks on its foot: short splats laid along the shore line
+    const nf = Math.min(60, Math.ceil(Math.PI * (Rx + Rz) * 0.6 / Math.max(0.5, g)));
+    for (let j = 0; j < nf; j++) {
+      const ph = Math.PI * (-0.12 + 1.24 * (j + 0.5) / nf), cp = Math.cos(ph), spn = Math.sin(ph);
+      if (noise1(ph * 3, salt + 6) < 0.35) continue;
+      const lm = lump(ph, 0) * 0.86 * 1.06, fx = cp * Rx * lm, fz = spn * Rz * lm, q = quatYaw(Math.atan2(-cp * Rz, -spn * Rx));
+      const len = Math.min(Math.max(0.3, g * 0.8), 0.18 * Math.PI * (Rx + Rz) / nf * 2);
+      out(x + fx, SEA + 0.05, z0 + fz, len, 0.05, Math.max(0.12, sz * 0.5), C.foam[0], C.foam[1], C.foam[2], 0.85, q[0], q[1], q[2], q[3], KIND.GROUND);
+    }
+  }
+  if (out.due()) yield;
+  // its pines, leaning with the wind, on the top (each from its own world rng)
+  const top = yW + H + Hc * 0.6;
+  for (let k = 0; k < s.pines; k++) {
+    const pr = makeRng(hashInts(s.seed, 77, k));
+    const f = Math.sqrt(pr()) * 0.7, a = pr() * Math.PI * 2;
+    const px = s.wx + Math.cos(a) * Rx * pT * f + lean * Rx, pd = d0 - Math.sin(a) * Rz * pT * f, u = pr(), u2 = pr();
+    if (!inD(pd, dLo, dHi)) continue;
+    const g2 = placedGroup(true, px, pd), P = 1158 * 8 / pd;
+    if (P > 30) yield* pine(ctx, groveOut(out, g2), px - ctx.x0, pd, top - 0.3, pr);
+    else yield* crownOf(out, px - ctx.x0, top - 0.5, pd, 8 + 4 * u, 7, P, P < 7 ? 1 : 3, SP.PINE, [0.15, 0.23, 0.12], [0.06, 0.11, 0.07], grove(g2), false, u2);
   }
 }
 // The black pines along the coast's bank between the line and the shore, leaning seaward.
@@ -2545,29 +2712,57 @@ function* seaTorii(ctx, out, W, dLo, dHi, topo) {
   }
 }
 // A fishing boat: a white or blue hull, a wheelhouse, a mast with a lamp; rigid (MOVE.STILL).
+// It was drawn as three long strips (hull side, keel, deck) and a wheelhouse of three splats each as
+// big as its face: by the quay the hull read as a white slab and the wheelhouse as a pale glow over
+// it. Now every face is tiled with small splats, short along the line so the blur cannot draw them
+// into streaks: the hull side rising to a raked bow, a red-brown band at the waterline and a dark
+// rubbing strake along the deck line, the deck, a wheelhouse aft with its band of dark windows and a
+// roof, a mast with a yard. Pieces coarsen with distance (detail()), never more than 32 along a hull.
 function* boat(ctx, out, x, d, o) {
   const so = moveOut(out, MOVE.STILL), k = o.k || 1.5, L = o.L * k, B = L * 0.3, r = o.rng, z = -d;
-  const hull = o.hull || (r() < 0.5 ? [0.76, 0.76, 0.74] : [0.2, 0.32, 0.56]), dir = o.dir || 1;
-  const s = Math.max(0.2, detail(out, d, 1.4)), y0 = SEA + 0.1;
-  const n = Math.max(4, Math.round(L / (s * 1.3)));
+  const hull = o.hull || (r() < 0.5 ? [0.74, 0.74, 0.72] : [0.2, 0.32, 0.56]), dir = o.dir || 1;
+  const y0 = SEA + 0.05, s = Math.max(0.12, detail(out, d, 0.9), L / 32);
+  const n = Math.max(4, Math.round(L / (s * 1.3))), st = L / n;
+  const hh = 0.95 * k;                                                        // freeboard amidships
+  const strake = [0.17, 0.16, 0.16], anti = [0.42, 0.14, 0.1], deck = [0.46, 0.44, 0.4];
   for (let i = 0; i < n; i++) {
-    const t = (i + 0.5) / n, w = B * (t > 0.7 ? Math.sqrt(Math.max(0.05, (1 - t) / 0.3)) : 1) * 0.5;
-    const px = x + dir * (t - 0.5) * L, sheer = 0.35 * k * smooth(0.6, 1, t);
-    const c = faceTone(hull, 0, 1);
-    so(px, y0 + 0.35 * k + sheer * 0.5, z + w * 0.9, L / n * 0.7, 0.42 * k + sheer * 0.4, 0.06, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER);
-    so(px, y0 + 0.08 * k, z + w * 0.9, L / n * 0.7, 0.08 * k, 0.06, 0.3, 0.12, 0.1, 1, 0, 0, 0, 1, KIND.OTHER);
-    so(px, y0 + 0.75 * k + sheer, z, L / n * 0.7, 0.05, w * 0.85, 0.42, 0.4, 0.38, 1, 0, 0, 0, 1, KIND.OTHER);
+    const t = (i + 0.5) / n, w = B * 0.5 * (t > 0.68 ? Math.sqrt(Math.max(0.04, (1 - t) / 0.32)) : 1 - 0.12 * smooth(0.12, 0, t));
+    const px = x + dir * (t - 0.5) * L, top = y0 + hh + 0.4 * k * Math.pow(smooth(0.55, 1, t), 1.5);
+    const bot = y0 - 0.1 + 0.25 * k * smooth(0.8, 1, t);                     // the forefoot lifts at the bow
+    // the hull side the window sees, in rows, with its bands
+    const nr = clamp(Math.round((top - bot) / (s * 1.1)), 2, 5), rh = (top - bot) / nr;
+    for (let j = 0; j < nr; j++) {
+      const yy = bot + (j + 0.5) * rh, f = (yy - y0) / hh;
+      // (the bands only where there are rows enough for them: far off a hull is its own colour)
+      const c = nr < 4 ? faceTone(hull, 0, 1) : f < 0.2 ? anti : yy > top - Math.max(rh, 0.16 * k) ? strake : faceTone(hull, 0, 1);
+      so(px, yy, z + w * 0.95, st * 0.75, rh * 0.62, 0.05, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER);
+    }
+    // the deck, and the far gunwale that shows over it
+    so(px, top - 0.08 * k, z, st * 0.75, 0.05, w * 0.8, deck[0], deck[1], deck[2], 1, 0, 0, 0, 1, KIND.OTHER);
+    so(px, top + 0.05 * k, z - w * 0.9, st * 0.75, 0.1 * k, 0.05, strake[0], strake[1], strake[2], 1, 0, 0, 0, 1, KIND.OTHER);
+    // a darker shadow on the water along the hull's side
+    so(px, SEA + 0.03, z + w * 1.15, st * 0.75, 0.03, 0.25 * k, 0.07, 0.13, 0.15, 0.7, 0, 0, 0, 1, KIND.OTHER);
   }
-  const cx = x - dir * L * 0.18, cw = L * 0.16;
-  for (const [u, v, c] of [[0, 1, WHITE], [1, 0, mul3(WHITE, 0.8)], [-1, 0, mul3(WHITE, 0.95)]]) so(cx + u * cw, y0 + 1.5 * k, z + v * B * 0.3, u ? 0.06 : cw, 0.65 * k, v ? 0.06 : B * 0.3, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER);
-  so(cx, y0 + 1.25 * k, z + B * 0.31, cw * 0.8, 0.22 * k, 0.04, 0.14, 0.16, 0.2, 1, 0, 0, 0, 1, KIND.OTHER);
-  so(cx, y0 + 2.2 * k, z, cw * 1.1, 0.07 * k, B * 0.36, 0.3, 0.3, 0.32, 1, 0, 0, 0, 1, KIND.OTHER);
-  const mr = Math.max(0.05, 0.0006 * d);
-  strutM(so, x + dir * L * 0.12, y0 + 0.8 * k, z, x + dir * L * 0.12, y0 + 4.5 * k, z, mr, [0.5, 0.5, 0.5], 3, KIND.OTHER, MOVE.STILL);
-  if (o.flag) out(x + dir * L * 0.12 - dir * 0.5 * k, y0 + 4.2 * k, z, 0.5 * k, 0.3 * k, 0.03, o.flag[0], o.flag[1], o.flag[2], 1, 0, 0, 0, 1, KIND.OTHER, MOVE.FLAG);
-  if (o.night) out(x + dir * L * 0.12, y0 + 4.6 * k, z, 0.15 * k, 0.15 * k, 0.15 * k, 1, 0.97, 0.85, 1, 0, 0, 0, 1, KIND.LIGHT);
-  // its wake or its reflection: a darker smear on the water
-  out(x, SEA + 0.03, z + B * 0.3, L * 0.55, 0.03, B * 0.4, 0.06, 0.12, 0.14, 0.6, 0, 0, 0, 1, KIND.GROUND);
+  // the wheelhouse, aft: a white box with a band of dark windows and a grey roof
+  const cx = x - dir * L * 0.2, cw = L * 0.13, cd = B * 0.32, cy0 = y0 + hh, ch = 1.55 * k;
+  const ts = Math.max(s, cw / 5), nu = Math.max(2, Math.round(2 * cw / (ts * 1.2))), nv = Math.max(2, Math.round(ch / (ts * 1.2)));
+  for (let a = 0; a < nu; a++) for (let b = 0; b < nv; b++) {
+    const u = -cw + (a + 0.5) * 2 * cw / nu, v = cy0 + (b + 0.5) * ch / nv, fv = (b + 0.5) / nv;
+    const c = fv > 0.55 && fv < 0.85 && Math.abs(u) < cw * 0.85 ? [0.1, 0.12, 0.15] : faceTone(WHITE, 0, 1);
+    so(cx + u, v, z + cd, cw / nu * 1.25, ch / nv * 0.62, 0.05, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER);
+  }
+  // its two ends, lit and shaded, each a column of pieces
+  for (const sg of [-1, 1]) {
+    const c = faceTone(WHITE, sg, 0);
+    for (let b = 0; b < nv; b++) so(cx + sg * cw, cy0 + (b + 0.5) * ch / nv, z, 0.05, ch / nv * 0.62, cd * 0.9, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER);
+  }
+  so(cx, cy0 + ch + 0.06 * k, z, cw * 1.12, 0.07 * k, cd * 1.15, 0.3, 0.3, 0.32, 1, 0, 0, 0, 1, KIND.OTHER);
+  // the mast forward of it, with a yard across near the top
+  const mr = Math.max(0.06, 0.0007 * d), mx = x + dir * L * 0.1;
+  strutM(so, mx, cy0 - 0.1, z, mx, y0 + 4.6 * k, z, mr, [0.55, 0.55, 0.53], 3, KIND.OTHER, MOVE.STILL);
+  strutM(so, mx - 0.7 * k, y0 + 3.9 * k, z, mx + 0.7 * k, y0 + 3.9 * k, z, mr * 0.8, [0.45, 0.45, 0.44], 2, KIND.OTHER, MOVE.STILL);
+  if (o.flag) out(mx - dir * 0.5 * k, y0 + 4.3 * k, z, 0.5 * k, 0.3 * k, 0.03, o.flag[0], o.flag[1], o.flag[2], 1, 0, 0, 0, 1, KIND.OTHER, MOVE.FLAG);
+  if (o.night) out(mx, y0 + 4.7 * k, z, 0.15 * k, 0.15 * k, 0.15 * k, 1, 0.97, 0.85, 1, 0, 0, 0, 1, KIND.LIGHT);
   if (out.due()) yield;
 }
 const FLAGS = [[0.78, 0.14, 0.1], [0.12, 0.3, 0.7], [0.8, 0.7, 0.12], [0.78, 0.78, 0.76]];
@@ -3427,6 +3622,7 @@ function layout(seedStr, x0, x1) {
     temples: list(SECL, templeOf, (t) => ({ wx: r(t.wx), d: r(t.d) })),
     crossings: list(CXCELL, crossingSite, (c) => ({ wx: r(c.wx) })),
     teaHills: list(THC, teaHill, (h) => ({ wx: r(h.wx), d: r(h.dc), H: r(h.Hh) })).filter((h) => wOf(W, h.wx, K.TERRACE) > 0.5),
+    islets: list(ICELL, isletSite, (s) => ({ wx: r(s.wx), d: r(s.d), R: r(s.R), H: r(s.Hh), pines: s.pines })),
   };
 }
 export const _debug = { world, at, layout, heightAt, surface, secAt, kindOf, bnd, valleyFoot, shoreD, townBlock, coneHeight, groupLoad, coneRows };

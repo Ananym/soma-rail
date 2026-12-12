@@ -27,7 +27,11 @@
 // sloths, perched toucans, hummingbirds, iguanas, capybaras, a jaguar or a tapir at a forest pool,
 // morphos and clouds of butterflies; on the coast flamingos, ibis, egrets and herons wading, crabs,
 // turtles, dolphins, flying fish, dogs; in the air macaws, parakeets, toucans, kingfishers and swifts
-// (kit FLIGHT.FAST: they nearly keep pace with the train), frigatebirds soaring, pelicans and herons.
+// (kit FLIGHT.FAST: they fly at about 0.6 of the train's speed), frigatebirds soaring, pelicans and
+// herons. Boats: outrigger canoes drawn up on the beach (36 m out and more, never in the trackside
+// band, where the blur smeared a hull into a red haze) and afloat in the lagoon, fishing boats with a
+// cabin, sails beyond the reef; every hull is a face of small splats with a sheer line, never one
+// long splat (see canoe()).
 //
 // The beat answers in turns (kit MOVE.GROVE, see PAIR): every tree, palm and big-leaved plant in every
 // band takes one of a pair of groups by its world cell, the canopy's front row on one pair and the
@@ -1492,28 +1496,151 @@ function* ferry(ctx, out0, x, d, r, night) {
 }
 
 // --- Boats ---------------------------------------------------------------------------------------
-// An outrigger canoe: a slim dark hull, a float on booms to one side, sometimes a crab-claw sail and
-// a paddler. A handful of shaped splats, rigid (MOVE.STILL; the paddler is MOVE.FLASH). y is the water (or sand) level.
+// A curved surface tiled with small splats: P(a, b) -> [x, y, z] for a, b in 0..1, nu by nv cells,
+// each splat lying in the surface and about 0.66 of its cell (so neighbours overlap); colorAt(a, b)
+// -> [r,g,b] or null. Hulls are drawn with it: a boat's side is a face, never one long splat (a
+// splat shows to twice its scale, so one 3 m splat along a hull is a 12 m red haze, and the train's
+// blur, about 0.55 m along x at any distance, adds to whatever length a splat already has).
+function* sheet(out, P, nu, nv, colorAt, kind, move, thick = 0.03) {
+  for (let i = 0; i < nu; i++) {
+    for (let j = 0; j < nv; j++) {
+      const a = (i + 0.5) / nu, b = (j + 0.5) / nv;
+      const c = colorAt(a, b);
+      if (!c) continue;
+      const p = P(a, b), pu0 = P(a - 0.5 / nu, b), pu1 = P(a + 0.5 / nu, b), pv0 = P(a, b - 0.5 / nv), pv1 = P(a, b + 0.5 / nv);
+      const ux = pu1[0] - pu0[0], uy = pu1[1] - pu0[1], uz = pu1[2] - pu0[2], vx = pv1[0] - pv0[0], vy = pv1[1] - pv0[1], vz = pv1[2] - pv0[2];
+      const lU = Math.hypot(ux, uy, uz), lV = Math.hypot(vx, vy, vz);
+      const q = lU > 1e-5 ? quatBasis(ux, uy, uz, vx, vy, vz) : quatBasis(vx, vy, vz, 1, 0, 0);
+      out(p[0], p[1], p[2], Math.max(lU * 0.66, 0.02), Math.max(lV * 0.66, 0.02), thick, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], kind, move);
+      if (out.due()) yield;
+    }
+  }
+}
+// Colours for canoes: a hull, the stripe painted along it under the gunwale, and the sails that
+// can go with it (never the hull's own colour: a red sail over a red hull read as one red smear).
+const CANOE = [
+  { hull: [0.26, 0.18, 0.11], stripe: [0.78, 0.72, 0.56], sails: [0, 1, 2] },     // tarred dark wood, a pale band
+  { hull: [0.14, 0.3, 0.56], stripe: [0.8, 0.78, 0.7], sails: [0, 1, 2] },        // blue, white band
+  { hull: [0.64, 0.17, 0.11], stripe: [0.78, 0.7, 0.18], sails: [0, 3] },         // red, yellow band
+  { hull: [0.74, 0.72, 0.64], stripe: [0.16, 0.3, 0.58], sails: [1, 2] },         // white, blue band
+  { hull: [0.15, 0.4, 0.33], stripe: [0.78, 0.74, 0.6], sails: [0, 1, 2] },       // green, pale band
+];
+const SAILS = [[0.78, 0.73, 0.6], [0.76, 0.58, 0.18], [0.66, 0.27, 0.13], [0.8, 0.78, 0.72]];   // cream, ochre, rust, white
+// An outrigger canoe, drawn up on the sand (opts.beached) or afloat: a slim hull whose sheer line
+// sweeps up to a raised point at each end, dark and shadowed below, the painted body, a pale band
+// under a dark gunwale; the float on two booms with a stanchion down to it from each; a mast with a
+// crab-claw sail (or, beached, a lowered sail furled along its yard); a shadow on the sand under it,
+// or a dark waterline. Every face is many small splats short along x (sheet()), every spar a strut,
+// all sized from distance; rigid (MOVE.STILL; a paddler afloat is MOVE.FLASH). y is the water (or
+// sand) level. The splat count follows distance: about 600 at 50 m, a few dozen a kilometre out.
 function* canoe(ctx, out, x, y, d, r, opts = {}) {
   const K = opts.kind != null ? opts.kind : KIND.OTHER, mv = opts.move != null ? opts.move : ST;
   const dir = r() < 0.5 ? -1 : 1, L = 5.5 + 2.5 * r();
-  const hull = [[0.22, 0.16, 0.11], [0.15, 0.3, 0.55], [0.7, 0.2, 0.14], [0.75, 0.72, 0.62]][Math.floor(r() * 4)];
-  const side = r() < 0.5 ? -1 : 1;
-  ell(out, x, y + 0.22, -d, L / 2, 0.22, 0.3, 1, 0.02 * dir, 0, hull, K, mv);
-  ell(out, x + dir * L * 0.45, y + 0.38, -d, L * 0.08, 0.14, 0.18, dir, 0.6, 0, hull, K, mv);              // the raised prow
-  ell(out, x - dir * L * 0.45, y + 0.34, -d, L * 0.07, 0.12, 0.16, -dir, 0.5, 0, hull, K, mv);
-  ell(out, x, y + 0.16, -(d + side * 1.8), L * 0.33, 0.1, 0.12, 1, 0, 0, [0.5, 0.42, 0.3], K, mv);         // the float
-  for (const u of [-0.2, 0.2]) strutM(out, x + u * L, y + 0.4, -d, x + u * L, y + 0.25, -(d + side * 1.8), limb(0.04, d), [0.45, 0.38, 0.26], 2, K, mv);
-  if (opts.paddler !== false && r() < 0.75) yield* person(out, x - dir * L * 0.15, y + 0.1, d, r, { sit: true, kind: K });
-  if (opts.sail || r() < 0.3) {
-    // the crab-claw sail: two spars from the foot of the mast spreading up and back, the sail between
-    const sc = [[0.78, 0.72, 0.6], [0.72, 0.3, 0.16], [0.75, 0.6, 0.2]][Math.floor(r() * 3)];
-    const fx = x + dir * L * 0.1, h = 4.2 + r();
-    strutM(out, fx, y + 0.4, -d, fx - dir * 1.2, y + h, -d, limb(0.04, d), [0.4, 0.33, 0.22], 3, K, mv);
-    strutM(out, fx, y + 0.4, -d, fx - dir * 3.0, y + h * 0.55, -d, limb(0.04, d), [0.4, 0.33, 0.22], 3, K, mv);
-    yield* patch(out, [fx, y + 0.6, -d], [fx - dir * 1.15, y + h - 0.2, -d], [fx, y + 0.6, -d], [fx - dir * 2.8, y + h * 0.58, -d], Math.max(0.2, detail(out, d, 1.0)), (a, b) => faceTone(sc, 0, 1), K, r, 0.12, mv);
+  const P = CANOE[Math.floor(r() * CANOE.length)], hull = P.hull;
+  const side = r() < 0.5 ? -1 : 1;            // the float's side: +1 toward the track
+  const beached = !!opts.beached, z0 = -d;
+  const sailUp = opts.sail || (beached ? r() < 0.45 : r() < 0.3);
+  const sc = SAILS[P.sails[Math.floor(r() * P.sails.length)]];
+  const fh = 4.2 + r(), paddle = !beached && opts.paddler !== false && r() < 0.75;
+  // Shape: u -1..1 bow to stern. The keel runs level and curves up into the stems; the sheer rises
+  // toward the ends and the stems meet it in a point well above the middle's gunwale.
+  const hgt = 0.62, rise = 0.5, Bh = 0.34;
+  const yb = beached ? y : y - 0.14;                       // afloat, the bottom is under the water
+  const yk = (u) => yb + (hgt + rise - 0.06) * Math.pow(Math.max(0, (Math.abs(u) - 0.8) / 0.2), 1.6);
+  const ys = (u) => yb + hgt + rise * Math.pow(Math.abs(u), 7);
+  const wd = (u) => Bh * Math.pow(Math.max(0, 1 - u * u), 0.55);
+  // Sizes from distance: rows a few pixels high; columns no finer than the blur resolves along x.
+  const sp = Math.max(0.09, detail(out, d, 0.75));
+  const nv = clamp(Math.round(hgt / sp), 2, 6), nu = clamp(Math.round(L / Math.max(0.28, sp * 1.3)), 6, 30);
+  const dark = mul3(hull, 0.42), lower = mul3(hull, 0.68), cap = [0.2, 0.15, 0.1];
+  const tone = (v) => (v < 0.22 ? dark : v < 0.42 ? lower : hull);
+  for (const sg of [1, -1]) {
+    // a side: from the keel (v 0) to the sheer (v 1), bellying out at the turn of the bilge
+    yield* sheet(out, (a, v) => {
+      const u = a * 2 - 1, w = wd(u) * (0.6 + 0.4 * Math.sin(Math.min(1, v * 1.6) * Math.PI / 2));
+      return [x + dir * u * L / 2, yk(u) + (ys(u) - yk(u)) * v, z0 + sg * w];
+    }, nu, nv, (a, v) => faceTone(tone(v), 0, sg), K, mv);
+  }
+  const cs = (L / nu) * 0.66, lr = limb(0.035, d);
+  // the gunwale: the painted band just under it (a thin row of its own, so it stays a band at every
+  // budget instead of taking a third of the side when the rows are few), a dark rail along each
+  // sheer, and the dark inside of the hull seen over it
+  if (d < 500) {
+    const bh = Math.max(0.045, 0.0007 * d);
+    for (const sg of [1, -1]) {
+      const sc2 = faceTone(P.stripe, 0, sg);
+      const sp3 = (u) => [x + dir * u * L / 2, yk(u) + (ys(u) - yk(u)) * 0.8, z0 + sg * (wd(u) + 0.02)];
+      for (let i = 0; i < nu; i++) {
+        const u = ((i + 0.5) / nu) * 2 - 1;
+        if (Math.abs(u) > 0.94) continue;
+        const p = sp3(u), a = sp3(u - 1 / nu), b = sp3(u + 1 / nu), q = quatBasis(b[0] - a[0], b[1] - a[1], b[2] - a[2], 0, 1, 0);
+        out(p[0], p[1], p[2], Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.68, bh, 0.02, sc2[0], sc2[1], sc2[2], 1, q[0], q[1], q[2], q[3], K, mv);
+      }
+    }
+    for (const sg of [1, -1]) strutRow(out, (u) => [x + dir * u * L / 2, ys(u) + 0.02, z0 + sg * wd(u)], nu, lr * 1.1, faceTone(cap, 0, sg), K, mv);
+    for (let i = 0; i < nu; i++) {
+      const u = ((i + 0.5) / nu) * 2 - 1;
+      if (Math.abs(u) > 0.85) continue;
+      out(x + dir * u * L / 2, ys(u) - 0.05, z0, cs, 0.02, wd(u) * 0.8, 0.14, 0.11, 0.08, 1, 0, 0, 0, 1, K, mv);
+    }
+  }
+  // the raised ends: a stem post up each point, a shade darker, standing a little proud of the sheer
+  for (const e of [1, -1]) {
+    const tx = x + dir * e * L / 2;
+    strutM(out, x + dir * e * L * 0.42, yb + 0.06, z0, tx + dir * e * 0.12, ys(e) + 0.1, z0, limb(0.05, d), mul3(hull, 0.7), 3, K, mv);
+  }
+  // the float: a slim log on the chosen side, pointed and lifted at its ends, lit above, dark below
+  const D = 1.9, Lf = L * 0.62, rf = 0.15, fz = z0 + side * D, fy = (beached ? y : y - 0.04) + rf;
+  const nf = clamp(Math.round(Lf / Math.max(0.28, sp * 1.3)), 4, 18), fc = [0.6, 0.56, 0.48];
+  for (let i = 0; i < nf; i++) {
+    const u = ((i + 0.5) / nf) * 2 - 1, k = Math.sqrt(Math.max(0.15, 1 - u * u * u * u)), lift = 0.12 * u * u * u * u;
+    const fxp = x + dir * (u * Lf / 2 - 0.02 * L);
+    out(fxp, fy + lift + rf * 0.35 * k, fz, (Lf / nf) * 0.62, rf * 0.55 * k, rf * k, ...faceTone(fc, 0, 1), 1, 0, 0, 0, 1, K, mv);
+    out(fxp, fy + lift - rf * 0.4 * k, fz, (Lf / nf) * 0.62, rf * 0.5 * k, rf * k, ...mul3(fc, 0.5), 1, 0, 0, 0, 1, K, mv);
+  }
+  // the two booms: lashed across the top of the gunwales and out over the float, each with a pair
+  // of stanchions down to it, so they stand clear of the hull against the sand or the water
+  const bc = [0.5, 0.4, 0.27];
+  for (const ub of [-0.26, 0.22]) {
+    const bx = x + dir * ub * L, by = ys(ub) + 0.07;
+    strutM(out, bx, by, z0 - side * wd(ub) * 1.4, bx, by - 0.04, fz + side * 0.2, lr * 1.4, bc, segs(D + 0.6, lr * 1.4, 10), K, mv);
+    for (const o of [-0.16, 0.16]) strutM(out, bx + o, by - 0.04, fz, bx + o * 0.4, fy + rf * 0.6, fz, lr, mul3(bc, 0.7), 2, K, mv);
+  }
+  // under it: its shadow on the sand, or a dark waterline round it
+  const sh = beached ? [0.42, 0.39, 0.33] : [0.05, 0.2, 0.25], so = beached ? 0.8 : 0.55;
+  if (beached || y < SEA + 0.5) for (let i = 0; i < nu; i++) {
+    const u = ((i + 0.5) / nu) * 2 - 1;
+    if (Math.abs(u) > 0.92) continue;
+    out(x + dir * u * L / 2 + 0.2, (beached ? y : SEA) + 0.03, z0 - 0.1, cs * 1.1, 0.02, wd(u) * 1.15 + 0.12, sh[0], sh[1], sh[2], so, 0, 0, 0, 1, beached ? KIND.GROUND : K, mv);
+  }
+  if (beached) for (let i = 0; i < nf; i++) {
+    const u = ((i + 0.5) / nf) * 2 - 1;
+    out(x + dir * (u * Lf / 2 - 0.02 * L) + 0.15, y + 0.03, fz - 0.06, (Lf / nf) * 0.66, 0.02, rf * 1.3, sh[0], sh[1], sh[2], so, 0, 0, 0, 1, KIND.GROUND, mv);
+  }
+  if (paddle) yield* person(out, x - dir * L * 0.15, yb + 0.38, d, r, { sit: true, kind: K });
+  // the mast a little forward of the middle, and the crab-claw sail: two spars from its foot
+  // spreading up and back, the sail between them. Beached and not sailing: the sail is down, rolled
+  // along its yard, which lies from the mast's foot along the hull.
+  const fx = x + dir * L * 0.1, foot = ys(0.2) - 0.25, mc = [0.38, 0.3, 0.2];
+  if (sailUp) {
+    const h = fh;
+    strutM(out, fx, foot, z0, fx - dir * 1.2, y + h, z0, limb(0.04, d), mc, segs(h, limb(0.04, d), 6), K, mv);
+    strutM(out, fx, foot, z0, fx - dir * 3.0, y + h * 0.55, z0, limb(0.04, d), mc, segs(3.5, limb(0.04, d), 6), K, mv);
+    yield* patch(out, [fx, y + 0.9, z0], [fx - dir * 1.15, y + h - 0.2, z0], [fx, y + 0.9, z0], [fx - dir * 2.8, y + h * 0.58, z0], Math.max(0.2, detail(out, d, 1.0)), () => faceTone(sc, 0, 1), K, r, 0.12, mv);
+  } else if (beached) {
+    strutM(out, fx, foot, z0, fx, ys(0) + 1.6, z0, limb(0.045, d), mc, 3, K, mv);
+    const ax = fx, ay = ys(0) + 0.15, bxs = fx - dir * L * 0.5, bys = ys(0.55) + 0.12;
+    strutM(out, ax, ay, z0 + 0.05, bxs, bys, z0 + 0.05, limb(0.09, d), faceTone(sc, 0, 1), segs(L * 0.5, limb(0.09, d), 10), K, mv);
+    strutM(out, ax, ay - 0.08, z0 + 0.09, bxs, bys - 0.07, z0 + 0.09, limb(0.04, d), mul3(sc, 0.6), segs(L * 0.5, limb(0.05, d), 10), K, mv);
   }
   if (out.due()) yield;
+}
+// A row of short struts along a curve c(u), u -1..1, in n pieces: a rail or a gunwale.
+function strutRow(out, c, n, rr, col, kind, move) {
+  for (let i = 0; i < n; i++) {
+    const a = c((i / n) * 2 - 1), b = c(((i + 1) / n) * 2 - 1);
+    strutM(out, a[0], a[1], a[2], b[0], b[1], b[2], rr, col, 1, kind, move);
+  }
 }
 // A fishing boat: a painted plank hull with an upswept bow, a small cabin, a mast and now and then a
 // sail; a lamp on the mast by night.
@@ -1534,15 +1661,20 @@ function* fishingBoat(ctx, out, x, y, d, r, night, opts = {}) {
     yield* patch(out, [x + dir * (L / 2 - 1.2), y - 0.1, zc], [x + dir * (L / 2 + 0.6), y + 0.3, -d], [x + dir * (L / 2 - 1.2), y + 1.35, zc], [x + dir * (L / 2 + 1.0), y + 1.9, -d], hs, (a, b) => faceTone(b < 0.2 ? [0.12, 0.1, 0.1] : b > 0.8 ? trim : body, 0.6 * dir, sg * 0.8), K, r, 0.12, mv);
   }
   yield* patch(out, [x - dir * L / 2, y - 0.1, -d + Bm / 2], [x - dir * L / 2, y - 0.1, -d - Bm / 2], [x - dir * L / 2, y + 1.1, -d + Bm / 2], [x - dir * L / 2, y + 1.1, -d - Bm / 2], hs, () => faceTone(body, -dir, 0), K, r, 0.12, mv);
-  if (y < SEA + 0.5) out(x, y + 0.02, -d, L * 0.6, 0.03, Bm, 0.72, 0.8, 0.78, 0.7, 0, 0, 0, 1, KIND.GROUND);   // the ripple round it (not under a boat in the air)
-  // the cabin
-  const cx = x - dir * L * 0.15;
-  for (const [ox, oz, nx, nz, a, b] of [[0, 0.9, 0, 1, 1.2, 0.05], [0, -0.9, 0, -1, 1.2, 0.05], [-1.2, 0, -1, 0, 0.05, 0.9], [1.2, 0, 1, 0, 0.05, 0.9]]) {
-    const c = faceTone([0.78, 0.76, 0.7], nx, nz);
-    out(cx + ox, y + 1.7, -d + oz, a + 0.05, 0.7, b + 0.05, c[0], c[1], c[2], 1, 0, 0, 0, 1, K, mv);
+  // the ripple round it (not under a boat in the air): a row of short flat splats, not one long one
+  // (a single splat L long shows as a pale haze twice the boat's length)
+  if (y < SEA + 0.5) for (let i = 0; i < 8; i++) {
+    const u = (i + 0.5) / 8 - 0.5;
+    out(x + u * L * 1.05, y + 0.02, -d, L * 0.09, 0.03, Bm * 0.75 * Math.sqrt(1 - 3 * u * u), 0.72, 0.8, 0.78, 0.6, 0, 0, 0, 1, KIND.GROUND);
   }
-  out(cx, y + 2.45, -d, 1.4, 0.1, 1.05, trim[0], trim[1], trim[2], 1, 0, 0, 0, 1, K, mv);
-  out(cx + 0.6 * dir, y + 1.85, -d + 0.96, 0.3, 0.22, 0.03, 0.12, 0.15, 0.2, 1, 0, 0, 0, 1, K, mv);
+  // the cabin: a white box of small splats (four walls and a roof in the trim colour) with a dark
+  // window on the side facing the line. One splat per wall had shown as a soft white cloud.
+  const cx = x - dir * L * 0.15, cw = 1.2, cdz = 0.9, cy0 = y + 1.05, cy1 = y + 2.4, wc = [0.78, 0.76, 0.7];
+  for (const [ax, az, bx, bz, nx, nz] of [[-cw, cdz, cw, cdz, 0, 1], [-cw, -cdz, cw, -cdz, 0, -1], [-cw, -cdz, -cw, cdz, -1, 0], [cw, -cdz, cw, cdz, 1, 0]]) {
+    const win = nz > 0;
+    yield* patch(out, [cx + ax, cy0, -d + az], [cx + bx, cy0, -d + bz], [cx + ax, cy1, -d + az], [cx + bx, cy1, -d + bz], hs, (a, b) => (win && b > 0.5 && b < 0.82 && Math.abs(a - 0.5 - 0.25 * dir) < 0.17 ? [0.12, 0.15, 0.2] : faceTone(wc, nx, nz)), K, r, 0.12, mv);
+  }
+  yield* patch(out, [cx - cw - 0.15, cy1 + 0.04, -d + cdz + 0.15], [cx + cw + 0.15, cy1 + 0.04, -d + cdz + 0.15], [cx - cw - 0.15, cy1 + 0.04, -d - cdz - 0.15], [cx + cw + 0.15, cy1 + 0.04, -d - cdz - 0.15], hs, () => trim, K, r, 0.12, mv);
   const mx = x + dir * L * 0.2, mh = 6 + 2 * r();
   strutM(out, mx, y + 1, -d, mx, y + mh, -d, limb(0.06, d), [0.35, 0.3, 0.24], 4, K, mv);
   if (opts.sail || r() < 0.4) {
@@ -2124,16 +2256,29 @@ function* palms(ctx, out, W, dLo, dHi, opts = {}) {
 
 // Things on the beach and in the lagoon, one world cell at a time.
 function* beachLife(ctx, out, W, X, dLo, dHi, night) {
-  for (const { i, wx0 } of cellsAround(ctx, 50, 10)) {
+  const xi = {};
+  for (const { i, wx0 } of cellsAround(ctx, 50, 30)) {
     const r = makeRng(hashInts(W.ws, 411, i));
     const wx = wx0 + 50 * r(), x = wx - ctx.x0;
-    if (x < -15 || x > ctx.length + 15) continue;
-    const sd = xv(X, 'shore', Math.min(ctx.x0 + ctx.length, Math.max(ctx.x0, wx))), c = xv(X, 'coast', Math.min(ctx.x0 + ctx.length, Math.max(ctx.x0, wx)));
+    if (x < -27 || x > ctx.length + 27) continue;
+    // the shore and the coast at the thing's own world x (not clamped to the chunk), so the two
+    // chunks either side of a seam place it alike
+    xinfo(W, wx, xi);
+    const sd = xi.shore, c = xi.coast;
     if (c < 0.6) continue;
     const u = r();
     if (u < 0.28) {
-      const d = Math.max(30, sd - 4 - 14 * r());
-      if (d >= dLo && d < dHi && d < sd - 2) yield* canoe(ctx, out, x, W.H(wx, d) + 0.05, d, r, { paddler: false });
+      // an outrigger canoe drawn up on the sand above the water's edge, never closer than 36 m (the
+      // blur eats a hull inside about 30 m); now and then a second one beside it
+      const d = Math.max(36, sd - 5 - 14 * r());
+      if (d >= dLo && d < dHi && d < sd - 3) {
+        yield* canoe(ctx, out, x, W.H(wx, d) + 0.02, d, r, { beached: true });
+        const r2 = makeRng(hashInts(W.ws, 409, i));
+        if (r2() < 0.4) {
+          const x2 = x + (r2() < 0.5 ? -1 : 1) * (9 + 4 * r2()), d2 = Math.max(36, d + (r2() - 0.5) * 6);
+          if (d2 < sd - 3) yield* canoe(ctx, out, x2, W.H(x2 + ctx.x0, d2) + 0.02, d2, r2, { beached: true });
+        }
+      }
     } else if (u < 0.4) {
       const d = Math.max(34, sd - 10 - 14 * r());
       if (d >= dLo && d < dHi && d < sd - 3) yield* fire(ctx, out, x, W.H(wx, d), d, r, night);
@@ -2702,7 +2847,7 @@ function* fastFlocks(ctx, out, W, X, dLo, dHi) {
 }
 // Butterflies near the line: a morpho or two flashing blue along the forest edge and the verge, and
 // clouds of small yellow, orange and white ones over the flowers (FLIGHT.BURST: they drift along
-// the line at half the train's speed, so each keeps within 10 m of its cell's middle and 120 m of
+// the line at about 0.4 of the train's speed, so each keeps within 10 m of its cell's middle and 120 m of
 // the track).
 function* butterflies(ctx, out, W, X, dLo, dHi) {
   for (const { i } of cellsAround(ctx, FLY_CELL, 12)) {
@@ -3139,7 +3284,9 @@ function* trackside(ctx0, emit) {
     const d = 9 + 19 * r();
     const u = r();
     if (c > 0.5 && d < sd - 3) {
-      if (u < 0.08) yield* canoe(ctx, out, x, W.H(wx, d) + 0.05, d, r, { paddler: false });
+      // (no canoes here any more: at 9 to 28 m the blur smeared a hull into a red haze; they lie
+      // further up the beach, 36 m out and more, in beachLife)
+      if (u < 0.08) { /* bare sand */ }
       else if (u < 0.16) { const L = 2 + 3 * r(), y = W.H(wx, d) + 0.15; strut(out, x - L / 2, y, -d, x + L / 2, y + 0.1, -(d + (r() - 0.5)), 0.16, [0.5, 0.44, 0.36], 3, 1, KIND.OTHER); }
       else if (u < 0.4 && d < sd - xv(X, 'beach', wx) + 6) {
         const bs = detail(out, d, 1.3), w = 2 + 3 * r(), h = 0.7 + 0.7 * r();
@@ -3285,7 +3432,20 @@ function layout(seedStr, x0, x1) {
     bridges: list(BCELL, ropeBridge, (b) => ({ wx: Math.round(b.wx), d: Math.round((b.a + b.b) / 2) })),
     palms: list(PALMCELL, palmCell, (c) => c.palms.map((p) => ({ wx: Math.round(p.wx), d: Math.round(p.d), H: Math.round(p.H) }))).slice(0, 60),
     boats: lagoonBoats(W, x0, x1).slice(0, 60),
+    beached: beachedCanoes(W, x0, x1).slice(0, 60),
   };
+}
+// The canoes drawn up on the beach (beachLife's first loop, the first canoe of each cell only).
+function beachedCanoes(W, x0, x1) {
+  const res = [];
+  for (let i = Math.floor(x0 / 50); i <= Math.floor(x1 / 50); i++) {
+    const r = makeRng(hashInts(W.ws, 411, i));
+    const wx = i * 50 + 50 * r(), xi = xinfo(W, wx);
+    if (xi.coast < 0.6 || r() >= 0.28) continue;
+    const d = Math.max(36, xi.shore - 5 - 14 * r());
+    if (d < xi.shore - 3 && d < 300) res.push({ wx: Math.round(wx), d: Math.round(d) });
+  }
+  return res;
 }
 // The lagoon boats (beachLife's third loop, replayed without drawing).
 function lagoonBoats(W, x0, x1) {

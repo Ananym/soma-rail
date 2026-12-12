@@ -16,7 +16,7 @@ const NUM = {
   horizon: -1,       // how far the horizon sits below mid-frame, 0..0.6 of the half-height; -1 = the biome's own
   audio: -1,         // music analysis: 1 on, 0 off, -1 automatic (off in Safari and on iOS, see audioWanted)
   frame: 1,          // 0 hides the window frame
-  kit: 1,            // 0 leaves out the photo pieces (code-made scenery only)
+  kit: 0,            // 1 loads the photo pieces (kitPieces.js); no biome uses any now, so the default is code-made scenery only
   gold: 1,           // strength of the warm grade on the land when the sun is low (0 = off)
   beat: 1,           // strength of the swell on each beat (0 = off, 2 = double)
   sparkle: 1,        // strength of the treble shimmer (0 = off)
@@ -40,6 +40,7 @@ const NUM = {
   moveT: -1,         // pins the motion clock at this many seconds (screenshot scripts); -1 lets it run
   tags: 0,           // 1 paints each motion class a flat colour and dims the rest (to check the tagging)
   touch: -1,         // touch-screen behaviour: 1 on, 0 off, -1 automatic (on where the main pointer is a finger)
+  drafts: 0,         // 1 adds the unfinished sceneries (biomes/drafts.js) to the list; biomes/index.js reads it from the address itself
   debug: 0,          // 1 shows a stats readout
   preserve: 0,       // 1 keeps the drawing buffer readable (screenshot scripts only; slower)
 };

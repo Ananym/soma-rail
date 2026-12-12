@@ -28,6 +28,7 @@ export const PATCH_UNIFORMS = () => ({
   uMove: { value: 0 },              // strength of the motion classes (flags, traffic, vapour); 0 = everything still
   uMoveT: { value: 0 },             // seconds of motion time; stands still while the train does
   uTravel: { value: 0 },            // metres travelled (wrapped), so patterns can be pinned to the world
+  uLaneMetres: { value: null },     // THREE.Vector3: each lane's traffic speed * shutter, metres (0 while the traffic stands)
   uFlowWith: { value: null },       // THREE.Vector3: per-lane pattern offsets (m) for traffic going the train's way
   uFlowAgainst: { value: null },    // ... and for traffic coming the other way
   uFall: { value: null },           // THREE.Vector2: metres fallen by snow (x) and rain (y), wrapped at 16
@@ -69,6 +70,7 @@ uniform vec3 uFlowWith;
 uniform vec3 uFlowAgainst;
 uniform vec2 uFall;
 uniform float uFly;
+uniform vec3 uLaneMetres;
 uniform float uSway;
 uniform float uLightBig;
 uniform float uMidHue;`,
@@ -171,20 +173,19 @@ uniform float uMidHue;`,
             float home = cellI * 24.0 - uFly;                           // the cell's middle, from the eye
             float along = center.x - home;                              // where the piece stands in its cell
             float hf = fract(sin(mod(cellI, 2048.0) * 12.9898) * 43758.5453);   // the same cell either side of uFly's wrap
-            // with the train: 0.45 to 0.58 of its speed, so the bird drifts back at about half the land's
-            // rate; against it: 0.7 to 1.2, so it whips past at about twice. (A bird going the train's way
-            // is in view for longer than its chunk of the world exists unless it stays within
-            // 324 * (1 - k) metres of the track: 136 m at the fastest. The flocks keep inside 120.)
-            // Steady fliers (wing kind 1: geese) go the train's way at 0.68 to 0.74 of its speed: a
-            // goose does 70 km/h, and at half the train's speed a skein looked slow. They must
-            // keep within 84 m of the track.
+            // A bird's speed over the ground is its kind's, as a share of the train's (100 km/h at
+            // the cruise), the same whichever way it flies: small birds in bursts 0.33 to 0.43
+            // (a crow or a gull does 35 to 45 km/h), soaring birds 0.3 to 0.4, steady fliers (wing
+            // kind 1: geese, herons, pelicans) 0.5 to 0.56, fast fliers (wing kind 3: parrots,
+            // swifts, kingfishers) 0.55 to 0.63. So one going the train's way falls back through
+            // the window at about half to two thirds of the land's rate, and one coming the other
+            // way passes at about one and a half times it. (Birds going the train's way used to do
+            // up to 0.84 of its speed, the geese 0.7: they hung in the window as if hovering.)
+            // (A bird going the train's way is in view for longer than its chunk of the world exists
+            // unless it stays within 324 * (1 - k) metres of the track: 120 m at the fastest.)
             int wingKind = 3 - ((mvA >> 1) & 3);
-            // Fast fliers (wing kind 3: parrots, macaws, swifts) nearly keep pace with the train
-            // going its way (0.76 to 0.84 of its speed, so they hang in the window, sharp against
-            // the smeared land, and must keep within 50 m of the track), and coming the other way
-            // they are gone in a blink (1.3 to 1.8). Their wings beat without a pause.
-            float kWith = wingKind == 1 ? 0.68 + 0.06 * hf : wingKind == 3 ? 0.76 + 0.08 * hf : 0.45 + 0.13 * hf;
-            float kf = (mod(cellI, 2.0) < 0.5 ? kWith : -(wingKind == 3 ? 1.3 + 0.5 * hf : 0.7 + 0.5 * hf)) * min(uMove, 1.0);
+            float kWith = wingKind == 1 ? 0.5 + 0.06 * hf : wingKind == 3 ? 0.55 + 0.08 * hf : wingKind == 2 ? 0.3 + 0.1 * hf : 0.33 + 0.1 * hf;
+            float kf = (mod(cellI, 2.0) < 0.5 ? kWith : -kWith) * min(uMove, 1.0);
             center.x -= kf * home;
             mvBlur = 1.0 - kf;
             float lift = scales.z * 50.0;
@@ -225,7 +226,12 @@ uniform float uMidHue;`,
             // before it is replaced. Every lamp colour keeps red at 1, so each stays a light.
             int lane = mv - 2;
             bool sameWay = rgba.g < 0.4 * rgba.r;
+            if (rgba.b > 0.9 && rgba.r < 0.5) sameWay = rgba.g < 0.35;      // a body's marker says it in its green
             float dirS = sameWay ? 1.0 : -1.0;
+            // A vehicle is smeared by its own speed past the window, not the land's: one going the
+            // train's way at nearly its speed is sharp. (Coming the other way it would be smeared
+            // twice over; it is given the land's blur and no more.)
+            mvBlur = clamp(abs(uMotionMetres - dirS * uLaneMetres[lane]) / max(uMotionMetres, 0.0001), 0.0, 1.0);
             float u = (center.x + (sameWay ? uFlowWith[lane] : uFlowAgainst[lane])) / 48.0;
             float cell = mod(floor(u), 4096.0);
             vec3 hc = fract(sin(vec3(cell * 12.9898 + float(lane) * 37.7 + (sameWay ? 5.0 : 0.0), cell * 78.233 + float(lane) * 11.3, cell * 37.719 + float(lane) * 3.1)) * 43758.5453);
@@ -236,7 +242,7 @@ uniform float uMidHue;`,
             float present = step(0.42, hc.x) * smoothstep(wT - 0.05, wT, hc.x);
             float lorry = step(lane == 2 ? 0.45 : 0.92, hc.z);
             float halfL = mix(2.1, 6.5, lorry);
-            float f = (fract(u) - (0.25 + 0.5 * hc.y)) * 48.0 * dirS;      // metres ahead of the vehicle's middle
+            float f = (fract(u) - (0.28 + 0.44 * hc.y)) * 48.0 * dirS;      // metres ahead of the vehicle's middle
             if (rgba.b > 0.9 && rgba.r < 0.5) {
                 // A vehicle's body (kit.js trafficBody): a line of marker splats laid along the lane
                 // beside its lamp line, one line for each part of a body. A marker shows only where
@@ -253,9 +259,21 @@ uniform float uMidHue;`,
                 present = step(0.42, hc.x) * smoothstep(wT - 0.05, wT, hc.x);
                 lorry = step(lane == 2 ? 0.45 : 0.92, hc.z);
                 halfL = mix(2.1, 6.5, lorry);
-                f = (fract(u) - (0.25 + 0.5 * hc.y)) * 48.0 * dirS;
+                f = (fract(u) - (0.28 + 0.44 * hc.y)) * 48.0 * dirS;
                 float spB = scales.x / 0.72;
-                float ft = floor(f / spB + 0.5) * spB;                      // its place in the vehicle's frame
+                // The markers stand 1.2 m apart along the lane, and a body built at that spacing was
+                // four soft blobs to a car. So the markers for some way either side of a vehicle are
+                // drawn in to it: a lorry takes those within twice its length at half their spacing,
+                // and a car those within four times its length in two rows, one above the other and
+                // staggered, at a quarter of the spacing: small splats close together, with an
+                // edge. (A vehicle keeps 13.4 m of its 48 m cell on either side for this.)
+                float idx = floor(f / spB + 0.5);
+                float row = lorry > 0.5 ? 0.5 : mod(idx, 2.0);
+                float ft = idx * spB * (lorry > 0.5 ? 0.5 : 0.25);          // its place in the vehicle's frame
+                spB *= 0.5;                                                 // the spacing along a row
+                scales.x = (lorry > 0.5 ? 0.72 : 0.6) * spB;
+                center.y += (row - 0.5) * scales.y * (1.0 - lorry) * min(uMove, 1.0);
+                scales.y *= mix(0.6, 1.0, lorry);
                 int part = int(floor(scales.z * 50.0 + 0.5));
                 float show = 0.0;
                 vec3 base = fract(hc.yzx * vec3(5.3, 7.7, 3.1) + 0.17);
@@ -275,6 +293,7 @@ uniform float uMidHue;`,
                     show = step(abs(abs(ft) - ax), 0.5 * spB);
                     col = vec3(0.03);
                 }
+                if (part != 4) col *= mix(0.8, 1.12, row);                  // shaded below, lit above
                 float kb = min(uMove, 1.0);
                 center.x += (ft - f) * dirS * kb;
                 rgba.rgb = col;

@@ -2191,11 +2191,17 @@ function* fireweed(ctx, out, W, dLo, dHi, maxN) {
       const wx = (gx + r()) * sp, d = (gk + r()) * sp;
       if (d < dLo || d >= dHi) continue;
       const s = surface(W, wx, d);
-      const p = s.t === T.CLEARCUT ? 0.35 : s.t === T.OPEN ? 0.02 + 0.3 * smooth(0.25, 0.48, s.f) : 0;
+      // (The owner, December 2026: "a bit too densely placed and a bit too common". A drift was 6 to
+      // 17 spires within 1.4 to 3.8 m, on a third of the clear-cut's cells and up to a third of an
+      // edge's. Now 3 to 8 spires within 2 to 5 m, on under half as many cells, and only in the
+      // patches of country where it grows at all (about a third of it): so a stretch of forest
+      // has none, and then a clearing is pink with it.)
+      const where = smooth(0.5, 0.68, noise2(wx / 420, d / 420, W.ws + 747));
+      const p = (s.t === T.CLEARCUT ? 0.16 : s.t === T.OPEN ? 0.01 + 0.12 * smooth(0.25, 0.48, s.f) : 0) * where;
       if (r() > p) continue;
       const mv = chorus(2 * (hashInts(gx, gk, 746) & 3));
       const K = 1 + 0.5 * smooth(40, 220, d);           // (larger further out, so a drift still reads)
-      const m = 6 + Math.floor(r() * 12), R = 1.4 + 2.4 * r();
+      const m = 3 + Math.floor(r() * 6), R = 2 + 3 * r();
       for (let k = 0; k < m; k++) {
         // (every number drawn before anything is skipped, so each chunk lays the drift out alike)
         const a = r() * Math.PI * 2, rr = R * Math.sqrt(r()), hh = 1.1 + 0.7 * r(), c = FIREWEED[Math.floor(r() * 3)];

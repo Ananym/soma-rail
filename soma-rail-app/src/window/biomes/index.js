@@ -12,6 +12,9 @@
 //             high ground is the scenery (towers, dunes): there, name the things that should
 //             answer the music (trees, buildings, tents, boats). MOVE.BEAT tags single splats.
 //   beatGain  optional (default 1): scales every beat pulse in this biome (the deserts take 1.5)
+//   bigGain   optional (default 1): scales only the big pulse, the kick, which moves the big things
+//             (groves, picked and raised things): less than 1 where so much answers it that the
+//             whole frame heaves (Tuscany takes 0.7). Lights, chorus groups and people are untouched.
 //   lightsOnKick  optional: true puts the lights on the kick (the big pulse) instead of the hats
 //   midHue    optional 0..1: the mid band (vocals, melody) turns the lights' hue (the night city)
 //   backdrop  optional: one great far thing that stays with the journey instead of scrolling past
@@ -24,7 +27,8 @@
 //   horizon   optional 0..0.6: lowers the horizon in the frame to give the sky more room
 //   sky       optional sky hint { stars, deep, milkyWay, clear, constellations, overcast }: brighter stars, a second field
 //             of faint ones, the Milky Way, fewer clouds (see sky.js update); starsOnKick: 1 has every
-//             star answer the kick together instead of a third of them on each beat
+//             star answer the kick together instead of a third of them on each beat; aurora: 0..1
+//             hangs curtains of light on a dark night (the fjord)
 //
 // A generator is a JS generator function:   function* (ctx, emit)
 //   emit(x, y, z, sx, sy, sz, r, g, b, opacity, qx, qy, qz, qw, kind)
@@ -98,6 +102,7 @@ import { autumnBiome } from './autumn.js';
 import { atlanticBiome } from './atlantic.js';
 import { estuaryBiome } from './estuary.js';
 import { bayouBiome } from './bayou.js';
+import { DRAFTS } from './drafts.js';
 
 export const BIOMES = {
   downs: downsBiome,
@@ -120,6 +125,14 @@ export const BIOMES = {
   bayou: bayouBiome,
   placeholder: placeholderBiome,
 };
+
+// Unfinished sceneries (drafts.js) exist only when asked for: ?drafts=1 in the page's address, or
+// DRAFTS=1 in a Node script's environment. Without that nothing can reach them, by name or by chance.
+export const draftsWanted = (() => {
+  if (typeof location !== 'undefined' && location.search) return new URLSearchParams(location.search).get('drafts') === '1';
+  return typeof process !== 'undefined' && !!process.env && process.env.DRAFTS === '1';
+})();
+if (draftsWanted) Object.assign(BIOMES, DRAFTS);
 
 export const DEFAULT_BIOME = 'downs';
 

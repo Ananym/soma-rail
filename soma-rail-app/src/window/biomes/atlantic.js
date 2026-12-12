@@ -23,22 +23,50 @@
 // meets itself across chunk borders; cragFloor() coarsens the near parts first to fit nMax.
 //
 // THE SEA. fillSurf draws the water as flat splats drawn out along the line: pale green over sand,
-// kelp-dark off rock, slate offshore, swell lines (spaced evenly on screen), chop, cloud shadow and
-// silver where the sun breaks through, whitecaps. Breakers (breakers()), the waterline wash
-// (shoreLine()) and foam at every rock and crag foot stand proud of the water.
+// kelp-dark off rock, slate offshore, swell lines (spaced evenly on screen), chop, long slicks and
+// ruffled lanes within 1.5 km, cloud shadow and silver where the sun breaks through, whitecaps
+// (thicker further out). The swell lines are drawn again as broken crests standing just proud of
+// the water out to 1 km (swellCrests()), each crest a chorus group by its number from the shore,
+// so on each beat a band of three or four lit crests steps three crests toward the land: sets of
+// swell coming in. By day sun glitter, small LIGHT flecks, lies thickest in the silver patches far
+// out (glitter(): splats stand in the world, so a glitter path under the sun would slide past;
+// none at night). Breakers (breakers()), the waterline wash (shoreLine()) and foam at every rock
+// and crag foot stand proud of the water.
+//
+// THE SEA'S LIFE. Grey and common seals hauled out in threes to eights on skerries within 220 m
+// (the banana pose, head and tail raised), more heads in the water by them; a pod of dolphins at
+// 150-460 m, each a frozen moment of the leap (MOVE.RIDE carries them along at their own pace);
+// a basking shark's fin and tail tip nearer in (RIDE too); a minke's back, a whale's blow or a
+// humpback's fluke at 650-1150 m, still. Boats: strings of lobster-pot buoys off rock (each float a
+// chorus group, so they bob in turns), a currach rowed by three, a trawler a mile out with gulls
+// over her stern. All are drawn larger than life (1.5-5x) so they read at their distance.
 //
 // THE BEAT. Split, never in unison (beatKinds is only KIND.LIGHT): breaker lines take the group
 // pairs 0/2 and 1/3 alternately and change group every 30-60 m along a line; the waterline, rock
-// foam, crag foam, near whitecaps and gannet splashes are grouped by place; cottages take 1/3 by
-// place, gorse and fuchsia 0/2, hawthorns 1/3; machair flowers and thrift are chorus groups by
-// colour and place; marram sways; sheep, cattle, seals, people and dogs FLASH; boats, creels and
-// peat stacks are STILL, pennants and washing FLAG; chimney smoke and spray VAPOUR. The lighthouse
-// lamp and its beam (dusk and night, centred on the lamp so the whole beam flares with it) are
-// MOVE.CHASE, as are the quay and breakwater lamps (strung along the line, so they chase) and the
-// far islands' lights by night. Lit windows carry the village and the crofts at night.
+// foam, crag foam and gannet splashes are grouped by place; swell crests, whitecaps out to 1.5 km
+// and pot buoys are chorus groups; cottages take 1/3 by place, gorse and fuchsia 0/2, hawthorns
+// 1/3, the rowan in a ruin 1/3; machair flowers and thrift are chorus groups by colour and place;
+// marram sways; sheep, cattle, seals, people, rowers, dogs and the trawler's gulls FLASH; boats,
+// creels, whales and peat stacks are STILL, pennants and washing FLAG; chimney smoke, spray, a
+// whale's blow and the water off a fluke VAPOUR. The lighthouse lamp and its beam (dusk and night,
+// centred on the lamp so the whole beam flares with it) are MOVE.CHASE, as are the quay and
+// breakwater lamps (strung along the line, so they chase) and the far islands' lights by night.
+// Lit windows carry the village and the crofts at night.
 //
-// BIRDS. Gannets glide (FLIGHT.SOAR) and dive (a folded white streak over a splash), gulls (bursts),
-// fulmars along the cliffs (SOAR), now and then a skein of geese (STEADY, within 84 m).
+// THE HOUSES. Every house draws its roof first and sizes its splats to fit nMax (houseMax), so a
+// band's prop allowance can never cut a roof off (it used to: houses were drawn last in a harbour
+// chunk and the limit took their roofs, leaving gables standing bare). Slate roofs have pale
+// verges and a dark ridge against the sea. A ruin (ruin()) is plainly a ruin: ragged wall heads,
+// empty doors and windows, one gable standing with its chimney stump and the other fallen to a
+// stub, rubble, nettles, often a rowan growing inside. The lighthouse keepers' cottages stand on
+// the crag top beside the tower.
+//
+// BIRDS. Gannets glide (FLIGHT.SOAR) and dive (a folded white streak over a splash), herring gulls
+// and fulmars glide too (SOAR); now and then a skein of geese (STEADY, within 84 m). The seabirds'
+// wings are smooth arcs (seabirdWing()): six overlapping pieces along a bent line from the body to
+// the swept tip, each lifted in proportion to its distance out, so the shader's whole-bird drop on
+// the down-stroke bends the wing down through a curve rather than folding it at a joint. Gulls have
+// a grey upper wing, black tips and a white trailing edge.
 //
 // No overhead line (a Hebridean branch has none): old timber telegraph poles and two wires instead.
 //
@@ -49,7 +77,7 @@ import { hashInts, hashString, makeRng, noise1, noise2 } from '../rng.js';
 import { makeTerrain } from '../terrain.js';
 import {
   KIND, MOVE, makeOut, worldSeed, cellsAround, detail, shade, jitter, mul3, mix3, smooth, clamp, lerp, norm3,
-  quatYaw, quatUpTo, quatXTo, strut, facetRock, flightCell, flyBody, flyWing, FLIGHT, grove, chorus, Q_ID,
+  quatYaw, quatUpTo, quatXTo, strut, facetRock, flightCell, rideCell, flyBody, flyWing, FLIGHT, grove, chorus, Q_ID,
   wires, swayStrut, church, floatingIsland,
 } from './kit.js';
 
@@ -385,6 +413,13 @@ function waterColor(W, p, wx, d, out, rng) {
   else if (w < -0.6) c = mul3(c, 1 - 0.08 * (-w - 0.6) / 0.4);
   // chop: the wind's small waves, a mottle a few metres across
   c = mul3(c, 0.92 + 0.16 * noise2(wx / (4 + 0.03 * d), d / (1.6 + 0.012 * d), W.ws + 49));
+  // slicks and cat's paws: long streaks down the wind, calm water a little paler and ruffled water
+  // a little darker, so the open sea is not one flat field (drawn out along the line, as the eye
+  // sees wind lanes from a shore)
+  const sl = noise2(wx / (260 + 0.5 * d), d / (10 + 0.06 * d), W.ws + 44);
+  const slk = smooth(50, 300, d) * smooth(1500, 700, d);            // (none far out: they paled the horizon)
+  if (sl > 0.6) c = mix3(c, mul3(C.crest, 0.8), 0.2 * smooth(0.6, 0.76, sl) * slk);
+  else if (sl < 0.32) c = mul3(c, 1 - 0.12 * smooth(0.32, 0.16, sl) * slk);
   // broken cloud: shadow, and silver where the sun breaks through, far out
   const ck = cloudK(W, wx, d);
   c = mul3(c, 0.86 + 0.22 * ck);
@@ -477,11 +512,12 @@ function* fillSurf(ctx, out, W, X, opts = {}) {
     if (s.t === T.WATER) {
       const c = waterColor(W, s.p, wx, d, -s.u, rng);
       out(x, SEA, -d, r * 1.45 * ax, r * 0.04, r * 0.72, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
-      // a whitecap: a small white fleck on a crest, in the windier patches
-      if (caps && d > 120 && rng() < caps && noise2(wx / 400, d / 300, W.ws + 48) > 0.5) {
-        const k = 0.6 + 0.4 * rng();
-        // (the nearer whitecaps answer the kick in turns, by stretches of sea: foam, not water)
-        const mv = d < 1500 ? grove((Math.floor(wx / 45) + Math.floor(d / 60)) & 3) : 0;
+      // a whitecap: a small white fleck on a crest, in the windier patches, a few more of them
+      // further out. Out to 1.5 km each is on a chorus group by its place, so on every beat a
+      // scattered half of them swell, rise and brighten: the sea flashing white in turns. (Beyond,
+      // a fleck covers so much sea that a lit one is a pale smear: they stay still and dimmer.)
+      if (caps && d > 120 && rng() < caps * (1 + d / 4000) && noise2(wx / 400, d / 300, W.ws + 48) > 0.47) {
+        const k = 0.6 + 0.4 * rng(), mv = d < 1500 ? chorus((Math.floor(wx / 31) * 3 + Math.floor(d / 23)) & 7) : 0;
         out(x, SEA + 0.08 + r * 0.04, -d, r * 0.55 * k, r * 0.08, r * 0.18, C.foam[0] * k, C.foam[1] * k, C.foam[2] * k, 0.9, 0, 0, 0, 1, mv ? KIND.OTHER : KIND.GROUND, mv);
       }
     } else {
@@ -506,6 +542,67 @@ function* fillStrip(ctx, out, n, dn, df, color, yAt) {
 // ---------------------------------------------------------------------------------------------
 // The sea's edge: breakers, the wash on the sand, foam round the rocks
 // ---------------------------------------------------------------------------------------------
+// The open water answering the music. The swell lines of the water's colour (waterColor: crests
+// where 36 ln(d + 20), plus a slow wander, comes round to a quarter turn) are drawn again as
+// broken pale crests standing just proud of the plane, out from the breakers to the horizon, and
+// each crest takes a chorus group by its number counted out from the shore: crest n, group n & 7.
+// The shader lights a run of three or four neighbouring groups on a beat and moves that run back
+// three groups on the next (kit.js chorus, sparkPatch.js: group g answers when fract(g / 8 +
+// 0.382 beat) <= 0.4), so a band of three or four lit crests steps in toward the shore, beat by
+// beat, three crests at a time: sets of swell coming in. A long stretch of coast changes the count
+// every 400 m, so the band is not one straight bar the width of the window.
+// Whitecaps are thrown over the open water by fillSurf, each on a chorus group by its place.
+function* swellCrests(ctx, out, W, X, dLo, dHi, kN) {
+  const L = ctx.length, TAU = 2 * Math.PI, DMAX = 1000;
+  // the crest numbers that can fall in this band (the wander moves a crest by up to a third of a turn)
+  const nA = Math.floor((36 * Math.log(dLo + 20) - 2.3 - Math.PI / 2) / TAU), nB = Math.ceil((36 * Math.log(Math.min(dHi, DMAX) + 20) + 2.3 - Math.PI / 2) / TAU);
+  // splats along a crest: a step that grows with distance (even on screen), coarser on a small budget
+  const kS = 0.011 * Math.sqrt(1 / Math.max(0.25, out.density)) * (kN || 1);
+  for (let n = nA; n <= nB; n++) {
+    const dN = Math.exp((Math.PI / 2 + TAU * n) / 36) - 20, st = Math.max(0.8, kS * Math.max(dN, 20));
+    for (let x = st * h2(n, 5); x < L; x += st) {
+      const wx = ctx.x0 + x;
+      // (the wander taken at the crest's own distance, as waterColor takes it)
+      const d = Math.exp((Math.PI / 2 + TAU * n - 2.2 * noise1(wx / (40 + 0.25 * dN), W.ws + 45)) / 36) - 20;
+      if (d < dLo || d >= dHi || d > DMAX) continue;
+      if (d < xv(X, 'shore', wx) + lerp(40, 150, xv(X, 'dune', wx))) continue;   // inside the breakers
+      // broken along its length, as the colour field breaks it
+      const brk = noise1(wx / (14 + 0.08 * d), W.ws + 46 + n);
+      if (brk < 0.46) continue;
+      // (dimming into the offshore blue from 0.3 km and gone by 1 km: further out they piled into
+      // a pale band along the horizon, as a crest a metre deep there covers sea twenty times that)
+      const k = smooth(0.46, 0.7, brk), sw = noise1(wx / (90 + 0.6 * d), W.ws + 47 + n);
+      const c = mix3(mul3(mix3(C.crest, C.foamDim, 0.2 * k * sw), 0.62 + 0.22 * k + 0.12 * sw), mix3(C.deep, C.crest, 0.3), smooth(300, DMAX, d));
+      const g = (n + Math.floor(wx / 400)) & 7;
+      out(x, SEA + 0.05 + 0.0012 * d, -d, st * (0.6 + 0.5 * k), 0.06 + 0.0011 * d * (0.6 + 0.4 * k), 0.12 + 0.0025 * d, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER, chorus(g));
+      if (out.due()) yield;
+    }
+  }
+}
+// Sun glitter: small bright flecks on the water far out (lights, KIND.LIGHT: they twinkle with the
+// treble and pulse with the hats), by day only, since lights ignore the night's tint. A glitter
+// path that followed the sun would need the flecks to move with the window, and splats stand in
+// the world: a path drawn under the sun's place would slide past with the sea. So the flecks lie
+// where the sun breaks through the broken cloud onto the sea (the silver patches of waterColor,
+// themselves fixed in the world), thickest there and toward the horizon, a sparse scatter between;
+// warm at the two ends of the day. n is the most flecks a chunk draws at the default budget.
+function* glitter(ctx, out, W, dLo, dHi, n) {
+  const h = hourOf(ctx);
+  if (lightsOn(ctx)) return;
+  const low = 1 - smooth(7.5, 9.5, h) * smooth(18.5, 16.5, h);   // morning and evening: warmer, fewer
+  const col = mix3([1, 0.98, 0.9], [1, 0.84, 0.55], low);
+  const rng = ctx.rng, L = ctx.length, N = Math.round(n * out.density * (1 - 0.5 * low));
+  for (let i = 0; i < N; i++) {
+    const x = rng() * L, d = dLo + (dHi - dLo) * Math.pow(rng(), 0.7), u = rng(), sz = 0.7 + 0.6 * rng();
+    const wx = ctx.x0 + x, ck = cloudK(W, wx, d);
+    if (u > 0.12 + 0.88 * smooth(0.62, 0.85, ck)) continue;
+    if (xv0(W, wx).shore > d - 20) continue;
+    const s = 0.0016 * d * sz;
+    out(x, SEA + 0.1 + 0.0005 * d, -d, s * 2.2, s * 0.3, s * 0.8, col[0], col[1], col[2], 0.85, 0, 0, 0, 1, KIND.LIGHT);
+    if (out.due()) yield;
+  }
+}
+const xv0 = (W, wx) => xAt(W, wx);
 // Breaker lines run along the shore at set distances out from the waterline (wider apart on a
 // strand, close in on a rocky shore). Each is a broken line of white crest standing proud of the
 // water, the green face of the wave under it toward the window, and the foam it leaves spread
@@ -879,10 +976,22 @@ function* farIslands(ctx, out, W, nK) {
 const WALLS = [C.harl, C.harl, [0.78, 0.76, 0.68], [0.74, 0.74, 0.72], C.stone, [0.66, 0.7, 0.72]];
 const ROOFS = [C.slateRoof, C.slateRoof, [0.3, 0.3, 0.32], [0.45, 0.2, 0.15], [0.22, 0.32, 0.26]];
 const DOORS = [[0.62, 0.12, 0.1], [0.12, 0.25, 0.5], [0.15, 0.4, 0.25], [0.75, 0.6, 0.12], [0.2, 0.2, 0.22]];
+// A village chunk holds twenty houses or more. Drawn at the band's full detail they overran its
+// allowance (out.limit), and whatever was drawn last was dropped: the roofs, so a row of white
+// boxes stood roofless along the quay (15 of 45 houses in one harbour at 600k, 25 at 300k). Now
+// o.nMax caps a house's splats (the splat size grows to fit, the same in every chunk, so the two
+// halves of a house on a chunk border still meet) and the roof is drawn first, so a house that
+// still runs out loses its back wall, which the window cannot see, before its roof.
+function cottageArea(o) {
+  const hh = o.h + 0.3, sl = Math.hypot(o.roofH, o.dep / 2) + 0.5;
+  return 2 * o.w * hh + 2 * o.dep * (hh + o.roofH / 2) + 2 * (o.w + 0.7) * sl;
+}
 function* cottage(ctx, out, x, d, o) {
+  if (o.ruin) { yield* ruin(ctx, out, x, d, o); return; }
   const r = o.rng;
   const w = o.w, dep = o.dep, h = o.h, rh = o.roofH, yaw = o.yaw || 0;
-  const s = Math.max(0.14, detail(out, d, 1.0));
+  let s = Math.max(0.14, detail(out, d, 1.0));
+  if (o.nMax) s = Math.max(s, Math.sqrt(cottageArea(o) / (1.96 * o.nMax)));
   const cy = Math.cos(yaw), sy = Math.sin(yaw);
   const ex = [cy, 0, -sy], fz = [sy, 0, cy];                     // along the front; out of the front (splat space)
   // base: the lowest ground under the corners, a little below (walls reach down a sloping site)
@@ -892,6 +1001,8 @@ function* cottage(ctx, out, x, d, o) {
     base = Math.min(base, ctx.terrain.height(ctx.x0 + px, -pz));
   }
   base -= 0.3;
+  // (a house standing on a crag, not on the terrain, is given its floor: the keepers' cottages)
+  if (o.base != null) base = o.base;
   const P = (lx, ly, lz) => [x + ex[0] * lx + fz[0] * lz, base + ly, -d + ex[2] * lx + fz[2] * lz];
   const wall = o.wall, roof = o.roof, K = KIND.BUILDING;
   const win = [0.1, 0.11, 0.13], frame = [0.78, 0.78, 0.76];
@@ -901,9 +1012,8 @@ function* cottage(ctx, out, x, d, o) {
   // the front: a door in the middle (or off-centre), a window either side (and above, two storeys)
   const doorA = 0.5 + (o.storeys === 2 ? 0 : (r() - 0.5) * 0.1);
   const front = (a, b, nx, nz, back) => {
-    const ax = a * w, yy = b * hh;
+    const yy = b * hh;
     const c = faceTone(wall, nx, nz);
-    if (o.ruin) return yy > hh * (0.7 + 0.3 * noise1(ax * 1.7, o.seed & 255)) ? null : mul3(faceTone(C.stone, nx, nz), 0.85 + 0.2 * noise2(ax * 2, yy * 2, 5));
     if (!back && Math.abs(a - doorA) < 0.055 && yy < 2.1) return (o.night && winLit(99)) ? glow : DOORS[o.doorK];
     for (let k = 0; k < nWin; k++) {
       const y0 = 0.9 + k * 2.7;
@@ -915,22 +1025,9 @@ function* cottage(ctx, out, x, d, o) {
     }
     return mul3(c, 0.95 + 0.1 * b - (b > 0.92 ? 0.15 : 0));
   };
-  // front and back walls
-  yield* panel(out, P(-w / 2, 0, dep / 2), ex, [0, 1, 0], w, hh, s, (a, b) => front(a, b, fz[0], fz[2], false), K, r);
-  if (cy < 0.97 || o.ruin) yield* panel(out, P(-w / 2, 0, -dep / 2), ex, [0, 1, 0], w, hh, s, (a, b) => front(a, b, -fz[0], -fz[2], true), K, r);
-  // gable ends with the triangle to the ridge (a ruin keeps its gables, ragged)
-  for (const sg of [-1, 1]) {
-    const nx = ex[0] * sg, nz = ex[2] * sg;
-    const c0 = faceTone(o.ruin ? C.stone : wall, nx, nz);
-    yield* panel(out, P(sg * w / 2, 0, dep / 2), [-fz[0], 0, -fz[2]], [0, 1, 0], dep, hh + rh, s, (a, b) => {
-      const yy = b * (hh + rh);
-      if (yy > hh && Math.abs(a - 0.5) * 2 > 1 - (yy - hh) / rh) return null;
-      if (!o.ruin && Math.abs(a - 0.5) < 0.1 && yy > 1 && yy < 2 && o.storeys === 2) return winLit(20 + sg) ? glow : win;
-      return mul3(c0, 0.94 + 0.1 * b);
-    }, K, r);
-  }
-  if (o.ruin) return;
-  // the roof: both pitches; thatch is thicker, rounded at the eaves and held by ropes and stones
+  // the roof first: both pitches; thatch is thicker, rounded at the eaves and held by ropes and
+  // stones. A slate roof has a darker ridge and a pale line of mortar along the verges, so its
+  // outline holds against the grey sea behind it as well as against the white walls under it.
   const pitch = Math.atan2(rh, dep / 2), sl = Math.hypot(rh, dep / 2) + (o.thatch ? 0.5 : 0.25);
   const ov = o.thatch ? 0.35 : 0.2;
   for (const sg of [1, -1]) {
@@ -938,14 +1035,30 @@ function* cottage(ctx, out, x, d, o) {
     const rc = shade(roof, nrm[0], nrm[1], nrm[2], 0.55, 0.5);
     const o0 = P(-w / 2 - ov, hh - (o.thatch ? 0.35 : 0.1), sg * (dep / 2 + (o.thatch ? 0.45 : 0.22)));
     const v = [-fz[0] * sg * Math.cos(pitch), Math.sin(pitch), -fz[2] * sg * Math.cos(pitch)];
+    const vergeA = 0.3 / (w + 2 * ov);
     yield* panel(out, o0, ex, v, w + 2 * ov, sl, s, (a, b) => {
       if (o.thatch) {
         const rope = (a * (w + 2 * ov) / 0.9) % 1 < 0.12;
         return mul3(rc, (rope ? 0.7 : 1) * (0.9 + 0.15 * b));
       }
-      return mul3(rc, 0.92 + 0.1 * noise1(a * 30, 3) + (b > 0.96 ? -0.15 : 0));
+      if (a < vergeA || a > 1 - vergeA) return mix3(rc, [0.62, 0.6, 0.56], 0.55);
+      return mul3(rc, 0.92 + 0.1 * noise1(a * 30, 3) + (b > 0.94 ? -0.25 : 0) + (b < 0.06 ? 0.1 : 0));
     }, K, r, 0, o.thatch ? 0.6 : 0.12);
   }
+  // front and back walls
+  yield* panel(out, P(-w / 2, 0, dep / 2), ex, [0, 1, 0], w, hh, s, (a, b) => front(a, b, fz[0], fz[2], false), K, r);
+  // gable ends with the triangle to the ridge
+  for (const sg of [-1, 1]) {
+    const nx = ex[0] * sg, nz = ex[2] * sg;
+    const c0 = faceTone(wall, nx, nz);
+    yield* panel(out, P(sg * w / 2, 0, dep / 2), [-fz[0], 0, -fz[2]], [0, 1, 0], dep, hh + rh, s, (a, b) => {
+      const yy = b * (hh + rh);
+      if (yy > hh && Math.abs(a - 0.5) * 2 > 1 - (yy - hh) / rh) return null;
+      if (Math.abs(a - 0.5) < 0.1 && yy > 1 && yy < 2 && o.storeys === 2) return winLit(20 + sg) ? glow : win;
+      return mul3(c0, 0.94 + 0.1 * b);
+    }, K, r);
+  }
+  if (cy < 0.97) yield* panel(out, P(-w / 2, 0, -dep / 2), ex, [0, 1, 0], w, hh, s, (a, b) => front(a, b, -fz[0], -fz[2], true), K, r);
   // chimneys on the gables, smoke from one or both (peat smoke, blue-grey, billowing)
   const ch = [0.42, 0.4, 0.38];
   for (const sg of [-1, 1]) {
@@ -961,6 +1074,105 @@ function* cottage(ctx, out, x, d, o) {
     out(px, py, pz, 1.6, 0.32, 0.05, 0.12, 0.2, 0.15, 1, q[0], q[1], q[2], q[3], K);
     out(px, py, pz + 0.03, 1.3, 0.14, 0.04, 0.75, 0.62, 0.2, 1, q[0], q[1], q[2], q[3], K);
     if (o.night) out(px, py + 0.55, pz + 0.25, 0.1, 0.1, 0.1, 1, 0.85, 0.55, 1, 0, 0, 0, 1, KIND.LIGHT);
+  }
+}
+// The roofless ruin of an older house on the crofts (most townships have one: the family moved to
+// the new house and the old one lost its thatch). It has to read at once as a ruin and not as a
+// house whose roof failed to draw, which is what the old version (whole stone walls, both gables
+// standing to their peaks, no roof) looked like. So: the walls stand to different heights and are
+// broken down in places, the doorway and windows are open gaps, one gable still stands to its peak
+// with the stump of a chimney while the other has fallen to a jagged stub, rubble lies at the foot
+// of the broken stretches, nettles and grass fill the inside, and on most a rowan or an elder grows
+// up out of it, its crown well above the wall heads (the tree takes a grove group as the hawthorns do).
+function* ruin(ctx, out, x, d, o) {
+  const r = o.rng;
+  const w = o.w, dep = o.dep, hh = o.h + 0.3, rh = o.roofH, yaw = o.yaw || 0;
+  let s = Math.max(0.14, detail(out, d, 1.0));
+  if (o.nMax) s = Math.max(s, Math.sqrt(cottageArea(o) / (1.96 * o.nMax)));
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const ex = [cy, 0, -sy], fz = [sy, 0, cy];
+  let base = Infinity;
+  for (const [a, b] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
+    const px = x + ex[0] * a * w + fz[0] * b * dep, pz = -d + ex[2] * a * w + fz[2] * b * dep;
+    base = Math.min(base, ctx.terrain.height(ctx.x0 + px, -pz));
+  }
+  base -= 0.3;
+  const P = (lx, ly, lz) => [x + ex[0] * lx + fz[0] * lz, base + ly, -d + ex[2] * lx + fz[2] * lz];
+  const K = KIND.BUILDING, sd = (o.seed & 1023) + 1;
+  const tall = r() < 0.5 ? -1 : 1;                       // the gable that still stands to its peak
+  const doorA = 0.4 + 0.2 * r();
+  // the wall head along a wall (u metres along it): mostly 55-100% of the eaves, broken down to a
+  // third in a gap or two
+  const head = (u) => hh * (0.3 + 0.7 * smooth(0.22, 0.5, noise1(u * 0.32, sd))) * (0.88 + 0.12 * noise1(u * 2.1, sd + 1));
+  const stoneAt = (nx, nz, u, yy) => {
+    let c = mul3(faceTone(C.stone, nx, nz), 0.78 + 0.24 * noise2(u * 1.9, yy * 2.2, sd + 2));
+    if (yy < 0.5 + 0.4 * noise1(u * 1.3, sd + 3)) c = mix3(c, [0.24, 0.32, 0.16], 0.45);   // moss and grass at the foot
+    return c;
+  };
+  for (const back of [false, true]) {
+    const sg = back ? -1 : 1, off = back ? 31 : 0;
+    yield* panel(out, P(-w / 2, 0, sg * dep / 2), ex, [0, 1, 0], w, hh, s, (a, b) => {
+      const u = a * w, yy = b * hh;
+      if (yy > head(u + off)) return null;
+      if (!back && Math.abs(a - doorA) < 0.06 && yy < 1.9) return null;                       // the doorway
+      for (const wa of (back ? [0.3, 0.7] : [0.2, 0.8])) if (Math.abs(a - wa) < 0.06 && yy > 0.9 && yy < 1.85) return null;   // the windows
+      return stoneAt(fz[0] * sg, fz[2] * sg, u + off, yy);
+    }, K, r);
+  }
+  for (const sg of [-1, 1]) {
+    const standing = sg === tall;
+    yield* panel(out, P(sg * w / 2, 0, dep / 2), [-fz[0], 0, -fz[2]], [0, 1, 0], dep, hh + rh, s, (a, b) => {
+      const yy = b * (hh + rh), u = a * dep;
+      // the standing gable: its triangle, the slopes chewed; the fallen one: a jagged stub
+      const lim = standing
+        ? hh + rh * (1 - Math.abs(a - 0.5) * 2) - 0.5 * rh * smooth(0.5, 0.8, noise1(u * 1.4, sd + 4)) * smooth(0.06, 0.2, Math.abs(a - 0.5))
+        : hh * (0.45 + 0.5 * noise1(u * 0.9, sd + 5));
+      if (yy > lim) return null;
+      return stoneAt(ex[0] * sg, ex[2] * sg, u + 60 + sg * 9, yy);
+    }, K, r);
+    if (standing) {
+      // the chimney stump on the standing gable
+      const [px, py, pz] = P(sg * (w / 2 - 0.3), hh + rh - 0.5, 0);
+      const cs = Math.max(0.3, s * 0.8);
+      for (let k = 0; k < 2; k++) out(px, py + 0.1 + k * 0.36, pz, cs, 0.22, cs, 0.4, 0.38, 0.35, 1, 0, 0, 0, 1, K);
+    }
+  }
+  // rubble at the foot of the broken stretches, both sides of the wall, and the inside grown over
+  const rs = Math.max(0.22, s * 1.4);
+  for (let k = 0; k < 14; k++) {
+    const back = k & 1, u = r() * w, low = head(u + (back ? 31 : 0)) < hh * 0.6;
+    const lz = (back ? -1 : 1) * (dep / 2 + (r() - 0.3) * 1.2);
+    if (!low) { r(); continue; }
+    const [px, py, pz] = P(u - w / 2, 0.35, lz);
+    const c = mul3(C.stone, 0.7 + 0.3 * r());
+    out(px, py, pz, rs * 1.6, rs * 0.7, rs * 1.3, c[0], c[1], c[2], 1, 0, 0, 0, 1, K);
+  }
+  const nN = clamp(Math.round(w * dep * 0.8 / (s * s * 1.6)), 10, 160);
+  for (let k = 0; k < nN; k++) {
+    const [px, py, pz] = P((r() - 0.5) * (w - 0.8), 0.3 + 0.7 * r(), (r() - 0.5) * (dep - 0.8));
+    const c = jitter(r() < 0.3 ? [0.32, 0.36, 0.16] : [0.16, 0.26, 0.1], r, 0.15);
+    out(px, py, pz, s * 1.2, s * 0.9, s * 1.2, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER);
+  }
+  if (out.due()) yield;
+  // the tree growing up out of it, from inside near the fallen gable
+  if (r() < 0.75) {
+    const g = 1 + 2 * (Math.floor((o.wx || 0) / 37) & 1), t = tagOut(out, grove(g));
+    const elder = r() < 0.4;
+    const H = elder ? 4.2 + 1.2 * r() : 5.5 + 2.5 * r(), R = elder ? 2.0 : 2.4 + 0.8 * r();
+    const [tx, ty, tz] = P(-tall * (w / 2 - 1.6), 0, (r() - 0.5) * (dep - 2.5));
+    strutM(t, tx, ty, tz, tx + 0.4, ty + H * 0.62, tz, limb(0.16, d), [0.26, 0.22, 0.18], 3, KIND.TREE);
+    const cx = tx + 0.4, cyy = ty + H * 0.7, ts = Math.max(0.16, s * 1.1);
+    const n = clamp(Math.round(R * R * 5 / (ts * ts)), 16, 420);
+    const leaf = elder ? [0.2, 0.3, 0.12] : [0.17, 0.27, 0.1];
+    for (let k = 0; k < n; k++) {
+      let ux = r() * 2 - 1, uy = r() * 2 - 1, uz = r() * 2 - 1;
+      const l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
+      const rad = Math.pow(r(), 0.35);
+      const berry = !elder && r() < 0.07 && uz > 0;                    // a rowan's red berries
+      const c = berry ? [0.66, 0.14, 0.08] : jitter(shade(leaf, ux, uy, uz, 0.58, 0.55), r, 0.12);
+      t(cx + ux * R * rad, cyy + uy * R * 0.7 * rad, tz - uz * R * 0.8 * rad, ts, ts * 0.8, ts, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE);
+      if (out.due()) yield;
+    }
   }
 }
 // Peat smoke from a chimney: a drifting, widening plume (MOVE.VAPOUR).
@@ -1062,20 +1274,35 @@ function sheep(out, x, y0, d, r, o = {}) {
   const hx = x + dir * 0.52 * S, hy = graze ? y0 + 0.22 * S : by + 0.18 * S;
   ell(out, hx, hy, z, 0.13 * S, 0.09 * S, 0.08 * S, dir, graze ? -0.8 : -0.2, 0, face, K, F);
 }
-// A seal hauled out on a rock: a grey banana, head and tail up; or a head in the water.
-function seal(out, x, y0, d, r, inWater) {
-  const K = KIND.OTHER, S = 2.0, z = -d, dir = r() < 0.5 ? -1 : 1;
-  const c = jitter(r() < 0.5 ? [0.36, 0.35, 0.34] : [0.5, 0.46, 0.4], r, 0.1);
+// A seal hauled out on a rock, in the banana pose they hold there: a fat tapered body, the head
+// and the hind flippers both lifted clear of the rock; grey seals dark or pale and spotted, common
+// seals brown-grey and mottled; about twice life size (S is the scale). Or a head in the water: a
+// dark round head looking about, a pale ring of ripple round it. They brighten on the beat (FLASH).
+const SEAL_COATS = [[0.5, 0.49, 0.47], [0.62, 0.57, 0.48], [0.56, 0.54, 0.52], [0.3, 0.28, 0.26], [0.66, 0.6, 0.5], [0.5, 0.44, 0.36]];
+function seal(out, x, y0, d, r, inWater, S = 2.0, dir0 = 0) {
+  const K = KIND.OTHER, z = -d, dir = dir0 || (r() < 0.5 ? -1 : 1);
+  const c = jitter(SEAL_COATS[Math.floor(r() * SEAL_COATS.length)], r, 0.08);
   if (inWater) {
-    ell(out, x, y0 + 0.12 * S, z, 0.13 * S, 0.15 * S, 0.12 * S, 0, 1, 0, c, K, F);
-    out(x, y0 + 0.02, z, 0.5 * S, 0.02, 0.3 * S, 0.62, 0.7, 0.7, 0.6, 0, 0, 0, 1, KIND.GROUND);
+    const hc = mul3(c, 0.75);
+    ell(out, x, y0 + 0.16 * S, z, 0.12 * S, 0.15 * S, 0.12 * S, 0, 1, 0, shade(hc, 0, 0.6, 0.8, 0.7, 0.4), K, F);
+    ell(out, x + dir * 0.13 * S, y0 + 0.2 * S, z, 0.07 * S, 0.05 * S, 0.06 * S, dir, -0.2, 0, mul3(hc, 0.85), K, F);     // the muzzle
+    out(x, y0 + 0.03, z, 0.42 * S, 0.02, 0.26 * S, 0.62, 0.7, 0.7, 0.75, 0, 0, 0, 1, KIND.OTHER, F);                // the ring of ripple
+    out(x, y0 + 0.04, z, 0.24 * S, 0.02, 0.14 * S, 0.12, 0.17, 0.2, 0.9, 0, 0, 0, 1, KIND.OTHER, F);                 // dark water inside it
     return;
   }
-  const up = r() < 0.5;
-  ell(out, x, y0 + 0.2 * S, z, 0.6 * S, 0.2 * S, 0.24 * S, dir, 0, 0, shade(c, 0, 0.7, 0.7, 0.7, 0.35), K, F);
-  ell(out, x + dir * 0.6 * S, y0 + (up ? 0.38 : 0.24) * S, z, 0.17 * S, 0.13 * S, 0.13 * S, dir, up ? 0.8 : 0.2, 0, mul3(c, 0.85), K, F);
-  ell(out, x - dir * 0.62 * S, y0 + (up ? 0.3 : 0.18) * S, z, 0.18 * S, 0.06 * S, 0.12 * S, -dir, up ? 0.7 : 0.1, 0, mul3(c, 0.7), K, F);
-  ell(out, x + dir * 0.1 * S, y0 + 0.28 * S, z + 0.12 * S, 0.3 * S, 0.06 * S, 0.06 * S, dir, 0, 0, mul3(c, 1.25), K, F);
+  const lift = 0.5 + 0.5 * r(), arch = 0.6 + 0.4 * r();
+  // the body: three overlapping lobes along a shallow bowl, thickest at the shoulders
+  const lobes = [[-0.42, 0.13 + 0.12 * lift * arch, 0.3, 0.14], [0, 0.2, 0.4, 0.21], [0.36, 0.2 + 0.06 * arch, 0.3, 0.19]];
+  for (const [u, h, a, b] of lobes) ell(out, x + dir * u * S, y0 + h * S, z, a * S, b * S, 0.22 * S, dir, (u < 0 ? -0.25 : 0.12) * arch, 0, shade(c, 0, 0.75, 0.65, 0.7, 0.35), K, F);
+  // mottling on the back, and the paler belly line along the rock
+  for (let k = 0; k < 3; k++) ell(out, x + dir * (r() - 0.5) * 0.7 * S, y0 + (0.33 + 0.04 * r()) * S, z + 0.08 * S, 0.08 * S, 0.035 * S, 0.06 * S, dir, 0, 0, mul3(c, 0.6), K, F);
+  ell(out, x, y0 + 0.07 * S, z + 0.1 * S, 0.55 * S, 0.05 * S, 0.12 * S, dir, 0, 0, mix3(c, [0.7, 0.66, 0.58], 0.4), K, F);
+  // the head, up, and the muzzle
+  ell(out, x + dir * 0.62 * S, y0 + (0.36 + 0.14 * lift) * S, z, 0.13 * S, 0.17 * S, 0.13 * S, dir, 1.2 * lift, 0, mul3(c, 0.95), K, F);      // the neck, raised
+  ell(out, x + dir * 0.74 * S, y0 + (0.5 + 0.22 * lift) * S, z, 0.14 * S, 0.11 * S, 0.12 * S, dir, 0.3, 0, mul3(c, 0.9), K, F);       // the head
+  ell(out, x + dir * 0.88 * S, y0 + (0.5 + 0.21 * lift) * S, z, 0.07 * S, 0.05 * S, 0.06 * S, dir, -0.1, 0, mul3(c, 0.55), K, F);    // the dark muzzle
+  // the hind flippers, lifted
+  ell(out, x - dir * 0.74 * S, y0 + (0.28 + 0.22 * lift * arch) * S, z, 0.17 * S, 0.06 * S, 0.13 * S, -dir, 1.1 * arch, 0, mul3(c, 0.62), K, F);
 }
 // A collie: black and white, low and quick.
 function dog(out, x, y0, d, r) {
@@ -1426,7 +1653,7 @@ function* crofts(ctx, out, W, X, dLo, dHi, night) {
     const hs = c.house;
     if (hs && inD(hs.d, dLo, dHi) && inX(ctx, hs.wx, 15)) {
       const x = hs.wx - ctx.x0, g = croftGroup(hs.wx);
-      const o = { ...hs, rng: makeRng(hs.seed), night };
+      const o = { ...hs, rng: makeRng(hs.seed), night, nMax: houseMax(out) };
       yield* cottage(ctx, tagOut(out, grove(g)), x, hs.d, o);
       // its peat stack beside it, and washing out
       const pr = makeRng(hs.seed + 1);
@@ -1434,7 +1661,7 @@ function* crofts(ctx, out, W, X, dLo, dHi, night) {
       if (hs.wash) washing(out, x + (pr() - 0.5) * 6, W.H(hs.wx, hs.d - 7), hs.d - 7, pr);
     }
     const rn = c.ruin;
-    if (rn && inD(rn.d, dLo, dHi) && inX(ctx, rn.wx, 15)) yield* cottage(ctx, out, rn.wx - ctx.x0, rn.d, { ...rn, rng: makeRng(rn.seed), night: false });
+    if (rn && inD(rn.d, dLo, dHi) && inX(ctx, rn.wx, 15)) yield* cottage(ctx, out, rn.wx - ctx.x0, rn.d, { ...rn, rng: makeRng(rn.seed), night: false, nMax: houseMax(out) });
     for (const hy of c.hay) {
       if (!inD(hy.d, dLo, dHi) || !inX(ctx, hy.wx, 3)) continue;
       haycock(out, hy.wx - ctx.x0, W.H(hy.wx, hy.d), hy.d, r);
@@ -1442,6 +1669,9 @@ function* crofts(ctx, out, W, X, dLo, dHi, night) {
     if (out.due()) yield;
   }
 }
+// The most splats one house may take in this band (see cottage): about 2,100 by the line at 600k
+// and 1,650 in the near band, half that on a phone. The same for every chunk of a band.
+const houseMax = (out) => (out.ctx && out.ctx.layer === 'trackside' ? 2600 : 1500) * out.density;
 // Cottages answer the beat in turns: houses take groups 1 and 3 by their place, so neighbours
 // alternate (the foam has 0 to 3 as well, so a beat always lights some of each).
 const croftGroup = (wx) => 1 + 2 * (Math.floor(wx / CROFTW) & 1);
@@ -1567,6 +1797,15 @@ function* harbour(ctx, out, W, X, dLo, dHi, night) {
     const px = h.wx - ctx.x0, yq = SEA + 2.4;
     const s = (d) => Math.max(0.16, detail(out, d, 1.1));
     const stoneAt = (a, b, nx, nz) => { const c = faceTone(mix3(C.stone, C.gneissDark, 0.3 * h2(Math.floor(a * 40), Math.floor(b * 6))), nx, nz); return b < 0.25 ? mix3(c, C.wetRock, 0.7) : c; };
+    // the cottages, the pub and the church first: they are the village, and what comes after them
+    // (the pier, the quay's clutter, the boats, the breakwater) is what may run short
+    for (const hs of h.houses) {
+      if (!inD(hs.d, dLo, dHi) || !inX(ctx, hs.wx, 12)) continue;
+      const g = 1 + 2 * (Math.floor(hs.wx / 11) & 1);
+      yield* cottage(ctx, tagOut(out, grove(g)), hs.wx - ctx.x0, hs.d, { ...hs, rng: makeRng(hs.seed), night, nMax: houseMax(out) });
+    }
+    const ch = h.church;
+    if (inD(ch.d, dLo, dHi) && inX(ctx, ch.wx, 20)) yield* church(ctx, tagOut(out, grove(0)), ch.wx - ctx.x0, ch.d, { color: C.harl, roof: C.slateRoof, rng: makeRng(h.seed + 9), h: 13 });
     // the pier: two walls, the deck, bollards and lamps
     const d0 = h.shore - 3, d1 = h.shore + h.pierLen, pw = 7;
     if (d1 > dLo && d0 < dHi && inX(ctx, h.wx, 10)) {
@@ -1593,10 +1832,11 @@ function* harbour(ctx, out, W, X, dLo, dHi, night) {
         const x = wx - ctx.x0;
         if (x < -4 || x > ctx.length + 4) continue;
         const rr = makeRng(hashInts(h.seed, Math.floor(wx)));
-        // tumbled rock on the seaward and harbour faces
+        // tumbled rock on the seaward and harbour faces (their splats scale with the budget: at a
+        // fixed forty a rock the breakwater alone took half a phone's near chunk)
         for (let k = 0; k < 2; k++) {
           const R = 1.4 + 1.2 * rr();
-          facetRock(out, x + (rr() - 0.5) * 2, SEA - 0.5, bd + (k ? 4 : -3) + (rr() - 0.5) * 2, R * 1.2, R * 0.9 + 1.4, R, { color: mix3(C.gneiss, C.gneissDark, rr() * 0.5), rng: rr, n: 40, seat: false });
+          facetRock(out, x + (rr() - 0.5) * 2, SEA - 0.5, bd + (k ? 4 : -3) + (rr() - 0.5) * 2, R * 1.2, R * 0.9 + 1.4, R, { color: mix3(C.gneiss, C.gneissDark, rr() * 0.5), rng: rr, n: Math.max(10, Math.round(34 * out.density)), seat: false });
         }
         // the wall on top (two courses and a coping), facing the window
         out(x, yq + 0.2, -bd, 1.9, 0.8, 1.2, ...faceTone(C.stone, 0, 1), 1, 0, 0, 0, 1, KIND.BUILDING, ST);
@@ -1641,14 +1881,6 @@ function* harbour(ctx, out, W, X, dLo, dHi, night) {
       const bx = h.wx + h.bwDir * (h.bwLen + 20 + 40 * r()), bdd = d1 + 10 + 60 * r();
       if (inD(bdd, dLo, dHi) && inX(ctx, bx, 0)) out(bx - ctx.x0, SEA + 0.25, -bdd, 0.35, 0.3, 0.35, 0.8, 0.4, 0.08, 1, 0, 0, 0, 1, KIND.OTHER, ST);
     }
-    // the cottages, the pub and the church
-    for (const hs of h.houses) {
-      if (!inD(hs.d, dLo, dHi) || !inX(ctx, hs.wx, 12)) continue;
-      const g = 1 + 2 * (Math.floor(hs.wx / 11) & 1);
-      yield* cottage(ctx, tagOut(out, grove(g)), hs.wx - ctx.x0, hs.d, { ...hs, rng: makeRng(hs.seed), night });
-    }
-    const ch = h.church;
-    if (inD(ch.d, dLo, dHi) && inX(ctx, ch.wx, 20)) yield* church(ctx, tagOut(out, grove(0)), ch.wx - ctx.x0, ch.d, { color: C.harl, roof: C.slateRoof, rng: makeRng(h.seed + 9), h: 13 });
   }
 }
 
@@ -1719,11 +1951,14 @@ function* lighthouse(ctx, out, x, y0, d, r, L, night) {
       out(x, ly, -(d - 1.4), len, th, th * 0.6, 1, 0.95, 0.8, o, q[0], q[1], q[2], q[3], KIND.LIGHT, CH);
     }
   }
-  // the keepers' cottages and their walled yard, white, low, flat-roofed
+  // the keepers' cottages and their walled yard: a long white row under a dark slate roof. They
+  // used to stand on the terrain, which out here is the sea bed, so the whole row was buried inside
+  // the crag; now they stand on the crag's top as the tower does. (Their roof was pitched 1.2 m over
+  // 7, flat enough to vanish edge-on from the line, level with the crag top; now 2.1 m.)
   if (L.keepers === false) return;
   const kr = makeRng(L.seed + 3);
   const kx = x + (kr() < 0.5 ? -1 : 1) * (9 + 3 * kr()), kd = d - 4 - 4 * kr();
-  yield* cottage(ctx, out, kx, kd, { w: 14, dep: 7, h: 3, roofH: 1.2, yaw: 0, wall: C.harl, roof: [0.3, 0.3, 0.32], doorK: 4, smoke: 1, rng: kr, night, seed: L.seed });
+  yield* cottage(ctx, out, kx, kd, { w: 14, dep: 7, h: 3, roofH: 2.1, yaw: 0, wall: C.harl, roof: [0.2, 0.21, 0.24], doorK: 4, smoke: 1, rng: kr, night, seed: L.seed, nMax: houseMax(out) * 1.6, base: y0 - 0.4 });
   for (let k = 0; k < 40; k++) {
     const a = k / 40 * Math.PI * 2, wx2 = x + Math.cos(a) * 16, wd = d + Math.sin(a) * 10;
     if (Math.sin(a) > 0.5) continue;
@@ -1734,35 +1969,85 @@ function* lighthouse(ctx, out, x, y0, d, r, L, night) {
 // --- birds ---------------------------------------------------------------------------------------
 // Gannets: big white birds with black wingtips, gliding on long straight wings (FLIGHT.SOAR), and
 // out over the water folded into a white streak diving onto a splash (the splash answers the beat).
-// Gulls about the harbour and the strand (bursts of beats), fulmars stiff-winged along the cliffs,
-// and now and then a skein of geese low along the shore (a steady beat, within 84 m of the line).
+// Gulls about the harbour and the strand and fulmars stiff-winged along the cliffs, all gliding
+// (FLIGHT.SOAR), and now and then a skein of geese low along the shore (a steady beat, within 84 m
+// of the line).
+//
+// A wing is a curve, not a bent stick. The gull used to have two straight pieces a side meeting at
+// a sharp elbow, drawn up in a V and dropped in bursts: it read as an angular stick. Now every wing
+// is drawn by seabirdWing() from a list of stations from the shoulder to the tip, one short piece
+// between each pair, neighbours overlapping and turning by no more than about 20 degrees, thinning
+// to the tip, with a thin pale strand along the trailing edge and the hand in its own colour.
+//
+// How the shader moves it (sparkPatch.js, flight; kit.js FLIGHT): each piece is carried up and down
+// by a multiple of its lift, which is its height above rootY. Here the lift is LAM times the piece's
+// distance out from the body, so the beat shears the whole wing about the shoulder: the curve keeps
+// its shape and only tilts. Worked out for the gull (stations below, LAM 0.45, k the bird's scale):
+// drawn, the wing rises from the shoulder to the wrist (0.10 k up at 45% out) and droops to the
+// tip (0.01 k below the shoulder), the hand swept back; at the top of a SOAR beat (+1/3 lift) the
+// tip is 0.11 k up, a shallow raised gull wing; at the bottom (-1.15 lift) the wrist is 0.09 k and
+// the tip 0.39 k below the shoulder, the wing bowed down in a smooth arc 29 degrees below level,
+// which is a downstroke. Six pieces a side, 0.12 k long: neighbours then stand 0.06 k further apart
+// in height than drawn, inside their overlap (the pieces are 0.11 to 0.05 k thick where they
+// join), so the wing bends rather than parting into beads (seen pinned in the CPU preview).
+// Why SOAR for the gulls (they were BURST): a gull over a shore spends most of its time gliding on
+// the wind, wings held in that crooked arc, with a few slow deep beats now and then, and SOAR is
+// exactly that (held as drawn, two slow beats every twelve seconds or so). STEADY (1.7 lift, twice a
+// second without pause) is a goose's beat, and its deeper swing would break a curved wing into a
+// zig-zag at the bottom of every stroke; BURST snaps between two frames, which is what made the
+// old wing look mechanical.
+const SB_LAM = 0.45;
+// st: stations [forward, up, out] in units of k from the bird's middle (forward is along dir, out is
+// across the line, mirrored for the far wing by sg); r0, r1 the thickness at shoulder and tip;
+// col(i) the colour of piece i; te the trailing edge's [colour, offset back in k, pieces it runs].
+function seabirdWing(out, x, y, z, dir, sg, k, st, r0, r1, col, te, flight, lam = SB_LAM) {
+  const mv = MOVE.FLY | ((flight & 3) << 4), n = st.length - 1, o0 = st[0][2];
+  const piece = (a, b, i, r, c, back) => {
+    const ax = x + dir * (a[0] - back) * k, ay = y + a[1] * k, az = z + sg * a[2] * k;
+    const bx = x + dir * (b[0] - back) * k, by = y + b[1] * k, bz = z + sg * b[2] * k;
+    const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.hypot(dx, dy, dz) || 1e-6;
+    const q = quatXTo(dx / len, dy / len, dz / len);
+    const lift = Math.max(0.02, lam * ((a[2] + b[2]) / 2 - o0) * k);
+    out((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2, len * 0.62, r, lift / 50, Math.min(c[0], 0.82), Math.min(c[1], 0.82), Math.min(c[2], 0.82), 1, q[0], q[1], q[2], q[3], KIND.OTHER, mv);
+  };
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n, r = lerp(r0, r1, t);
+    piece(st[i], st[i + 1], i, r, col(i), 0);
+    if (te && i < te[2]) piece(st[i], st[i + 1], i, r * 0.42, te[0], te[1] * (1 - 0.4 * t));
+  }
+}
+// The stations of each kind of wing, shoulder to tip: [forward, up, out] in k.
+const GULL_WING = [[0, 0.02, 0.06], [0.012, 0.065, 0.18], [0.022, 0.095, 0.3], [0.012, 0.1, 0.42], [-0.03, 0.08, 0.54], [-0.09, 0.045, 0.66], [-0.18, -0.01, 0.8]];
+const GANNET_WING = [[-0.02, 0.02, 0.08], [-0.035, 0.04, 0.28], [-0.055, 0.055, 0.48], [-0.085, 0.063, 0.68], [-0.13, 0.065, 0.88], [-0.2, 0.058, 1.07], [-0.3, 0.045, 1.26]];
+const FULMAR_WING = [[0, 0.01, 0.05], [-0.008, 0.022, 0.19], [-0.02, 0.03, 0.33], [-0.04, 0.028, 0.47], [-0.065, 0.018, 0.6], [-0.1, 0.0, 0.73], [-0.15, -0.03, 0.86]];
 function gannet(out, x, y, d, dir, k = 2.4) {
   const K = KIND.OTHER, z = -d, SO = FLIGHT.SOAR, wht = [0.8, 0.8, 0.78], blk = [0.08, 0.08, 0.09];
   flyBody(out, x, y, z, 0.48 * k, 0.09 * k, wht, Q_ID, K, SO);
   flyBody(out, x + dir * 0.52 * k, y + 0.02 * k, z, 0.14 * k, 0.06 * k, [0.8, 0.74, 0.5], Q_ID, K, SO);   // the golden head and the bill
   flyBody(out, x - dir * 0.52 * k, y, z, 0.16 * k, 0.04 * k, wht, Q_ID, K, SO);
-  for (const sg of [-1, 1]) {
-    // long, narrow, straight wings held level, the hand black
-    flyWing(out, x, y, z, x - dir * 0.08 * k, y + 0.04 * k, z + sg * 0.55 * k, Math.max(0.05 * k, 0.0008 * d), wht, 2, y - 0.03 * k, K, SO);
-    flyWing(out, x - dir * 0.08 * k, y + 0.04 * k, z + sg * 0.55 * k, x - dir * 0.2 * k, y + 0.06 * k, z + sg * 0.95 * k, Math.max(0.045 * k, 0.0008 * d), wht, 2, y - 0.08 * k, K, SO);
-    flyWing(out, x - dir * 0.2 * k, y + 0.06 * k, z + sg * 0.95 * k, x - dir * 0.34 * k, y + 0.05 * k, z + sg * 1.25 * k, Math.max(0.035 * k, 0.0008 * d), blk, 2, y - 0.12 * k, K, SO);
-  }
+  // long, narrow wings held nearly level, swept back from the wrist, the hand black
+  // (a shallower beat than the gull's: its pieces are longer, and a deep one would part them)
+  const th = Math.max(0.058 * k, 0.0008 * d);
+  for (const sg of [-1, 1]) seabirdWing(out, x, y, z, dir, sg, k, GANNET_WING, th, Math.max(0.032 * k, 0.0007 * d), (i) => (i >= 5 ? blk : i === 4 ? [0.42, 0.42, 0.42] : wht), null, SO, 0.28);
 }
+// A herring gull: white head and body, pale grey back and wings with a white trailing edge and
+// black tips; gliding (see above).
 function gull(out, x, y, d, dir, k = 2.2) {
-  const K = KIND.OTHER, z = -d, wht = [0.8, 0.8, 0.79], grey = [0.56, 0.58, 0.62];
-  flyBody(out, x, y, z, 0.3 * k, 0.07 * k, wht, Q_ID, K);
-  for (const sg of [-1, 1]) {
-    flyWing(out, x, y, z, x - dir * 0.05 * k, y + 0.22 * k, z + sg * 0.4 * k, 0.05 * k, grey, 2, y, K);
-    flyWing(out, x - dir * 0.05 * k, y + 0.22 * k, z + sg * 0.4 * k, x - dir * 0.18 * k, y + 0.3 * k, z + sg * 0.72 * k, 0.035 * k, mul3(grey, 0.6), 2, y, K);
-  }
+  const K = KIND.OTHER, z = -d, SO = FLIGHT.SOAR, wht = [0.8, 0.8, 0.79], grey = [0.6, 0.63, 0.68], blk = [0.07, 0.07, 0.08];
+  flyBody(out, x, y, z, 0.3 * k, 0.075 * k, wht, Q_ID, K, SO);
+  flyBody(out, x + dir * 0.3 * k, y + 0.03 * k, z, 0.09 * k, 0.065 * k, wht, Q_ID, K, SO);                 // the head
+  flyBody(out, x + dir * 0.41 * k, y + 0.02 * k, z, 0.045 * k, 0.018 * k, [0.8, 0.68, 0.12], Q_ID, K, SO);   // the yellow bill
+  flyBody(out, x - dir * 0.33 * k, y + 0.01 * k, z, 0.1 * k, 0.035 * k, wht, Q_ID, K, SO);                 // the tail
+  const th = Math.max(0.055 * k, 0.0008 * d);
+  for (const sg of [-1, 1]) seabirdWing(out, x, y + 0.01 * k, z, dir, sg, k, GULL_WING, th, Math.max(0.024 * k, 0.0006 * d), (i) => (i === 5 ? blk : i === 4 ? mix3(grey, blk, 0.2) : grey), [wht, 0.07, 5], SO);
 }
+// A fulmar: a stiff-winged grey petrel gliding along the cliffs, wings straight and a little bowed.
 function fulmar(out, x, y, d, dir, k = 2.4) {
   const K = KIND.OTHER, z = -d, SO = FLIGHT.SOAR, wht = [0.78, 0.78, 0.76], grey = [0.52, 0.54, 0.56];
   flyBody(out, x, y, z, 0.26 * k, 0.07 * k, wht, Q_ID, K, SO);
-  for (const sg of [-1, 1]) {
-    flyWing(out, x, y, z, x - dir * 0.04 * k, y + 0.02 * k, z + sg * 0.5 * k, 0.05 * k, grey, 2, y - 0.04 * k, K, SO);
-    flyWing(out, x - dir * 0.04 * k, y + 0.02 * k, z + sg * 0.5 * k, x - dir * 0.12 * k, y - 0.02 * k, z + sg * 0.85 * k, 0.04 * k, grey, 2, y - 0.1 * k, K, SO);
-  }
+  flyBody(out, x + dir * 0.26 * k, y + 0.02 * k, z, 0.08 * k, 0.06 * k, wht, Q_ID, K, SO);
+  const th = Math.max(0.05 * k, 0.0008 * d);
+  for (const sg of [-1, 1]) seabirdWing(out, x, y, z, dir, sg, k, FULMAR_WING, th, Math.max(0.026 * k, 0.0006 * d), (i) => (i >= 5 ? mul3(grey, 0.7) : grey), null, SO, 0.4);
 }
 function goose(out, x, y, d, dir, k = 2.5) {
   const K = KIND.OTHER, z = -d, STD = FLIGHT.STEADY, body = [0.38, 0.34, 0.3], blk = [0.1, 0.1, 0.1];
@@ -1836,6 +2121,328 @@ function* dives(ctx, out, W, X, dLo, dHi) {
       const q = quatXTo(lean, -1, 0);
       out(x - lean * hgt * 0.3, SEA + hgt, -d, 0.55 * k, 0.07 * k, 0.07 * k, 0.8, 0.8, 0.78, 1, q[0], q[1], q[2], q[3], KIND.OTHER, ST);
       out(x - lean * (hgt * 0.3 + 0.6 * k), SEA + hgt + 0.55 * k, -d, 0.12 * k, 0.05 * k, 0.05 * k, 0.08, 0.08, 0.09, 1, q[0], q[1], q[2], q[3], KIND.OTHER, ST);
+    }
+    if (out.due()) yield;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Life in the sea: seals on the skerries, a pod of dolphins, a basking shark, a whale far out
+// ---------------------------------------------------------------------------------------------
+// All of it from world cells, drawn by whichever band holds it, each rare enough to be an event.
+// Sizes follow the pixel rule (1158 h / d): the seals are twice life size at 40-220 m, the dolphins
+// three and a half times at 150-460 m, the whales five times at 650-1150 m, so each is a shape and
+// not a speck.
+
+// The height of a crag's drawn top at plan fraction f (0 the middle, 1 the rim) and angle th, and
+// where that is: the same sums crag() makes for its top, so a seal lies on the rock and not in it.
+function cragTopAt(P, th, f) {
+  const { rho, topAt } = cragShape(P);
+  const taper = P.taper || 0, r = rho(th) * (1 - taper * 0.8) * f, ct = Math.cos(th), sn = Math.sin(th);
+  const ux = ct * r, uz = sn * r;
+  const hill = (1 - f * f) * (0.35 + 1.1 * noise2(ux * 2.4 + 5, uz * 2.4 + 5, P.salt + 15)) * (0.75 + 0.5 * noise2(ux * 6 + 1, uz * 6 + 1, P.salt + 16));
+  const hy = topAt(th) + (P.dome || 0) * hill * (1 - (P.tilt || 0) * 0.5 * (1 - sn) / 2);
+  return { wx: P.wx + P.a * r * ct, d: P.d - P.b * r * sn, y: SEA + hy - 0.1 };
+}
+// Seals: on about a quarter of the skerries between 40 and 220 m out (those the old layout marked
+// for seals, which nothing then drew), a group of three to eight hauled out on the top, on the side
+// toward the window, and one or two heads bobbing in the water off it.
+function sealColony(W, i, P) {
+  return cache(W, 'sc', i, () => {
+    if (!P || !P.skerry || !P.seals || P.d < 40 || P.d > 220) return null;
+    const r = makeRng(hashInts(W.ws, 901, i));
+    if (r() > 0.55) return null;
+    const n = 3 + Math.floor(r() * 6), list = [];
+    for (let k = 0; k < n; k++) {
+      const t = cragTopAt(P, 0.35 + 2.4 * r(), 0.25 + 0.55 * r());
+      list.push({ ...t, seed: hashInts(W.ws, 902, i, k) });
+    }
+    const heads = [];
+    const nh = 1 + Math.floor(r() * 2);
+    for (let k = 0; k < nh; k++) heads.push({ wx: P.wx + (r() - 0.5) * P.a * 2.6, d: P.d - P.b * (1.3 + 0.5 * r()), seed: hashInts(W.ws, 903, i, k) });
+    return { list, heads };
+  });
+}
+function* seals(ctx, out, W, dLo, dHi) {
+  for (const { i } of cellsAround(ctx, KCELL, 60)) {
+    const P = skerry(W, i), C2 = P && sealColony(W, i, P);
+    if (!C2) continue;
+    for (const sl of C2.list) if (inD(sl.d, dLo, dHi) && inX(ctx, sl.wx, 3)) seal(out, sl.wx - ctx.x0, sl.y, sl.d, makeRng(sl.seed), false, 2.0);
+    for (const hd of C2.heads) if (inD(hd.d, dLo, dHi) && inX(ctx, hd.wx, 2)) seal(out, hd.wx - ctx.x0, SEA, hd.d, makeRng(hd.seed), true, 2.8);
+    if (out.due()) yield;
+  }
+}
+
+// A dolphin at one moment of its leap: its body laid along an arc of a circle whose top stands
+// above the water, the part of the arc above the water drawn. ph says which part: 0.2 the beak and
+// head just out (rising), 0.5 the back arched with the fin up (cresting), 0.8 the fin and the tail
+// stock going down. A curved dorsal fin, swept back, where the middle of the back is out of the
+// water; white water where the body breaks the surface, and a pale ring. K is the scale (3.5 is
+// three and a half times life: a common dolphin two metres long drawn seven, 20 px at 300 m). Dark grey back, a paler
+// flank. Every splat is MOVE.RIDE (see the pod below).
+function dolphin(out, x, d, dir, ph, K, mv) {
+  const z = -d, L = 2.1 * K, Rc = 0.45 * L, al = 0.75, yc = SEA - Rc * Math.cos(al);
+  const back = [0.11, 0.12, 0.14], flank = [0.3, 0.32, 0.35];
+  const th = (sv) => (ph - sv) * L / Rc;                      // angle from the arc's top of the body point sv
+  const at = (sv) => { const t = th(sv); return [x + dir * Rc * Math.sin(t), yc + Rc * Math.cos(t), t]; };
+  const girth = (sv) => K * (0.04 + 0.16 * Math.sin(Math.PI * Math.min(1, Math.pow(sv, 0.8) * 1.05)));
+  const n = 9;
+  for (let k = 0; k < n; k++) {
+    const sv = (k + 0.5) / n, [px, py, t] = at(sv);
+    if (Math.abs(t) > al + 0.05) continue;
+    const g = girth(sv), tx = dir * Math.cos(t), ty = -Math.sin(t);
+    const q = quatXTo(tx, ty, 0);
+    out(px, py, z, L / n * 0.75, g, g * 0.9, back[0], back[1], back[2], 1, q[0], q[1], q[2], q[3], KIND.OTHER, mv);
+    // the paler flank toward the window, low on the body
+    out(px, py - g * 0.4, z + g * 0.6, L / n * 0.6, g * 0.5, g * 0.4, flank[0], flank[1], flank[2], 1, q[0], q[1], q[2], q[3], KIND.OTHER, mv);
+  }
+  // the dorsal fin at the middle of the back, curved and swept back
+  const [fx, fy, ft] = at(0.48);
+  if (Math.abs(ft) < al) {
+    const nx = dir * Math.sin(ft), ny = Math.cos(ft), bx = -dir * Math.cos(ft), by = Math.sin(ft);   // up from the back, and back along it
+    const g = girth(0.48);
+    for (let k = 0; k < 3; k++) {
+      const h = (k + 0.6) / 3, sw = 0.12 * K * h * h, wd = 0.13 * K * (1 - 0.7 * h);
+      out(fx + nx * (g + 0.3 * K * h) + bx * sw, fy + ny * (g + 0.3 * K * h) + by * sw, z, wd, 0.06 * K, 0.03 * K, back[0], back[1], back[2], 1, 0, 0, 0, 1, KIND.OTHER, mv);
+    }
+  }
+  // white water where the body enters and leaves the surface, and the ring spreading round it
+  for (const sgn of [-1, 1]) {
+    const ex = x + dir * sgn * Rc * Math.sin(al);
+    const big = (sgn > 0) === (ph > 0.5);                     // the splash is where it is going in
+    const sh = (big ? 0.35 : 0.18) * K;
+    out(ex, SEA + sh * 0.6, z, sh * 0.8, sh * 0.7, sh * 0.5, 0.8, 0.8, 0.78, 0.9, 0, 0, 0, 1, KIND.OTHER, mv);
+  }
+  out(x, SEA + 0.04, z, L * 0.55, 0.03, L * 0.2, 0.62, 0.7, 0.72, 0.65, 0, 0, 0, 1, KIND.OTHER, mv);
+}
+// Marine cells along the line: in about one cell of five a pod of dolphins in the middle distance,
+// in one of twelve a basking shark nearer in; never in a harbour.
+const MCELL = 600;
+function marineCell(W, i) {
+  return cache(W, 'mc', i, () => {
+    const r = makeRng(hashInts(W.ws, 911, i));
+    const u = r(), wx = (i + 0.2 + 0.6 * r()) * MCELL, dd = r(), n = 3 + Math.floor(r() * 4), seed = hashInts(W.ws, 912, i);
+    const xi = xinfo(W, wx);
+    if (xi.harb > 0.3) return null;
+    if (u < 0.18) return { pod: true, wx, d: clamp(xi.shore + 110 + 320 * dd, 150, 460), n, seed };
+    // (the shark wants water the window can see: off a cliff top the near water is under the edge)
+    if (u < 0.26) return { shark: true, wx, d: clamp(xi.shore + 60 + 140 * dd + 90 * xi.cliff, 80, 280), seed };
+    return null;
+  });
+}
+// A pod: three to six dolphins strung along the line, each at its own stage of the leap, a frozen
+// moment (the surface cannot be animated through with the motion classes there are). They travel:
+// MOVE.RIDE carries everything in a 24 m cell of the line along it at about a sixth of the train's
+// speed, which is a dolphin's travelling speed, the way the cell's parity says. So the pod takes
+// every other cell (cells of one parity go the same way), one or two animals to a cell, each within
+// 8 m of its cell's middle (the rule for riders), side by side at different distances. Water is
+// level, so the carry never lifts anything off the sea.
+function* dolphins(ctx, out, W, dLo, dHi) {
+  for (const { i } of cellsAround(ctx, MCELL, 300)) {
+    const M = marineCell(W, i);
+    if (!M || !M.pod) continue;
+    const r = makeRng(M.seed);
+    const c0 = rideCell(M.wx);
+    let k = 0, cell = Math.round(M.wx / FLY_CELL_ATL);
+    while (k < M.n) {
+      const per = 1 + (r() < 0.5 ? 1 : 0);
+      for (let j = 0; j < per && k < M.n; j++, k++) {
+        const wx = cell * FLY_CELL_ATL + (r() - 0.5) * 6, d = M.d + (j ? 9 + 8 * r() : 0) + (r() - 0.5) * 12, ph = 0.15 + 0.7 * r(), K = 3.2 + 0.6 * r();
+        if (inD(d, dLo, dHi) && inX(ctx, wx, 8)) dolphin(out, wx - ctx.x0, d, c0.dir, ph, K, MOVE.RIDE);
+      }
+      cell += 2;
+    }
+    if (out.due()) yield;
+  }
+}
+// A basking shark cruising with its mouth at the surface: the tall dorsal fin, the tip of the tail
+// fin a few metres behind it swaying out of the water, a pale wake off the snout. Dark grey-brown,
+// two and a half times life size, a rider (MOVE.RIDE) inside one cell like the dolphins.
+function* sharks(ctx, out, W, dLo, dHi) {
+  for (const { i } of cellsAround(ctx, MCELL, 300)) {
+    const M = marineCell(W, i);
+    if (!M || !M.shark) continue;
+    const c = rideCell(M.wx), wx = c.wx, d = M.d, dir = c.dir, mv = MOVE.RIDE, K = 2.4;
+    if (!inD(d, dLo, dHi) || !inX(ctx, wx, 9)) continue;
+    const x = wx - ctx.x0, z = -d, sk = [0.16, 0.15, 0.15];
+    // the dorsal fin: a tall, slightly rounded triangle (stacked pieces narrowing upward)
+    for (let k = 0; k < 5; k++) {
+      const h = (k + 0.5) / 5;
+      out(x - dir * 0.25 * K * h, SEA + 0.95 * K * h, z, 0.42 * K * (1 - 0.8 * h) + 0.04, 0.12 * K, 0.04 * K, sk[0], sk[1], sk[2], 1, 0, 0, 0, 1, KIND.OTHER, mv);
+    }
+    // the tail fin's upper lobe, leaning, 3 m behind
+    const tx = x - dir * 3.2 * K, q = quatXTo(-dir * 0.5, 1, 0);
+    out(tx, SEA + 0.35 * K, z, 0.42 * K, 0.07 * K, 0.04 * K, sk[0], sk[1], sk[2], 1, q[0], q[1], q[2], q[3], KIND.OTHER, mv);
+    // the snout's wake: a pale V spreading back, and the dark of the back between, awash
+    for (const sg of [-1, 1]) out(x + dir * 1.3 * K, SEA + 0.05, z + sg * 0.5 * K, 1.2 * K, 0.04, 0.12 * K, 0.7, 0.76, 0.76, 0.85, 0, 0, 0, 1, KIND.OTHER, mv);
+    out(x - dir * 1.2 * K, SEA + 0.04, z, 2.2 * K, 0.04, 0.25 * K, 0.1, 0.12, 0.13, 0.85, 0, 0, 0, 1, KIND.OTHER, mv);
+    out(x + dir * 1.6 * K, SEA + 0.12, z, 0.35 * K, 0.08 * K, 0.3 * K, 0.8, 0.8, 0.78, 0.9, 0, 0, 0, 1, KIND.OTHER, mv);
+    if (out.due()) yield;
+  }
+}
+// Far out, very occasionally (a cell in three of 3 km), a whale: a minke's long low back with its
+// small hooked fin, the back of a bigger whale rolling with a blow going up off its head (a pale
+// plume, MOVE.VAPOUR, so it billows), or a humpback's fluke lifted as it dives, water streaming off
+// it. Five times life size at 650-1150 m (a minke's back, drawn 3 m high, is 3 to 5 px there; a
+// blow 27 m tall, 30 px).
+// They stay where they are drawn: a whale rolls and sounds in one place.
+const WCELL = 3000;
+function whaleSite(W, i) {
+  return cache(W, 'wh', i, () => {
+    const r = makeRng(hashInts(W.ws, 921, i));
+    const u = r(), wx = (i + 0.15 + 0.7 * r()) * WCELL, d = 650 + 500 * r(), kind = r(), dir = r() < 0.5 ? -1 : 1;
+    return u < 0.33 ? { wx, d, kind: kind < 0.4 ? 'minke' : kind < 0.75 ? 'blow' : 'fluke', dir } : null;
+  });
+}
+function* whales(ctx, out, W, dLo, dHi) {
+  for (const { i } of cellsAround(ctx, WCELL, 200)) {
+    const S2 = whaleSite(W, i);
+    if (!S2 || !inD(S2.d, dLo, dHi) || !inX(ctx, S2.wx, 120)) continue;
+    const x = S2.wx - ctx.x0, z = -S2.d, dir = S2.dir, K = 5, ST2 = ST;
+    const dark = [0.08, 0.09, 0.1];
+    if (S2.kind === 'fluke') {
+      // the tail stock rising out of the water, the two flukes spread across the top, white
+      // undersides toward the window, water pouring off them
+      const q = quatXTo(-dir * 0.3, 1, 0);
+      out(x, SEA + 1.5 * K, z, 0.8 * K, 0.32 * K, 0.3 * K, dark[0], dark[1], dark[2], 1, q[0], q[1], q[2], q[3], KIND.OTHER, ST2);
+      for (const sg of [-1, 1]) {
+        const qf = quatXTo(sg, 0.35, 0);
+        out(x + sg * 0.8 * K - dir * 0.45 * K, SEA + 3.0 * K + 0.3 * K, z, 0.8 * K, 0.2 * K, 0.06 * K, dark[0], dark[1], dark[2], 1, qf[0], qf[1], qf[2], qf[3], KIND.OTHER, ST2);
+        out(x + sg * 0.75 * K - dir * 0.45 * K, SEA + 3.0 * K + 0.18 * K, z + 0.12 * K, 0.6 * K, 0.1 * K, 0.05 * K, 0.66, 0.66, 0.64, 1, qf[0], qf[1], qf[2], qf[3], KIND.OTHER, ST2);
+        for (const [fy, fw, fo] of [[2.6, 0.07, 0.4], [1.5, 0.12, 0.28], [0.5, 0.2, 0.2]]) out(x + sg * (1.2 + 0.05 * fy) * K - dir * 0.45 * K, SEA + fy * K, z + 0.1 * K, fw * K, 0.5 * K, fw * K, 0.76, 0.8, 0.82, fo, 0, 0, 0, 1, KIND.OTHER, V);
+      }
+      out(x, SEA + 0.1, z, 2.2 * K, 0.05, 0.7 * K, 0.6, 0.68, 0.7, 0.5, 0, 0, 0, 1, KIND.OTHER, ST2);
+    } else {
+      // the back: a long low arc, the fin two-thirds of the way back (a minke's small and hooked,
+      // a bigger whale's lower); a blow off the head for the rolling whale
+      const L = (S2.kind === 'minke' ? 4.5 : 7) * K, hgt = (S2.kind === 'minke' ? 0.55 : 0.8) * K;
+      for (let k = 0; k < 9; k++) {
+        const t = (k + 0.5) / 9 - 0.5, y = SEA + hgt * Math.cos(t * Math.PI) - 0.1 * K;
+        const q = quatXTo(1, -dir * hgt * Math.PI / L * Math.sin(t * Math.PI) * 2, 0);
+        out(x + dir * t * L, y, z, L / 9 * 0.8, 0.28 * K, 0.4 * K, dark[0], dark[1], dark[2], 1, q[0], q[1], q[2], q[3], KIND.OTHER, ST2);
+      }
+      const fx = x - dir * 0.22 * L, fh = (S2.kind === 'minke' ? 0.55 : 0.4) * K;
+      for (let k = 0; k < 3; k++) { const h = (k + 0.5) / 3; out(fx - dir * 0.25 * K * h * h, SEA + hgt * 0.9 + fh * h, z, 0.3 * K * (1 - 0.6 * h), 0.12 * K, 0.06 * K, dark[0], dark[1], dark[2], 1, 0, 0, 0, 1, KIND.OTHER, ST2); }
+      out(x, SEA + 0.08, z, L * 0.7, 0.05, 0.9 * K, 0.6, 0.68, 0.7, 0.75, 0, 0, 0, 1, KIND.OTHER, ST2);
+      if (S2.kind === 'blow') {
+        const bx = x + dir * 0.42 * L;
+        for (let k = 0; k < 5; k++) {
+          const h = (k + 0.5) / 5, w = (0.5 + 1.4 * h) * K;
+          out(bx + dir * 0.4 * K * h, SEA + hgt + 5.5 * K * h, z, w, 1.2 * K, w * 0.7, 0.8, 0.8, 0.8, 0.55 - 0.3 * h, 0, 0, 0, 1, KIND.OTHER, V);
+        }
+      }
+    }
+    if (out.due()) yield;
+  }
+}
+
+// Working boats out on the water, one place in a 1.5 km cell of the line (never off a harbour,
+// whose own boats are in the bay): a string of lobster-pot buoys, a currach being rowed, or a
+// trawler working further out with gulls over her stern. About one in two cells has one.
+const BOATCELL = 1500;
+function boatCell(W, i) {
+  return cache(W, 'bt', i, () => {
+    const r = makeRng(hashInts(W.ws, 931, i));
+    const u = r(), wx = (i + 0.15 + 0.7 * r()) * BOATCELL, dd = r(), n = 4 + Math.floor(r() * 4), seed = hashInts(W.ws, 932, i);
+    const xi = xinfo(W, wx);
+    if (xi.harb > 0.2) return null;
+    // (pots are set off rock, outside the surf: none off a sand beach, whose breakers run far out)
+    if (u < 0.22) return xi.dune > 0.4 ? null : { kind: 'buoy', wx, d: clamp(xi.shore + 45 + 110 * dd + 60 * xi.cliff, 55, 270), n, seed };
+    if (u < 0.36) return { kind: 'currach', wx, d: clamp(xi.shore + 50 + 150 * dd + 60 * xi.cliff, 60, 280), seed };
+    if (u < 0.56) return { kind: 'trawler', wx, d: 450 + 1000 * dd, seed };
+    return null;
+  });
+}
+// A string of pot buoys: orange and white floats a few metres apart out along a line from the
+// shore, each with a short marker pole and a scrap of flag. Each float is a chorus group of its
+// own along the string (kit.js chorus), so on a beat three or four of them bob up together and the
+// next beat it is another few: the floats riding the swell. Three times life size (3 px at 180 m).
+function* potBuoys(ctx, out, W, dLo, dHi) {
+  for (const { i } of cellsAround(ctx, BOATCELL, 40)) {
+    const B = boatCell(W, i);
+    if (!B || B.kind !== 'buoy') continue;
+    const r = makeRng(B.seed), sl = (r() - 0.5) * 0.8;
+    for (let k = 0; k < B.n; k++) {
+      const wx = B.wx + k * 6.5 + (r() - 0.5) * 2, d = B.d + k * 6.5 * sl + (r() - 0.5) * 3, col = r() < 0.65 ? [0.8, 0.36, 0.08] : [0.78, 0.78, 0.74], pole = r() < 0.4;
+      if (!inD(d, dLo, dHi) || !inX(ctx, wx, 2)) continue;
+      const x = wx - ctx.x0, z = -d, mv = chorus(k), K = KIND.OTHER;
+      // (standing proud of the water's splats, which are a third of a metre thick here)
+      out(x, SEA + 0.75, z, 0.55, 0.45, 0.55, col[0], col[1], col[2], 1, 0, 0, 0, 1, K, mv);
+      out(x - 0.15, SEA + 0.95, z + 0.15, 0.24, 0.15, 0.18, Math.min(0.8, col[0] + 0.12), Math.min(0.8, col[1] + 0.12), Math.min(0.8, col[2] + 0.1), 1, 0, 0, 0, 1, K, mv);
+      if (pole) {
+        out(x, SEA + 2.0, z, 0.07, 1.2, 0.07, 0.2, 0.2, 0.2, 1, 0, 0, 0, 1, K, mv);
+        out(x + 0.3, SEA + 3.0, z, 0.3, 0.2, 0.04, 0.12, 0.12, 0.12, 1, 0, 0, 0, 1, K, mv);
+      }
+      out(x, SEA + 0.45, z, 1.0, 0.05, 0.7, 0.62, 0.7, 0.7, 0.6, 0, 0, 0, 1, KIND.GROUND);
+    }
+    if (out.due()) yield;
+  }
+}
+// A currach: the long, light, tarred-canvas boat of the west, black and high at the bow, three men
+// rowing with long thin oars (each oar a stroke dipped in the water). The boat stands still
+// (MOVE.STILL), the rowers are people (MOVE.FLASH). One and a half times life size.
+function* currachs(ctx, out0, W, dLo, dHi) {
+  for (const { i } of cellsAround(ctx, BOATCELL, 40)) {
+    const B = boatCell(W, i);
+    if (!B || B.kind !== 'currach' || !inD(B.d, dLo, dHi) || !inX(ctx, B.wx, 12)) continue;
+    const r = makeRng(B.seed), dir = r() < 0.5 ? -1 : 1, S = 1.5, L = 7.5 * S, x = B.wx - ctx.x0, d = B.d, z = -d;
+    const out = tagOut(out0, ST), K = KIND.OTHER, tar = [0.06, 0.06, 0.07];
+    // the hull: a long low shape, its gunwale rising to the bow (a row of pieces lifting)
+    for (let k = 0; k < 7; k++) {
+      const t = (k + 0.5) / 7 - 0.5, rise = 0.25 * S * Math.max(0, t * 2) ** 2;
+      out(x + dir * t * L, SEA + 0.28 * S + rise, z, L / 7 * 0.75, 0.24 * S + 0.4 * rise, 0.55 * S * (1 - 0.6 * t * t * 4), tar[0], tar[1], tar[2], 1, 0, 0, 0, 1, K);
+    }
+    out(x, SEA + 0.53 * S, z, L * 0.42, 0.03 * S, 0.4 * S, 0.24, 0.2, 0.15, 1, 0, 0, 0, 1, K);    // the gunwale's wood
+    out(x, SEA + 0.03, z, L * 0.6, 0.03, 0.9 * S, 0.6, 0.68, 0.68, 0.6, 0, 0, 0, 1, KIND.GROUND);
+    // the rowers sitting (people: flash on the beat), and their oars out both sides into the water
+    for (let k = 0; k < 3; k++) {
+      const px = x + dir * (k - 1) * 1.9 * S;
+      // (sitting: the figure stands with its hips at the gunwale and its legs down inside the hull,
+      // under the water plane)
+      yield* person(out0, px, SEA + 0.9 * S - 0.85 * 1.1 * S * 1.75 * 0.5, d, r, { k: 1.1 * S, cloth: [[0.2, 0.22, 0.28], [0.34, 0.3, 0.24], [0.5, 0.48, 0.42]][k] });
+      // the oars: from the thole pins out and back, low over the water, the blades just in it
+      for (const sg of [-1, 1]) strutM(out, px + dir * 0.3 * S, SEA + 0.62 * S, z + sg * 0.3 * S, px - dir * 1.6 * S, SEA + 0.05, z + sg * 1.6 * S, limb(0.03, d), [0.62, 0.55, 0.42], 2, K, ST);
+    }
+    if (out.due()) yield;
+  }
+}
+// A trawler working a mile out: a dark hull with a white wheelhouse forward, a gantry and nets
+// aft, and a cloud of gulls over her stern following for the scraps (white flecks circling, each
+// a bird too small to have wings at this range: people and animals flash, MOVE.FLASH). Life size
+// and a half at 450-1450 m: a 20 m boat drawn 30, 24 to 75 px long.
+function* trawlers(ctx, out0, W, dLo, dHi, night) {
+  for (const { i } of cellsAround(ctx, BOATCELL, 60)) {
+    const B = boatCell(W, i);
+    if (!B || B.kind !== 'trawler' || !inD(B.d, dLo, dHi) || !inX(ctx, B.wx, 30)) continue;
+    const r = makeRng(B.seed), dir = r() < 0.5 ? -1 : 1, x = B.wx - ctx.x0, d = B.d, z = -d;
+    const out0s = (X, Y, Z, sx, sy, sz, ...rest) => out0(x + (X - x) * 1.5, SEA + (Y - SEA) * 1.5, z + (Z - z) * 1.5, sx * 1.5, sy * 1.5, sz * 1.5, ...rest);
+    // (everything of the boat drawn half as big again about her waterline middle)
+    out0s.due = out0.due; out0s.ctx = out0.ctx; out0s.density = out0.density; out0s.detailK = out0.detailK;
+    Object.defineProperty(out0s, 'n', { get: () => out0.n });
+    const L = 20, out = tagOut(out0s, ST), K = KIND.OTHER, hull = HULLS[Math.floor(r() * HULLS.length)];
+    // the hull: dark below a painted band, its sheer rising to a high bow
+    for (let k = 0; k < 6; k++) {
+      const t = (k + 0.5) / 6 - 0.5, rise = 1.2 * Math.max(0, t * 2) ** 2;
+      out(x + dir * t * L, SEA + 1.3 + 0.5 * rise, z, L / 6 * 0.72, 1.0 + 0.5 * rise, 2.2, hull[0], hull[1], hull[2], 1, 0, 0, 0, 1, K);
+      out(x + dir * t * L, SEA + 2.3 + rise, z + 1.6, L / 6 * 0.72, 0.16, 0.3, 0.78, 0.78, 0.76, 1, 0, 0, 0, 1, K);   // the white sheer line
+      out(x + dir * t * L, SEA + 0.5, z + 0.3, L / 6 * 0.72, 0.45, 2.2, 0.08, 0.08, 0.09, 1, 0, 0, 0, 1, K);
+    }
+    // the white wheelhouse forward and the mast above it, the gantry aft
+    out(x + dir * 0.18 * L, SEA + 4.0, z, 2.2, 1.3, 1.8, 0.74, 0.74, 0.72, 1, 0, 0, 0, 1, K);
+    out(x + dir * 0.18 * L, SEA + 4.5, z + 1.7, 1.8, 0.35, 0.1, 0.1, 0.12, 0.15, 1, 0, 0, 0, 1, K);
+    strutM(out, x + dir * 0.18 * L, SEA + 5.4, z, x + dir * 0.18 * L, SEA + 10.5, z, limb(0.12, d), [0.3, 0.3, 0.3], 3, K, ST);
+    strutM(out, x - dir * 0.42 * L, SEA + 2.2, z, x - dir * 0.4 * L, SEA + 7.5, z, limb(0.1, d), [0.5, 0.36, 0.14], 3, K, ST);
+    strutM(out, x - dir * 0.42 * L, SEA + 7.5, z, x - dir * 0.2 * L, SEA + 2.4, z, limb(0.07, d), [0.5, 0.36, 0.14], 3, K, ST);
+    out(x - dir * 0.3 * L, SEA + 2.8, z, 2.0, 0.8, 1.6, 0.2, 0.32, 0.3, 1, 0, 0, 0, 1, K);    // the nets heaped
+    out(x, SEA + 0.3, z + 1, L * 0.6, 0.05, 2.5, 0.5, 0.58, 0.6, 0.6, 0, 0, 0, 1, KIND.GROUND);
+    for (let k = 0; k < 4; k++) out(x - dir * (L * 0.55 + 7 * k), SEA + 0.3, z + 1 + (r() - 0.5) * 2, 5, 0.04, 1 + 0.5 * k, 0.46, 0.54, 0.56, 0.5 - 0.1 * k, 0, 0, 0, 1, KIND.GROUND);
+    if (night) for (const [lx, ly, c] of [[0.18, 10.8, [1, 0.95, 0.85]], [0.2, 4.6, [1, 0.9, 0.7]], [-0.45, 2.4, dir > 0 ? [1, 0.2, 0.15] : [0.2, 1, 0.4]]]) out0s(x + dir * lx * L, SEA + ly, z + 0.5, 0.4, 0.4, 0.3, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.LIGHT);
+    // the gulls: fourteen to twenty-eight flecks in a loose cloud astern, low over the wake
+    const ng = night ? 0 : 14 + Math.floor(r() * 14);
+    for (let k = 0; k < ng; k++) {
+      const gx = x - dir * (L * 0.5 + 40 * r() * r()), gy = SEA + 5 + 22 * r() * r(), gz = z + (r() - 0.5) * 20, s = 0.0006 * d;
+      const w = r() < 0.75 ? 0.8 : 0.42;
+      out0(gx, gy, gz, s * 1.6, s * 0.45, s * 0.5, w, w, w + 0.02, 1, 0, 0, 0, 1, K, F);
     }
     if (out.due()) yield;
   }
@@ -1959,6 +2566,12 @@ function* near(ctx0, emit) {
   if ((dz.topology || 0) > 0) yield* floatingIsles(ctx, out, W, lo, hi, dz.topology);
   if ((dz.scale || 0) > 0) yield* giantStacks(ctx, out, W, lo, hi, dz.scale);
   yield* harbour(ctx, out, W, X, lo, hi, night);
+  // the sea's life early: a few hundred splats, and the crags after them can fill the allowance
+  yield* seals(ctx, out, W, lo, hi);
+  yield* dolphins(ctx, out, W, lo, hi);
+  yield* sharks(ctx, out, W, lo, hi);
+  yield* potBuoys(ctx, out, W, lo, hi);
+  yield* currachs(ctx, out, W, lo, hi);
   yield* lighthouses(ctx, out, W, lo, hi, night, 2600);
   yield* crofts(ctx, out, W, X, lo, hi, night);
   yield* life(ctx, out, W, X, lo, hi);
@@ -1973,6 +2586,8 @@ function* near(ctx0, emit) {
   yield* breakers(ctx, out, W, X, lo, hi);
   yield* shoreLine(ctx, out, W, X, lo, hi);
   out.limit = ctx.count * 0.97;
+  // the swell's crests after the props' limit, so a chunk full of rock still has its moving sea
+  yield* swellCrests(ctx, out, W, X, lo, hi);
   yield* fillSurf(ctx, out, W, X, { power: 1.5, cover: 3.2, caps: 0.02 });
 }
 
@@ -1985,12 +2600,18 @@ function* mid(ctx0, emit) {
   const dz = ctx.dials || {};
   if ((dz.topology || 0) > 0) yield* floatingIsles(ctx, out, W, lo, hi, dz.topology);
   if ((dz.scale || 0) > 0) yield* giantStacks(ctx, out, W, lo, hi, dz.scale);
+  // the whales and dolphins before the crags: an island near by can take the whole allowance
+  yield* dolphins(ctx, out, W, lo, hi);
+  yield* whales(ctx, out, W, lo, hi);
+  yield* trawlers(ctx, out, W, lo, hi, lightsOn(ctx));
   yield* lighthouses(ctx, out, W, lo, hi, lightsOn(ctx), 2600);
   yield* crags(ctx, out, W, lo, hi, 2600);
   yield* dives(ctx, out, W, X, lo, hi);
   yield* breakers(ctx, out, W, X, lo, hi);
   out.limit = Infinity;
-  yield* fillSurf(ctx, out, W, X, { power: 1.25, cover: 3, maxR: 0.05, caps: 0.03 });
+  yield* swellCrests(ctx, out, W, X, lo, hi);
+  yield* glitter(ctx, out, W, lo, hi, 260);
+  yield* fillSurf(ctx, out, W, X, { power: 1.25, cover: 3, maxR: 0.05, caps: 0.04 });
 }
 
 function* far(ctx0, emit) {
@@ -2001,6 +2622,8 @@ function* far(ctx0, emit) {
   if (lightsOn(ctx)) yield* farLights(ctx, out, W);
   yield* farIslands(ctx, out, W, 3000);
   out.limit = Infinity;
+  yield* swellCrests(ctx, out, W, X, ctx.zNear, ctx.zFar);
+  yield* glitter(ctx, out, W, ctx.zNear, 10000, 220);
   yield* fillSurf(ctx, out, W, X, { power: 1.05, cover: 2.8, minR: 0.0012, maxR: 0.03 });
 }
 
@@ -2040,4 +2663,4 @@ function sites(seedStr, x0, x1) {
   for (let i = Math.floor(x0 / 1900); i <= Math.floor(x1 / 1900); i++) { const r = makeRng(hashInts(W.ws, 821, i)); if (r() <= 0.6 * 0.6) res.isles.push(Math.round(i * 1900 + 1900 * r())); }
   return res;
 }
-export const _debug = { world, at, sections, sites, xinfo, heightAt };
+export const _debug = { world, at, sections, sites, xinfo, heightAt, secAt, secType, secEnd, harbourSite, croftCell, lighthouseSite, skerry, headland, island, sealColony, marineCell, whaleSite, boatCell, BOATCELL, TYPES: ['strand', 'rocky', 'cliff', 'harbour', 'croft'] };

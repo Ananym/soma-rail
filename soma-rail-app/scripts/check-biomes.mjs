@@ -1,4 +1,5 @@
 // Checks every registered biome's generators without a browser:  node scripts/check-biomes.mjs [-v]
+// (one working copy: set PROTO=file:///abs/path/copy.js; one registered biome: ONLY=name)
 //
 // For each biome, band, a few chunk indices, seeds, surreal levels and budgets it runs the generator
 // the way engine.js does (same ctx fields, same rng seeding) and asserts:
@@ -87,7 +88,12 @@ function checkBackdrop(name, biome) {
   }
 }
 
-for (const [name, biome] of Object.entries(BIOMES)) {
+// PROTO=file:///abs/path/copy.js checks a working copy of one biome file instead of the registry
+// (its first export named ...Biome); ONLY=name checks one registered biome.
+let LIST = Object.entries(BIOMES);
+if (process.env.PROTO) { const m = await import(process.env.PROTO); const b = m[Object.keys(m).find((k) => k.endsWith('Biome'))]; LIST = [[b.name, b]]; }
+else if (process.env.ONLY) LIST = LIST.filter(([n]) => n === process.env.ONLY);
+for (const [name, biome] of LIST) {
   if (biome.backdrop) checkBackdrop(name, biome);
   const timing = {};
   for (const layer of LAYERS) {

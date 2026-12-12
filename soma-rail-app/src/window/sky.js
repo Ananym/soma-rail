@@ -839,7 +839,8 @@ export function createSky(THREE) {
     U.uShift.value = shift;
     // A biome may ask for a richer night sky: { stars: brightness x, deep: 0..1 extra faint stars,
     // milkyWay: 0..1, clear: 0..1 fewer clouds, constellations: 1 figures that answer the beat },
-    // or for rain: { overcast: 0..1 a grey deck }. All default to the plain sky.
+    // or for rain: { overcast: 0..1 a grey deck }, or aurora: 0..1 curtains on a dark night.
+    // All default to the plain sky.
     const skyHint = hintOverride ? { ...(hint || {}), ...hintOverride } : hint || {};
     const o = clamp(skyHint.overcast || 0, 0, 1);
     const L1 = level >= 1 ? 1 : 0;
@@ -943,7 +944,10 @@ export function createSky(THREE) {
     // ---- level-1 overhead land and aurora
     U.uTopo.value = 0.9 * smoothstep(0, 1, topo);
     U.uLandOff.value = (U.uLandOff.value + dTrav / 6000) % 256;
-    U.uAurora.value = smoothstep(0.1, 0.6, topo) * smoothstep(-0.08, -0.2, sy) * (0.75 + 0.45 * energy) * dk;
+    // A biome's `aurora: 0..1` hint (the fjord) hangs the same curtains at level 0: they brighten
+    // with the music's loudness and lift a little on each kick.
+    const auroraHint = clamp(skyHint.aurora || 0, 0, 1) * (0.7 + 0.45 * energy + 0.2 * beatBig);
+    U.uAurora.value = Math.max(smoothstep(0.1, 0.6, topo) * (0.75 + 0.45 * energy), auroraHint) * smoothstep(-0.08, -0.2, sy) * dk;
 
     // ---- horizon colour straight ahead: exactly what the shader draws at (0, 0, -1)
     const hz = skyBaseJS([0, 0, -1]);

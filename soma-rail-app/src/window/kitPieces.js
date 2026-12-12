@@ -7,16 +7,14 @@ import { hashInts } from './rng.js';
 // Which pieces each biome uses. `every` is the average spacing along the track in metres,
 // `push` a range of extra distance from the track, `chance` how many slots are filled.
 export const KIT_RULES = {
-  downs: [
-    // The woodland edge is a sheet cut from a panorama, and its right-hand end is a straight cut
-    // through the trees. `mirror` stands a reflected copy against that end, so the wood closes
-    // with its own ragged left edge on both sides.
-    { id: 'treeline-meadow', every: 900, push: [0, 90], chance: 0.8, mirror: 'right' },
-    { id: 'town-edge', every: 1900, push: [0, 60], chance: 0.75 },
-  ],
-  // Only pieces that were looked at in place are switched on. Tried and left out: 'orchard-field'
-  // in downs and 'conifer-pasture' in pinewood (both read as pasted cut-outs beside the code-made
-  // trees). Not yet tried in place: 'mountain-lake' (pinewood) and 'mountain-range' (saltflat).
+  // No piece is switched on any more. The farmland (downs) had the last two in use: a woodland
+  // edge ({ id: 'treeline-meadow', every: 900, push: [0, 90], chance: 0.8, mirror: 'right' }; a
+  // rule's `mirror` stands a reflected copy against the sheet's straight-cut end) and a town's
+  // edge ({ id: 'town-edge', every: 1900, push: [0, 60], chance: 0.75 }). The owner, December
+  // 2026: they "clash massively with all our invented assets, let's just get rid of those".
+  // Before that 'orchard-field' in downs and 'conifer-pasture' in pinewood had been tried and left
+  // out for the same reason; 'mountain-lake' and 'mountain-range' were never tried in place.
+  downs: [],
   pinewood: [],
   saltflat: [],
   nightcity: [],

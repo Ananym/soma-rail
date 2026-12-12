@@ -193,8 +193,10 @@ export function blade(out, hx, hy, z, len, angle, r0, r1, c, n = 3, kind = KIND.
 // Things that fly (MOVE.FLY). A bird or a flock lives in one 24 m cell of the line: flightCell(wx)
 // gives the cell's middle (stand the bird or the flock's middle there, everything within 10 m of
 // it) and `dir`, the way everything in that cell flies and so must face: +1 with the train, -1
-// against it. The shader then carries the cell's splats along the line at about a third of the
-// train's speed, so they pass more slowly than the land (or faster, flying the other way).
+// against it. The shader then carries the cell's splats along the line at the bird's own speed
+// over the ground, a share of the train's by its kind (below) and the same either way: so they
+// fall back through the window at half to two thirds of the land's rate, or pass at one and a
+// half times it, flying the other way. Everything that flies keeps within 120 m of the track.
 // How a bird beats its wings: FLIGHT.x as the last argument of flyBody and flyWing, the same one
 // for every piece of a bird.
 //   BURST   (the default) small birds: quick beats in bursts, every wing in the cell snapping
@@ -203,18 +205,16 @@ export function blade(out, hx, hy, z, len, angle, r0, r1, c, n = 3, kind = KIND.
 //   STEADY  geese, swans, herons, cranes: one smooth beat that never stops (drawn with the wings
 //           UP, carried down by 1.7 times the lift and back, twice a second), running down a
 //           skein as a wave (each bird a little after the one ahead of it), and a slow bob.
-//           Going the train's way they fly at about 0.7 of its speed (the others at about half),
-//           so everything of theirs must keep within 84 m of the track, not 120.
+//           They fly at about half the train's speed (0.5 to 0.56; small birds 0.33 to 0.43).
 //   SOAR    eagles, buzzards, vultures, storks on a thermal: the wings held as drawn (draw them
 //           in the glide), and every twelve seconds or so two slow beats that carry each piece
 //           from a third of its lift above where it is drawn to a little more than its lift
 //           below. Give the pieces lift in proportion to their distance out
 //           from the body (through rootY: the piece's own height less the lift you want), none
-//           to the body and tail.
+//           to the body and tail. They fly at 0.3 to 0.4 of the train's speed.
 //   FAST    parrots, macaws, swifts, kingfishers: wings that never stop (drawn UP, as BURST), and
-//           real speed. Going the train's way they do about 0.8 of its speed, so they hang in the
-//           window for seconds, sharp against the smeared land: everything of theirs must keep
-//           within 50 m of the track. Coming the other way they are gone in a blink.
+//           the most speed: about 0.6 of the train's (0.55 to 0.63). (They once did 0.8 and hung
+//           in the window; the owner: "practically hovering, which doesn't feel right".)
 export const FLIGHT = { BURST: 0, STEADY: 1, SOAR: 2, FAST: 3 };
 export const FLY_CELL = 24;
 export function flightCell(wx) {
@@ -272,7 +272,8 @@ export function swayStrut(out, ax, ay, az, bx, by, bz, r, c, n, rootY, kind = KI
 //   st     the lamp line's spacing along the lane (the splat is 0.72 st long, as a lamp splat is)
 //   sameWay  true where the lane runs the train's way (the lamp line there is red)
 //   lane   0..2, the same n as the lamp line's TRAFFIC_n
-// The shader makes the splat 0.85 m deep. Keep the lines at the lamp line's distance (or within
+// The shader draws the markers near a vehicle in to it, closer together and smaller than they are
+// laid (a car's in two staggered rows), so a body has an edge; and makes each 0.85 m deep. Keep the lines at the lamp line's distance (or within
 // half a metre of it), and lay them wherever the lamp line is laid: a body needs its lamps.
 export const BODY = { LOWER: 1, CABIN: 2, BOX: 3, WHEEL: 4 };
 export function trafficBody(out, x, y, z, st, ry, part, sameWay, lane, q = Q_ID) {

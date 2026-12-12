@@ -18,15 +18,27 @@
 // iron-lace gallery, an above-ground cemetery under oaks, the levee with cattle and a ship's upper
 // works over it), RIVER (the far shore 1.3 to 2 km off, towboats pushing barges, and, one section
 // in two or so, the paddle steamer 250 to 560 m out: three white decks, twin stacks, a red stern
-// wheel turning, deck lights at dusk).
+// wheel turning, deck lights at dusk). Across the wet country: MOSS SET PIECES (a great live oak on a
+// hummock, a great cypress, or a dead snag, alone on open water 45 to 120 m out and draped far more
+// heavily than anything round it, about one a kilometre), dead trees leaning out of the water with
+// moss on them, and BOARDWALKS (a plank walk on posts winding through the cypress water 36 to 112 m
+// out for a few hundred metres, every one to three kilometres: landings, an angler, a heron on the
+// rail, lanterns that chase by night, a fishing shack at the end of a spur).
 //
-// THE MOSS (festoon). Each festoon hangs from a point on a limb or under a tuft: a clot at the limb
-// and a few strands, each a line of needle splats laid end to end, thick at the limb and wispy at
-// the tip, in three silver tones clearly paler than any foliage, 1.2 to 4.4 m drawn 1.4 times over.
-// It sways: MOVE.SWAY, with each piece carrying its depth below the limb (not its height above a
-// root) in its thin axis, so the attachment stays put and the tip swings furthest (see festoon()).
+// THE MOSS (festoon). Each festoon is a beard hanging from a point on a limb or under a tuft: a clot
+// at the limb, a soft translucent body over its upper part, and three to seven strands of different
+// lengths, the middle ones longest so it tapers to a wisp, each a line of needle splats laid end to
+// end; pale on the sun's side and in front, dark grey-green behind and on the shaded side, so a
+// curtain has depth. Beards run 1 to 6 m (half as long again on the set pieces), hang every metre or
+// so along the cypress limbs, and on the live oaks from limbs held clear of the lawn and from the
+// crown's underside, in front of a dark interior. Far off (cheapTree) a mossy tree keeps a veil of
+// grey-green strokes under its dark crown.
+// It sways: MOVE.SWAY, with each piece carrying MSW of its depth below the limb (not its height
+// above a root) in its thin axis, so the attachment stays put and the tip swings furthest, a few
+// tens of centimetres (see MSW and festoon()). The clots answer the hats and snares in turns, one of
+// eight chorus groups per tree (mossPen), so curtain heads light and lift a little tree by tree.
 // Trees, trunks and leaves take their tree's one grove group (cypress 0 or 2, tupelo, live oak and
-// palmetto 1 or 3, by a world hash of the tree, so neighbours alternate); the moss sways instead.
+// palmetto 1 or 3, by a world hash of the tree, so neighbours alternate).
 //
 // THE REFLECTIONS. Everything standing in or by the water goes through a mirroring pen (put): its
 // image in the water plane, darker and browner, MOVE.STILL (moss's image sways with it; a light's
@@ -35,11 +47,12 @@
 // dark ripples, over the underlay: the sky as the dark water mirrors it.
 //
 // THE MUSIC. Trees and the town's houses in grove groups; lily pads, flowers, hyacinth, lotus and
-// duckweed in chorus groups by colour and place; reeds, grass and moss sway; people and animals
-// FLASH; boats, buildings, tombs and reflections STILL; mist and smoke VAPOUR; washing and flags
-// FLAG. Fireflies at dusk and night (fireflyHour) are small yellow-green lights over the margins
-// (they answer the hats and snares by themselves) and, along some banks, strings of them on
-// MOVE.CHASE; the gas lamps and the steamer's deck lights chase too.
+// duckweed in chorus groups by colour and place; reeds, grass and moss sway (the moss's clots in
+// chorus groups by tree); people and animals FLASH; boats, buildings, boardwalks, tombs and
+// reflections STILL; mist and smoke VAPOUR; washing and flags FLAG. Fireflies at dusk and night
+// (fireflyHour) are small yellow-green lights over the margins (they answer the hats and snares by
+// themselves) and, along some banks, strings of them on MOVE.CHASE; the gas lamps, the boardwalks'
+// lanterns and the steamer's deck lights chase too.
 //
 // THE DREAMLIKE LEVEL (ctx.dials, all 0 at level 0): scale gives moss of impossible length,
 // trailing into the water like curtains, and alligators the size of dragons; topology lifts some
@@ -224,61 +237,93 @@ const C = {
   mud: [0.16, 0.13, 0.09],
   floor: [0.07, 0.07, 0.04],
   grass: [0.2, 0.27, 0.1],
-  bark: [0.42, 0.38, 0.33], barkDk: [0.17, 0.15, 0.13], barkWet: [0.1, 0.085, 0.065],
+  bark: [0.42, 0.38, 0.33], barkDk: [0.17, 0.15, 0.13], barkWet: [0.1, 0.085, 0.065], snag: [0.38, 0.36, 0.33],
   oakBark: [0.3, 0.28, 0.25], oakBarkDk: [0.12, 0.11, 0.1],
   cyLit: [0.33, 0.4, 0.19], cyMid: [0.16, 0.23, 0.1], cyDk: [0.055, 0.08, 0.045],
   rustLit: [0.6, 0.34, 0.13], rustMid: [0.42, 0.22, 0.09], rustDk: [0.2, 0.11, 0.05],
   tuLit: [0.34, 0.46, 0.16], tuMid: [0.18, 0.3, 0.1], tuDk: [0.07, 0.12, 0.05],
   oakLit: [0.24, 0.32, 0.13], oakMid: [0.12, 0.19, 0.08], oakDk: [0.045, 0.07, 0.035],
 };
-// Spanish moss: silver grey-green, three tones, clearly paler than any foliage behind it.
-const MOSS = [[0.54, 0.56, 0.49], [0.45, 0.49, 0.41], [0.62, 0.63, 0.57]];
-// The live oaks' moss, a cooler silver: on dry land it hangs in front of a lawn and tufts of grass,
-// and under the dusk tint the swamp's grey-green would go the colour of dry grass beside them.
-const MOSS_OAK = [[0.48, 0.52, 0.57], [0.4, 0.44, 0.49], [0.56, 0.59, 0.63]];
+// Spanish moss: silver grey-green, clearly paler than any foliage behind it. [0] the body, [1] the
+// mid tone (halved, the shaded strands inside a curtain), [2] the lit strands on the sun's side.
+const MOSS = [[0.54, 0.56, 0.49], [0.45, 0.49, 0.41], [0.64, 0.65, 0.58]];
+// The live oaks' moss, a cooler grey-green silver: on dry land it hangs in front of a lawn, and under
+// the dusk tint the swamp's warmer grey-green would go the colour of dry grass beside it. (It was
+// bluer still, and read as frost.)
+const MOSS_OAK = [[0.37, 0.41, 0.37], [0.31, 0.35, 0.32], [0.46, 0.5, 0.45]];
 
 // ---------------------------------------------------------------------------------------------
-// SPANISH MOSS. A festoon hangs from a point on a limb: a few strands side by side, each a line of
+// SPANISH MOSS. A festoon hangs from a point on a limb: strands side by side, each a line of
 // elongated splats laid end to end down from the limb (strokes, never blobs), thick and dense at the
-// limb and wispy at the tip, in one of three silver tones, the tip pieces greener and fainter.
-// Lengths are 1.2 to 4.4 m drawn 1.4 times over (a 4 m festoon at 150 m is 31 px).
-// It sways (MOVE.SWAY). The shader leans a SWAY piece along the line by a share of the height it
-// carries in its thin axis (sz * 50), with a little drop: written for a stalk standing on its root.
-// Here every piece carries instead its depth below the limb it hangs from, so the attachment
-// stays put and the tip swings furthest, which is what a hanging strand does. (The drop that comes
-// with the lean is 3% of the depth at full swing: a few centimetres.) Each piece is a needle along
-// its own local x (sx long, sy thin; the shader gives the thin z the same sy), so it stays a stroke
-// from every angle of a pass.
+// limb and wispy at the tip, the tip pieces greener and fainter (a 4 m festoon at 150 m is 31 px).
+// It sways (MOVE.SWAY). The shader (sparkPatch.js, class 12) moves a SWAY piece along the line by
+//   lean = h * (0.2 * gust * (1 + 0.7 * mid) * sin(phase) + 0.08 * kick),   and down by 0.35 lean^2 / h,
+// where h is what the piece carries in its thin axis (sz * 50): written for a stalk standing on its
+// root, h its height above the root, so the foot stays put and the ear travels furthest. The shader
+// has no notion of a root above, and with any rootY below the strand (h = y - rootY) the top of a
+// hanging strand would swing most and its tip least, or with rootY far below the whole curtain would
+// slide sideways as one, limb and all. So every piece here carries instead a share (MSW) of its depth
+// below the limb it hangs from: the attachment (depth 0) stays put and the tip swings furthest, which
+// is what a hanging strand does, and every strand of a beard swings in the same phase (the phase
+// depends on world x, not on height), so a beard bends as one soft curtain. The drop that comes with
+// the lean is the wrong way for a pendulum (its tip would rise) but a centimetre or two. Each piece
+// is a needle along its own local x (sx long, sy thin; the shader gives the thin z the same sy), so
+// it stays a stroke from every angle of a pass. MOVE.FLAG (a flutter in proportion to a piece's own
+// size) was the other choice: it would shiver every piece in place, the top as much as the tip.
 // ---------------------------------------------------------------------------------------------
 const MQ = [];   // strand directions: nearly straight down, a little drift either way
 for (let i = 0; i < 9; i++) { const tx = (i - 4) * 0.035, tz = ((i * 5) % 9 - 4) * 0.03; MQ.push(quatXTo(tx, -1, tz)); MQ[i].tx = tx; MQ[i].tz = tz; }
+// How far a strand swings. A piece carries MSW of its depth below the limb, so a 4 m beard's tip
+// stirs about 0.3 m either way in an ordinary gust, swinging once every two beats, and at the very
+// most (a strong gust, the vocals full, a kick) 0.75 m: moss stirring in a swamp's air, not washing on
+// a line. (0.85 of the depth, as before, gave up to 1.4 m.)
+const MSW = 0.45;
+// A festoon (a beard of moss) at a point under a limb: a clot at the limb and ns strands of different
+// lengths side by side and one behind another, the middle ones longest so the beard tapers to a
+// wisp. Each strand's tone comes from where it hangs in the beard: on the sun's side (-x) and in
+// front, pale; behind and on the shaded side, dark grey-green; so a curtain has depth.
+// mp.cg, if the caller sets it, is the tree's chorus group: the clot at the limb (the dense head of
+// the beard) answers the hats and snares in turns with the other trees' moss, swelling and lighting
+// a little, while the strands under it go on swaying.
 function festoon(mp, x, y, z, Lf, px, rng, k = 1, tk = 1, pal = MOSS) {
   if (Lf < 0.4) return;
-  const ns = px > 14 ? 5 : px > 7 ? 3 : 2;
-  const w = (0.25 + 0.12 * Lf) * k;
+  // (fewer strands as the band's allowance falls: a phone draws as many trees, with thinner beards)
+  const ns = Math.max(2, Math.round((px > 14 ? 7 : px > 7 ? 5 : 3) * Math.min(1, Math.sqrt(mp.out.density || 1))));
+  const w = (0.3 + 0.13 * Lf) * k;
   const rS = Math.max(0.045, 0.85 / px) * k;
   // the clot of moss at the limb: short, wide, dense (the festoon is thickest where it hangs from)
-  const t0 = pal[Math.floor(rng() * 3)], cl = Math.min(0.5, 0.16 * Lf);
-  put(mp, x, y - cl * 0.8, z, Math.max(w * 0.55, rS * 2), cl, cl * 0.4 / 50, t0[0] * 0.92, t0[1] * 0.92, t0[2] * 0.9, 0.9, 0, 0, 0, 1, KIND.TREE, SWAY);
+  const t0 = pal[Math.floor(rng() * 3)], cl = Math.min(0.55, 0.17 * Lf);
+  // (a chorus clot keeps a real depth; a swaying one carries its depth below the limb there)
+  const cw = Math.max(w * 0.6, rS * 2);
+  put(mp, x, y - cl * 0.8, z, cw, cl, mp.cg ? cw * 0.7 : cl * 0.4 * MSW / 50, t0[0] * 0.78, t0[1] * 0.8, t0[2] * 0.76, 0.9, 0, 0, 0, 1, KIND.TREE, mp.cg || SWAY);
+  // the beard's body: a soft translucent mass over its upper part, a little behind the strands, so
+  // a festoon is a grey-green curtain thinning into strands and not a comb of separate spikes
+  const bt = pal[1], bh = Lf * 0.3;
+  put(mp, x, y - bh * 1.05, z - w * 0.15, w * 0.62, bh, bh * MSW / 50, bt[0] * 0.82 * tk, bt[1] * 0.84 * tk, bt[2] * 0.8 * tk, 0.45, 0, 0, 0, 1, KIND.TREE, SWAY);
   for (let s = 0; s < ns; s++) {
-    const ox = (rng() - 0.5) * w * 1.8, oz = (rng() - 0.5) * w * 1.2;
-    const Ls = Lf * (s === 0 ? 1 : 0.35 + 0.6 * rng());
+    const sd = (rng() - 0.5) * 2, bk = (rng() - 0.35) * 1.5;            // side (-1 sunward .. 1 shaded), back (> 0 behind)
+    const ox = sd * w * 0.9, oz = bk * w * 0.5;
+    const Ls = Lf * (s === 0 ? 1 : (0.3 + 0.7 * rng()) * (1 - 0.4 * Math.abs(sd)));
     const q = MQ[Math.floor(rng() * 9)];
     const np = clamp(Math.ceil(Ls * px / 14), 2, 6);
     // (the image in the water carries every other strand: it is darker and broken by the ripple)
     const p = s & 1 ? (mp.flat || (mp.flat = pen(mp.out, SWAY, false))) : mp;
-    const tone = pal[Math.floor(rng() * 3)], kv = (0.88 + 0.22 * rng()) * tk;
+    const li = clamp(0.62 - 0.32 * sd - 0.45 * bk + 0.25 * (rng() - 0.5), 0, 1);
+    const tone = li > 0.5 ? mix3(pal[0], pal[2], (li - 0.5) * 2) : mix3(mul3(pal[1], 0.5), pal[1], li * 2);
+    const kv = (0.92 + 0.14 * rng()) * tk;
     const sl = (Ls / np) * 0.64;
     const wig = rS * 0.7;
     for (let j = 0; j < np; j++) {
       const t = (j + 0.5) / np, dep = t * Ls;
-      const r = rS * (1.25 - 0.65 * t);
+      const r = rS * (1.3 - 0.7 * t);
       const kk = kv * (1.04 - 0.24 * t);
-      put(p, x + ox + q.tx * dep + (rng() - 0.5) * wig, y - dep, z - oz - q.tz * dep, Math.max(sl, r * 1.6), r, dep * 0.85 / 50,
+      put(p, x + ox + q.tx * dep + (rng() - 0.5) * wig, y - dep, z - oz - q.tz * dep, Math.max(sl, r * 1.6), r, dep * MSW / 50,
         tone[0] * kk * (1 - 0.07 * t), tone[1] * kk, tone[2] * kk * (1 - 0.12 * t), 0.95 - 0.45 * t, q[0], q[1], q[2], q[3], KIND.TREE, SWAY);
     }
   }
 }
+// A moss pen for a tree: swaying, its clots on the tree's chorus group (one of eight, by its seed).
+function mossPen(out, seed, mir) { const p = pen(out, SWAY, mir); p.cg = chorus((seed >>> 7) & 7); return p; }
 
 // ---------------------------------------------------------------------------------------------
 // TREES. Each tree is drawn whole from its own world rng, so its halves meet at a chunk border.
@@ -362,17 +407,18 @@ function* cypress(out, x, d, t, mir) {
   const rng = t.rng, px = PXM / d;
   const s = clamp(5.5 / px, 0.16, 3) * dkOf(out);
   const H = t.H, R = 0.24 + 0.02 * H, y0 = t.y != null ? t.y : LV;
-  const tp = pen(out, grove(t.g), mir), mp = pen(out, SWAY, mir);
+  const tp = pen(out, grove(t.g), mir), mp = mossPen(out, t.seed || 0, mir);
   const ml = t.mossLen || 1, mFloor = y0 + (ml > 1.5 ? 0.05 : 0.6);
   const rust = t.rust;
+  const dead = !!t.dead;   // a dead snag: bleached, no leaves, its limbs and moss only
   const lit = rust ? C.rustLit : C.cyLit, mid = rust ? C.rustMid : C.cyMid, dk = rust ? C.rustDk : C.cyDk;
   const hb = 1.6 + 0.07 * H;
   buttress(tp, x, d, y0, hb, R, 1.7, px, rng);
   if (y0 < LV + 0.5) knees(tp, x, d, R, 3 + Math.floor(rng() * 6), px, rng);
   const yT = y0 + H * 0.86;
-  trunk(tp, x, d, y0 + hb * 0.8, yT, R, R * 0.55, C.bark, C.barkDk, px);
+  trunk(tp, x, d, y0 + hb * 0.8, yT, R, R * 0.55, dead ? C.snag : C.bark, C.barkDk, px);
   if (out.due()) yield;
-  const nL = 4 + Math.floor(H / 7) + Math.floor(rng() * 2);
+  const nL = 4 + Math.floor(H / 7) + Math.floor(rng() * 2) + (dead ? 2 : 0);
   const a0 = rng() * 6.28;
   const pads = [];
   for (let k = 0; k < nL; k++) {
@@ -385,9 +431,15 @@ function* cypress(out, x, d, t, mir) {
     const l1 = L * 0.45, l2 = L * 0.55;
     const p1x = x + ca * l1, p1y = yk + e1 * l1, p1d = d - sa * l1 * 0.8;
     const p2x = p1x + Math.cos(a2) * l2, p2y = p1y + e2 * l2, p2d = p1d - Math.sin(a2) * l2 * 0.8;
-    const rl = Math.max(R * 0.38, 0.7 / px);
-    limbSeg(tp, x, yk, d, p1x, p1y, p1d, rl, C.bark, px);
-    limbSeg(tp, p1x, p1y, p1d, p2x, p2y, p2d, rl * 0.65, mix3(C.bark, C.barkDk, 0.3), px);
+    const rl = Math.max(R * (dead ? 0.5 : 0.38), 0.7 / px);
+    limbSeg(tp, x, yk, d, p1x, p1y, p1d, rl, dead ? C.snag : C.bark, px);
+    limbSeg(tp, p1x, p1y, p1d, p2x, p2y, p2d, rl * 0.65, mix3(dead ? C.snag : C.bark, C.barkDk, 0.3), px);
+    // the shaded inside of the crown over the inner limb: a dark mass of foliage just above it, so
+    // the moss hanging there has dark behind it and not the sky (a living mossy tree only)
+    if (!dead && t.moss > 0.5) {
+      const mx = (x + p1x) / 2, my = (yk + p1y) / 2 + 0.6, md = (d + p1d) / 2 + 0.6;
+      leafPad(tp, mx, my, md, Math.max(0.6, l1 * 0.5), 0.5, 0.9, s, C.cyMid, C.cyDk, mul3(C.cyDk, 0.6), rng, 40);
+    }
     // tufts along the outer part of the limb, each a little to one side and above it: the crown is
     // broken, with sky between the tufts, flat on top
     const tstep = 0.9 + 0.14 * L;
@@ -398,17 +450,20 @@ function* cypress(out, x, d, t, mir) {
       const side = (rng() - 0.5) * 3.2;
       pads.push([mx - sa * side, my + 0.1 + 0.9 * rng(), md - ca * side * 0.8, (0.5 + 0.1 * L) * (0.6 + 0.7 * rng())]);
     }
-    // moss along the limb
+    // moss along the limb: a beard every 0.8 m or so (closer on a snag, which is all moss), of
+    // lengths from 1 to 6 m, a few long ones among many short
     if (t.moss > 0) {
-      const step = Math.max(1.05, 8 / px);
-      for (let u = 0.5; u < L; u += step * (0.8 + 0.4 * rng())) {
+      const step = Math.max(dead ? 0.9 : 0.8, 6 / px);
+      for (let u = 0.4; u < L; u += step * (0.8 + 0.4 * rng())) {
         const ft = u / L;
         let mx, my, md;
         if (u < l1) { const v = u / l1; mx = x + (p1x - x) * v; my = yk + (p1y - yk) * v; md = d + (p1d - d) * v; }
         else { const v = (u - l1) / l2; mx = p1x + (p2x - p1x) * v; my = p1y + (p2y - p1y) * v; md = p1d + (p2d - p1d) * v; }
-        if (rng() > t.moss * (0.55 + 0.45 * ft)) continue;
-        const Lf = Math.min(my - rl - mFloor, (1.2 + 3.2 * Math.pow(rng(), 0.8)) * 1.4 * (0.6 + 0.4 * t.moss) * ml);
-        festoon(mp, mx, my - rl, -md, Lf, px, rng);
+        const r1 = rng(), r2 = rng();
+        if (r1 > t.moss * (0.6 + 0.35 * ft)) continue;
+        const Lf = Math.min(my - rl - mFloor, (0.8 + 3.6 * Math.pow(r2, 1.3)) * 1.4 * (0.6 + 0.4 * t.moss) * ml);
+        festoon(mp, mx, my - rl, -md, Lf, px, rng, t.mk || 1);
+        if (out.due()) yield;
       }
     }
     if (out.due()) yield;
@@ -419,16 +474,18 @@ function* cypress(out, x, d, t, mir) {
     const a = rng() * 6.28, rr = 0.1 * H * Math.sqrt(rng());
     pads.push([x + Math.cos(a) * rr, yT + 0.2 + 0.5 * rng(), d - Math.sin(a) * rr * 0.8, 0.7 + 0.05 * H * (0.7 + 0.6 * rng())]);
   }
+  if (dead) return;
   for (const [cx, cy, cd, pr] of pads) {
     leafPad(tp, cx, cy, cd, pr, 0.3 + 0.28 * pr, pr * 0.85, s, lit, mid, dk, rng);
     // moss under the tuft
     if (t.moss > 0) {
-      const nm = Math.round(t.moss * (0.6 + pr * 0.6) + rng() * 0.6);
+      const nm = Math.round(t.moss * (0.9 + pr * 0.7) + rng() * 0.6);
       for (let m = 0; m < nm; m++) {
         const ox = (rng() - 0.5) * pr * 1.4, oz = (rng() - 0.5) * pr;
         const yy = cy - 0.3 - 0.2 * pr;
         const Lf = Math.min(yy - mFloor, (1 + 2.8 * Math.pow(rng(), 0.9)) * 1.4 * ml);
         festoon(mp, cx + ox, yy, -(cd - oz), Lf, px, rng);
+        if (out.due()) yield;
       }
     }
     if (out.due()) yield;
@@ -441,7 +498,7 @@ function* tupelo(out, x, d, t, mir) {
   const rng = t.rng, px = PXM / d;
   const s = clamp(5 / px, 0.15, 2.8) * dkOf(out);
   const H = t.H, R = 0.2 + 0.016 * H, y0 = t.y != null ? t.y : LV;
-  const tp = pen(out, grove(t.g), mir), mp = pen(out, SWAY, mir);
+  const tp = pen(out, grove(t.g), mir), mp = mossPen(out, t.seed || 0, mir);
   const ml = t.mossLen || 1, mFloor = y0 + (ml > 1.5 ? 0.05 : 0.6);
   buttress(tp, x, d, y0, 2.4, R, 2.4, px, rng);
   const yT = y0 + H * 0.8;
@@ -454,6 +511,7 @@ function* tupelo(out, x, d, t, mir) {
     limbSeg(tp, x, yk, d, ex, ey, ed, Math.max(R * 0.32, 0.6 / px), C.bark, px);
     tufts.push([ex, ey + 0.3, ed, 1 + 0.07 * H * (0.7 + 0.6 * rng())]);
     if (t.moss > 0 && rng() < t.moss) festoon(mp, (x + ex) / 2, (yk + ey) / 2, -(d + ed) / 2, Math.min((yk + ey) / 2 - mFloor, (1 + 2.4 * rng()) * 1.4 * ml), px, rng);
+    if (out.due()) yield;
   }
   tufts.push([x, yT + 0.8, d, 1.4 + 0.08 * H]);
   for (const [cx, cy, cd, pr] of tufts) {
@@ -477,9 +535,12 @@ function* liveOak(out, x, d, t, mir) {
   // ABOVE the limbs, with daylight between it and the ground at the sides; the moss hanging from the
   // limbs and the crown's underside in separate festoons of very different lengths, in the open air,
   // against the deep shade under the tree (painted on the ground, and a dark interior behind).
-  const R = 0.8 + 0.02 * Rw, ht = 2.6 + 1 * rng();
-  const tp = pen(out, grove(t.g), mir), mp = pen(out, SWAY, mir), sh = pen(out, STILL, false);
-  const ml = t.mossLen || 1, mFloor = y0 + (ml > 1.5 ? 0.1 : t.mossFloor || 0.7);
+  const R = 0.8 + 0.02 * Rw, ht = (t.ht || 4.2) + 1.4 * rng();
+  const tp = pen(out, grove(t.g), mir), mp = mossPen(out, t.seed || 0, mir), sh = pen(out, STILL, false);
+  // (the moss never reaches the lawn: a beard whose tip touches the grass reads as a tuft of dry
+  // grass standing on it, which is what the first oaks looked like on a real screen)
+  // (an oak on an island in the water may trail its moss down to the mud)
+  const ml = t.mossLen || 1, mFloor = y0 + (ml > 1.5 ? 0.1 : t.isle ? 0.5 : Math.max(1.5, t.mossFloor || 1.5));
   const BARK = [0.075, 0.065, 0.055], BARK_LIT = [0.16, 0.14, 0.12];
   // the shade on the ground under the crown, and the dark of the tree's interior behind the limbs
   for (let k = 0; k < 26; k++) {
@@ -487,9 +548,13 @@ function* liveOak(out, x, d, t, mir) {
     const gs = Math.max(1.6, Rw * 0.22), kk = 0.8 + 0.4 * rng();
     put(sh, gx, y0 + 0.3, -gd, gs * 1.3, 0.08, gs, 0.035 * kk, 0.045 * kk, 0.025 * kk, 0.95, 0, 0, 0, 1, KIND.GROUND);
   }
-  for (let k = 0; k < 5; k++) {
-    const ox = (rng() - 0.5) * Rw * 0.9, yy = y0 + ht + 1 + 2 * rng();
-    put(tp, x + ox, yy, -(d + Rw * 0.25), Rw * 0.2, 1.8, 1.5, 0.03, 0.04, 0.025, 0.85, 0, 0, 0, 1, KIND.TREE);
+  // the deep shade inside the tree, behind the trunk and the moss: from a metre over the lawn up into
+  // the crown, over the middle of the spread (the sides stay open, daylight under the limbs' ends).
+  // The moss's curtains hang in front of it, pale on dark.
+  for (let k = 0; k < 9; k++) {
+    const ox = ((k + 0.5) / 9 - 0.5) * Rw * 0.95 + (rng() - 0.5) * 1.2, top = y0 + ht + 1.2 + 1.2 * rng(), bot = y0 + 0.9 + 0.6 * rng() + Math.abs(ox) / Rw * 2.2;
+    const kk = 0.8 + 0.4 * rng();
+    put(tp, x + ox, (top + bot) / 2, -(d + Rw * (0.2 + 0.15 * rng())), Rw * 0.1 + 0.6, (top - bot) / 2, 1.4, 0.04 * kk, 0.05 * kk, 0.032 * kk, 0.72, 0, 0, 0, 1, KIND.TREE);
   }
   // the trunk: thick, near black, its lit side a little lighter
   trunk(tp, x, d, y0 - 0.2, y0 + ht + 0.9, R * 1.3, R, BARK_LIT, BARK, px);
@@ -506,17 +571,21 @@ function* liveOak(out, x, d, t, mir) {
     hs[5] = dips ? -(ys - y0) + 0.8 + 0.8 * rng() : hs[4] - 0.8 - 1.2 * rng();
     const wig = (rng() - 0.5) * 0.5;
     let px0 = x, py0 = ys, pd0 = d;
-    const rl0 = Math.max(R * 0.55, 1.2 / px);
+    // (a limb of a metre and more read as a brown wall under the crown: half that, tapering)
+    const rl0 = Math.max(R * 0.38, 1.1 / px);
     for (let j = 1; j <= 5; j++) {
       const f = j / 5, aa = a + wig * Math.sin(j * 1.7);
       const px1 = x + Math.cos(aa) * L * f, py1 = ys + hs[j], pd1 = d - Math.sin(aa) * 0.85 * L * f;
-      limbSeg(tp, px0, py0, pd0, px1, py1, pd1, Math.max(rl0 * (1 - 0.15 * j), 0.9 / px), j < 3 ? BARK : mix3(BARK, BARK_LIT, 0.4), px);
-      // festoons along it: separate, every two or three metres, dark between
-      const segL = Math.hypot(px1 - px0, py1 - py0, pd1 - pd0), step = Math.max(2.2, 12 / px);
+      // (the limbs a weathered grey-brown, lit on top: near black, they vanished into the dark
+      // inside the tree and the moss seemed to hang from nothing)
+      limbSeg(tp, px0, py0, pd0, px1, py1, pd1, Math.max(rl0 * (1 - 0.15 * j), 0.9 / px), mix3(BARK_LIT, C.oakBark, j < 3 ? 0.45 : 0.25), px);
+      // festoons along it: separate, every two metres or so, the limb showing between them; none
+      // where the limb has come down within three metres of the lawn
+      const segL = Math.hypot(px1 - px0, py1 - py0, pd1 - pd0), step = Math.max(2, 10 / px);
       for (let u = rng() * step; u < segL; u += step * (0.8 + 0.6 * rng())) {
-        if (rng() > t.moss) continue;
-        const v = u / segL;
-        hangs.push([px0 + (px1 - px0) * v, py0 + (py1 - py0) * v - rl0 * 0.6, pd0 + (pd1 - pd0) * v]);
+        const r1 = rng(), v = u / segL, hy = py0 + (py1 - py0) * v - rl0 * 0.6;
+        if (r1 > t.moss || hy < y0 + 3.2) continue;
+        hangs.push([px0 + (px1 - px0) * v, hy, pd0 + (pd1 - pd0) * v]);
       }
       if (j >= 2 && j <= 4) clumps.push([px1, ys + Math.max(hs[j], 1) + 3.4 + 1.6 * rng(), pd1, 2.6 + 0.12 * Rw * (0.7 + 0.6 * rng())]);
       px0 = px1; py0 = py1; pd0 = pd1;
@@ -532,13 +601,18 @@ function* liveOak(out, x, d, t, mir) {
   for (const [cx, cy, cd, pr] of clumps) {
     const yy = Math.max(Math.min(cy, top - pr * 0.5), y0 + ht + 2.6 + pr * 0.4);
     leafPad(tp, cx, yy, cd, pr, pr * 0.5, pr * 0.85, s, C.oakLit, C.oakMid, C.oakDk, rng, 90);
-    if (t.moss > 0 && rng() < 0.6 * t.moss) hangs.push([cx + (rng() - 0.5) * pr, yy - pr * 0.45, cd - (rng() - 0.3) * pr]);
+    // (curtains from the shaded underside of the clumps toward the crown's rim, beyond the limbs)
+    for (let m = 0; m < 2; m++) {
+      const r1 = rng(), ox = (rng() - 0.5) * pr * 1.2, od = (rng() - 0.3) * pr;
+      if (t.moss > 0 && r1 < 0.6 * t.moss && Math.abs(cx + ox - x) > Rw * 0.35) hangs.push([cx + ox, yy - pr * 0.42, cd - od]);
+    }
     if (out.due()) yield;
   }
-  // the moss: lengths from 0.8 to 5 m (drawn 1.3 times over), never a fringe of one length
+  // the moss: lengths from 1 to 5.5 m (drawn 1.3 times over), never a fringe of one length
   for (const [hx, hy, hd] of hangs) {
-    const Lf = Math.min(hy - mFloor, (0.8 + 4.2 * Math.pow(rng(), 1.6)) * 1.3 * ml);
-    festoon(mp, hx, hy, -hd, Lf, px, rng, 0.85, 1, MOSS_OAK);
+    const Lf = Math.min(hy - mFloor, (0.8 + 4.6 * Math.pow(rng(), 1.4)) * 1.3 * ml);
+    festoon(mp, hx, hy, -hd, Lf, px, rng, 0.9 * (t.mk || 1), 1, MOSS_OAK);
+    if (out.due()) yield;
   }
   if (out.due()) yield;
 }
@@ -569,13 +643,16 @@ function cheapTree(tp, mp, x, d, y0, H, sp, rng, mossK = 1, rust = false, trunkT
     put(tp, cx, cy, -cd, rx, ry, rx * 0.8, mid[0] * kk * 0.75, mid[1] * kk * 0.75, mid[2] * kk * 0.75, 1, 0, 0, 0, 1, KIND.TREE);
     put(tp, cx - rx * 0.12, cy + ry * 0.45, -(cd - rx * 0.2), rx * 0.7, ry * 0.55, rx * 0.5, lit[0] * kk, lit[1] * kk, lit[2] * kk, 1, 0, 0, 0, 1, KIND.TREE);
   }
-  // moss: pale strokes hanging under the crown
-  const nm = Math.round((sp === 2 ? 4 : 2 + 2 * rng()) * mossK);
-  const mr = Math.max(0.2, 0.75 / px);
+  // moss: a veil of grey-green strokes hanging under the dark crown, side by side across its width,
+  // of different lengths, the lit ones in front of shaded ones, so from 300 to 800 m a mossy tree
+  // still reads as mossy (each stroke at least a pixel and a half wide there)
+  const nm = Math.round((sp === 2 ? 6 : 4 + 3 * rng()) * mossK);
+  const mr = Math.max(0.2, 1.3 / px);
+  const top = y0 + H - w * flat * (sp === 2 ? 1.2 : 0.9);
   for (let m = 0; m < nm; m++) {
-    const L = (2 + 3 * rng()) * 1.4, mx = x + (rng() - 0.5) * w * 0.8, top = y0 + H - w * flat * (sp === 2 ? 1.2 : 0.9);
-    const tone = MOSS[m % 3];
-    put(mp, mx, top - L * 0.5, -(d - w * 0.2), mr, L * 0.5, L * 0.5 / 50, tone[0] * 0.9, tone[1] * 0.9, tone[2] * 0.9, 0.85, 0, 0, 0, 1, KIND.TREE, SWAY);
+    const L = (1.8 + 3.4 * rng()) * 1.4, mx = x + ((m + 0.5) / nm - 0.5) * w * 0.85 + (rng() - 0.5) * w * 0.12;
+    const back = m & 1, tone = back ? mul3(MOSS[1], 0.62) : MOSS[m % 4 === 0 ? 2 : 0];
+    put(mp, mx, top - L * 0.5, -(d - w * (back ? 0.05 : 0.22)), mr, L * 0.5, L * 0.5 * MSW / 50, tone[0] * 0.9, tone[1] * 0.9, tone[2] * 0.9, 0.85, 0, 0, 0, 1, KIND.TREE, SWAY);
   }
 }
 
@@ -673,7 +750,7 @@ function clumpOf(W, s, i) {
 }
 // (all or nothing: a tree cut off part-drawn by the band's allowance is a bare pole. What it costs,
 // about, by its kind and distance: the moss is most of it)
-function treeCost(t) { const k = t.sp === 'oak' ? 3 : t.sp === 'cypress' ? 1 : 0.7; return k * 1.6e5 / (t.d + 40) * (t.mir === false ? 0.6 : 1); }
+function treeCost(t) { const k = (t.sp === 'oak' ? 3 : t.sp === 'cypress' ? 1.3 : 0.8) * (t.mk || 1); return k * 1.6e5 / (t.d + 40) * (t.mir === false ? 0.6 : 1); }
 function* drawTree(ctx, out, W, t, mir = true) {
   if (out.n + treeCost(t) > out.limit) return;
   if (t.wx < ctx.x0 - 40 || t.wx > ctx.x0 + ctx.length + 40) return;
@@ -699,6 +776,8 @@ function* clumps(ctx, out, W, dLo, dHi) {
       for (const t0 of cl.trees) {
         if (t0.d < dLo || t0.d >= dHi) continue;
         if (t0.wx < ctx.x0 - 30 || t0.wx > ctx.x0 + ctx.length + 30) continue;
+        // (room for a moss set piece to stand alone, and for a boardwalk to pass between trees)
+        if (t0.d < 400 && (mossClear(W, t0.wx, t0.d) || walkNear(W, t0.wx, t0.d, 5))) continue;
         const long = sc > 0 && ((t0.seed >>> 3) % 100) / 100 < 0.6 * sc;
         const t = lift || long ? { ...t0, y: LV + lift, mossLen: long ? 1 + 2.6 * sc : lift ? 1.6 : 1 } : t0;
         if (t.d > 400) {
@@ -719,6 +798,385 @@ function floatBase(o, cl, x0, y, seed) {
     put(o, cl.wx - x0 + dx, y - depth * 0.5, -(cl.d + dd), 1.6 + 1.2 * rng(), depth * 0.55, 1.4 + rng(), c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.SURREAL);
     if (rng() < 0.6) bar(o, [cl.wx - x0 + dx, y - depth, -(cl.d + dd)], [cl.wx - x0 + dx + (rng() - 0.5) * 2, y - depth - 2 - 4 * rng(), -(cl.d + dd)], 0.08, [0.2, 0.16, 0.12], 3, KIND.SURREAL);
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// MOSS SET PIECES: one to a MOSSCELL-metre cell of the wet country, about one cell in two, a tree
+// standing alone in open water 45 to 120 m out, draped far more heavily than anything round it, for
+// the eye to rest on as it passes:
+//   oak      a great live oak on a hummock of mud and shade, its curtains in front of the deep dark
+//            under its crown
+//   cypress  a great old bald cypress, its beards half as long again and wider
+//   snag     a dead cypress, bleached grey, nothing on its bare limbs but moss; two or three living
+//            cypress stand dark 30 to 50 m behind it, so its curtains have dark at their back
+// The islands and the near clumps keep clear of it (mossClear), so it stands alone on the water.
+// And LEANERS (LEANCELL): a dead tree leaning out of the water 32 to 80 m out, now and then, tufts
+// and beards of moss hanging from the underside of its trunk.
+// ---------------------------------------------------------------------------------------------
+const MOSSCELL = 480, LEANCELL = 170;
+const XM = { shore: 0, w: [0, 0, 0, 0], t: 0 };
+function mossTreeOf(W, i) {
+  return cache(W, 100, i, () => {
+    const r = makeRng(hashInts(W.ws, 701, i));
+    const wx = (i + 0.2 + 0.6 * r()) * MOSSCELL, u0 = r(), u = r(), dr = r();
+    const x = xAt(W, wx, XM);
+    const wet = x.w[SECT.SWAMP] + x.w[SECT.BAYOU] + 0.6 * x.w[SECT.RIVER];
+    if (u0 > 0.6 * wet) return null;
+    const dMax = Math.min(120, x.shore - 30);
+    if (dMax < 55) return null;
+    const d = 45 + dr * (dMax - 45);
+    if (walkNear(W, wx, d, 20)) return null;
+    const type = u < 0.45 ? 'oak' : u < 0.7 ? 'cypress' : 'snag';
+    const seed = hashInts(W.ws, 702, i), g = hashInts(W.ws, 703, i) & 1;
+    const trees = [];
+    if (type === 'oak') trees.push({ wx, d, sp: 'oak', H: 16 + 4 * r(), W: 15 + 4 * r(), y: LV + 0.5, ht: 5.2, seed, moss: 1, mossLen: 1.3, mk: 1.15, g: 1 + 2 * g, isle: true });
+    else if (type === 'cypress') trees.push({ wx, d, sp: 'cypress', H: 28 + 6 * r(), seed, moss: 1, mossLen: 1.45, mk: 1.2, g: 2 * g });
+    else {
+      trees.push({ wx, d, sp: 'cypress', dead: true, H: 15 + 6 * r(), seed, moss: 1, mossLen: 1.45, mk: 1.15, g: 2 * g });
+      const nb = 2 + Math.floor(r() * 2);
+      for (let k = 0; k < nb; k++) trees.push({ wx: wx + (k - (nb - 1) / 2) * (9 + 4 * r()), d: d + 30 + 20 * r(), sp: 'cypress', H: 22 + 6 * r(), seed: hashInts(W.ws, 704, i, k), moss: 0.7, g: 2 * (1 - g) });
+    }
+    return { wx, d, type, trees };
+  });
+}
+// Whether a set piece stands near (wx, d): the clumps leave it 30 m of open water either side.
+function mossClear(W, wx, d) {
+  const i = Math.floor(wx / MOSSCELL);
+  for (let k = i - 1; k <= i + 1; k++) { const m = mossTreeOf(W, k); if (m && Math.abs(m.wx - wx) < 30 && d > m.d - 25 && d < m.d + 60) return true; }
+  return false;
+}
+function* mossTrees(ctx, out, W, dLo, dHi) {
+  for (const { i } of cellsAround(ctx, MOSSCELL, 60)) {
+    const m = mossTreeOf(W, i);
+    if (!m || m.wx < ctx.x0 - 60 || m.wx > ctx.x0 + ctx.length + 60) continue;
+    for (const t of m.trees) {
+      if (t.d < dLo || t.d >= dHi) continue;
+      if (t.isle) hummock(pen(out, STILL, true), t.wx - ctx.x0, t.d, t.W * 0.75, t.seed);
+      yield* drawTree(ctx, out, W, t, true);
+    }
+  }
+}
+// A low island of mud and grass under a live oak, its edge wet and dark.
+function hummock(o, x, d, R, seed) {
+  const rng = makeRng(seed + 17);
+  for (let k = 0; k < 30; k++) {
+    const a = rng() * 6.28, rr = Math.sqrt(rng()), gx = x + Math.cos(a) * R * rr, gd = d - Math.sin(a) * R * 0.7 * rr;
+    const c = rr > 0.8 ? C.mud : mix3(C.floor, [0.14, 0.17, 0.08], rng()), s = 1.2 + 1.4 * rng();
+    put(o, gx, LV + 0.25 + 0.25 * (1 - rr), -gd, s * 1.3, 0.2, s, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
+  }
+}
+function leanOf(W, i) {
+  return cache(W, 101, i, () => {
+    const r = makeRng(hashInts(W.ws, 711, i));
+    const wx = (i + 0.15 + 0.7 * r()) * LEANCELL, u0 = r(), dr = r();
+    const x = xAt(W, wx, XM);
+    if (u0 > 0.32 * (x.w[SECT.SWAMP] + x.w[SECT.BAYOU])) return null;
+    const d = 32 + dr * 48;
+    if (d > x.shore - 15 || walkNear(W, wx, d, 12) || mossClear(W, wx, d)) return null;
+    return { wx, d, a: r() * 6.28, tilt: 0.45 + 0.35 * r(), L: 7 + 6 * r(), seed: hashInts(W.ws, 712, i) };
+  });
+}
+// A dead tree leaning out of the water: a bleached trunk tapering up at a slant, a broken stub or
+// two, and moss hanging from the underside of the trunk, short near the foot and longer up it.
+function* leaners(ctx, out, W, dLo, dHi) {
+  for (const { i } of cellsAround(ctx, LEANCELL, 20)) {
+    const t = leanOf(W, i);
+    if (!t || t.d < dLo || t.d >= dHi || t.wx < ctx.x0 - 20 || t.wx > ctx.x0 + ctx.length + 20) continue;
+    const rng = makeRng(t.seed), x = t.wx - ctx.x0, px = PXM / t.d;
+    const o = pen(out, STILL, true), mp = mossPen(out, t.seed, true);
+    const st = Math.sin(t.tilt), ux = Math.cos(t.a) * st, uy = Math.cos(t.tilt), ud = Math.sin(t.a) * st * 0.6;
+    const ul = Math.hypot(ux, uy, ud), vx = ux / ul, vy = uy / ul, vd = ud / ul;
+    const n = 5, r0 = 0.24, r1 = 0.1;
+    for (let k = 0; k < n; k++) {
+      const f0 = k / n, f1 = (k + 1) / n;
+      limbSeg(o, x + vx * t.L * f0, LV - 0.3 + vy * t.L * f0, t.d + vd * t.L * f0, x + vx * t.L * f1, LV - 0.3 + vy * t.L * f1, t.d + vd * t.L * f1,
+        Math.max(r0 + (r1 - r0) * (k + 0.5) / n, 0.7 / px), mix3(C.snag, C.barkDk, 0.15 + 0.3 * (k === 0 ? 1 : 0)), px);
+    }
+    // stubs of broken limbs
+    for (let k = 0; k < 2; k++) {
+      const f = 0.45 + 0.35 * rng(), bx = x + vx * t.L * f, by = LV - 0.3 + vy * t.L * f, bd = t.d + vd * t.L * f, a = rng() * 6.28;
+      limbSeg(o, bx, by, bd, bx + Math.cos(a) * 1.4, by + 0.6 + 0.6 * rng(), bd + Math.sin(a) * 0.8, Math.max(0.07, 0.6 / px), C.snag, px);
+    }
+    // the moss, from the trunk's underside (above the water by more than its length)
+    for (let f = 0.25 + 0.1 * rng(); f < 0.98; f += 0.08 + 0.06 * rng()) {
+      const r1x = rng(), by = LV - 0.3 + vy * t.L * f - r0 * 0.7;
+      const Lf = Math.min(by - LV - 0.3, (0.6 + 2.6 * Math.pow(r1x, 1.3)) * 1.3 * (0.5 + f));
+      festoon(mp, x + vx * t.L * f, by, -(t.d + vd * t.L * f), Lf, px, rng);
+      if (out.due()) yield;
+    }
+    if (out.due()) yield;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// BOARDWALKS. On some stretches of the wet country (a WALKCELL-metre cell holds one when its whole
+// stretch, and 40 m either side, is swamp or bayou water: a few hundred metres in every one to
+// three kilometres), a plank walk on posts winds through the cypress water 34 to 112 m out, mostly
+// along the line, bending gently toward it and away (walkD, a pure function of world x, so it runs
+// on across chunk borders), so a passenger has it in view for many seconds:
+//   the deck     weathered grey-brown boards laid ACROSS the walk, one splat a board, their ends
+//                standing a little proud of the stringer under them; the dark of the gaps between;
+//                now a rotten board, a missing one, a run patched with new yellow wood; a span that
+//                sags between its posts
+//   the frame    pairs of posts (bents) every 2.4 m standing in the water, dark and wet at the foot,
+//                a cap beam across them, diagonal braces between the near posts every other span;
+//                a handrail on posts along the far side (on both sides of some walks), mossy here
+//                and there; a broken rail now and then
+//   along it     landings (a square platform with a bench, an angler with his pole now and then, a
+//                lantern at its corner), a pirogue moored at the first, steps down into the water at
+//                the walk's start, and at its end a spur out to a fishing shack on the platform at
+//                its end; a heron or an egret standing on the rail; lanterns on posts every 19.2 m
+//                along the far rail, which by night are lamps that chase at the music's tempo and
+//                light pools on the boards
+// Everything but the boards themselves goes through the mirroring pen, so the walk stands over its
+// own reflection (the boards are flat and seen at a graze: their image would only thicken the line
+// of the stringer's). The wood is rigid (MOVE.STILL); people and birds FLASH; the lamps CHASE.
+// ---------------------------------------------------------------------------------------------
+const WALKCELL = 1300, BENT = 2.4, WW = 1.9, RAILH = 1.05, DECK = LV + 1.05;
+const WOOD = [0.46, 0.42, 0.36], WOOD2 = [0.36, 0.33, 0.28], WOOD_ROT = [0.22, 0.19, 0.15], WOOD_NEW = [0.58, 0.48, 0.33];
+const POST = [0.3, 0.27, 0.22], POSTWET = [0.1, 0.085, 0.065], STRINGER = [0.2, 0.17, 0.13];
+const XW = { shore: 0, w: [0, 0, 0, 0], t: 0 };
+const smax = (a, b, k) => (a + b + Math.sqrt((a - b) * (a - b) + k * k)) / 2, smin = (a, b, k) => (a + b - Math.sqrt((a - b) * (a - b) + k * k)) / 2;
+function walkOf(W, i) {
+  return cache(W, 110, i, () => {
+    const r = makeRng(hashInts(W.ws, 801, i));
+    const len = 240 + 280 * r(), a = (i + 0.05) * WALKCELL + r() * (WALKCELL * 0.9 - len), b = a + len;
+    const L1 = 170 + 120 * r(), L2 = 60 + 40 * r();
+    const w = { a, b, d0: 46 + 30 * r(), A1: (0.04 + 0.03 * r()) * L1, L1, p1: r() * 6.28, A2: (0.02 + 0.02 * r()) * L2, L2, p2: r() * 6.28,
+      both: r() < 0.4, mid: r() < 0.5, seed: hashInts(W.ws, 802, i) };
+    if (r() > 0.85) return null;
+    for (let wx = a - 40; wx <= b + 40; wx += 20) {
+      xAt(W, wx, XW);
+      if (XW.w[SECT.SWAMP] + XW.w[SECT.BAYOU] < 0.85 || XW.shore < 80) return null;
+    }
+    // what stands along it (all from the walk's own rng, in world x)
+    const fr = makeRng(w.seed);
+    w.lands = [];
+    const nl = 1 + Math.floor(len / 200);
+    for (let k = 0; k < nl; k++) {
+      const lx = a + len * (k + 0.35 + 0.3 * fr()) / (nl + 0.4);
+      w.lands.push({ wx: lx, side: fr() < 0.7 ? 1 : -1, angler: fr() < 0.55, seed: hashInts(w.seed, 11, k) });
+    }
+    w.birds = [];
+    const nb = 1 + Math.floor(fr() * 2.5);
+    for (let k = 0; k < nb; k++) w.birds.push({ wx: a + 20 + (len - 40) * fr(), type: fr() < 0.5 ? 'heron' : 'egret', seed: hashInts(w.seed, 12, k) });
+    w.shackSeed = hashInts(w.seed, 13);
+    w.spur = 12 + 6 * fr();
+    return w;
+  });
+}
+// The walk's distance at world x: a long gentle swing and a shorter one, kept between 34 m and
+// 22 m short of the shore with soft limits (no corner where it meets one).
+function walkD(W, w, wx) {
+  const u = wx - w.a;
+  const d = w.d0 + w.A1 * Math.sin(u * 6.2832 / w.L1 + w.p1) + w.A2 * Math.sin(u * 6.2832 / w.L2 + w.p2);
+  return smin(smax(d, 36, 6), Math.min(112, shoreAt(W, wx) - 22), 6);
+}
+function walkAt(W, wx) {
+  const i = Math.floor(wx / WALKCELL);
+  for (let k = i - 1; k <= i + 1; k++) { const w = walkOf(W, k); if (w && wx > w.a - 30 && wx < w.b + 30) return w; }
+  return null;
+}
+// Whether (wx, d) is within m metres of a walk (its spur and shack included).
+function walkNear(W, wx, d, m) {
+  const w = walkAt(W, wx);
+  if (!w) return false;
+  if (wx > w.a - m && wx < w.b + m && Math.abs(d - walkD(W, w, clamp(wx, w.a, w.b))) < m) return true;
+  const db = walkD(W, w, w.b), ds = spurEnd(W, w);
+  return Math.abs(wx - w.b) < 8 + m && d > Math.min(db, ds) - 5 - m && d < Math.max(db, ds) + 5 + m;
+}
+// The spur at the walk's end runs out away from the line, or toward it if the shore is too near.
+function spurEnd(W, w) {
+  const db = walkD(W, w, w.b);
+  return db + w.spur + 12 < shoreAt(W, w.b) - 6 ? db + w.spur : Math.max(32, db - w.spur);
+}
+// A run of boards from a to b (chunk-local x and distance, deck height y), wid wide, boards about
+// pitch apart along it, laid across it; sag lowers its middle. salt and the walk's seed pick each
+// board's wood. glow(wx) > 0 lights the boards near a lantern at night (warm, painted by hand).
+function boards(pl, ax, ad, ay, bx, bd, by, wid, pitch, seed, salt, sag, missK, glow, x0) {
+  const dx = bx - ax, dd = bd - ad, len = Math.hypot(dx, dd) || 1e-6, tx = dx / len, td = dd / len;
+  const q = quatXTo(-td, 0, -tx);
+  const n = Math.max(1, Math.round(len / pitch)), p = len / n;
+  const patched = (hashInts(seed, salt, 99) & 15) === 0;
+  for (let j = 0; j < n; j++) {
+    const t = (j + 0.5) / n, h = hashInts(seed, salt, j) / 4294967296;
+    if (h < missK) continue;                                   // a board missing: the dark water under it
+    const h2 = (h * 7.13) % 1;
+    let c = h < missK + 0.06 ? WOOD_ROT : patched || h > 0.96 ? mix3(WOOD_NEW, WOOD, 0.3 * h2) : mix3(WOOD2, WOOD, h2);
+    const x = ax + dx * t, gl = glow ? glow(x0 + x) : 0;
+    if (gl > 0) c = [c[0] * (1 + 1.6 * gl), c[1] * (1 + 1.25 * gl), c[2] * (1 + 0.6 * gl)];
+    put(pl, x + (h2 - 0.5) * 0.04, ay + (by - ay) * t - sag * Math.sin(Math.PI * t), -(ad + dd * t), wid / 2 + 0.1 + 0.06 * h2, 0.035, p * 0.3, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.BUILDING);
+  }
+}
+// A post from the water up to y: wet and dark at the foot.
+function post(o, x, d, y, r, lean = 0) {
+  bar(o, [x, LV - 0.4, -d], [x + lean * 0.3, LV + 0.35, -d], r * 1.08, POSTWET, 1);
+  bar(o, [x + lean * 0.3, LV + 0.35, -d], [x + lean, y, -d], r, POST, Math.max(1, Math.round((y - LV) / 1.4)));
+}
+function* boardwalks(ctx, out, W, night) {
+  for (const { i } of cellsAround(ctx, WALKCELL, 40)) {
+    const w = walkOf(W, i);
+    if (!w || w.b + 40 < ctx.x0 || w.a - 40 > ctx.x0 + ctx.length) continue;
+    yield* drawWalk(ctx, out, W, w, night);
+  }
+}
+function* drawWalk(ctx, out, W, w, night) {
+  const x0 = ctx.x0, L = ctx.length, ws = W.ws;
+  const o = pen(out, STILL, true), pl = pen(out, STILL, false), f = pen(out, FLASH, true);
+  const dk = dkOf(out);
+  const dAt = (wx) => walkD(W, w, wx);
+  // lanterns every 8th bent along the far rail (some gone); by night they light the boards round them
+  const lantern = (k) => (k & 7) === 0 && (hashInts(w.seed, 21, k) & 3) !== 0;
+  const glow = night ? (wx) => { const k = Math.round(wx / (8 * BENT)) * 8; return lantern(k) ? Math.max(0, 1 - Math.abs(wx - k * BENT) / 4.5) : 0; } : null;
+  const landOn = (wx, side) => w.lands.some((l) => l.side === side && Math.abs(l.wx - wx) < 2.6);
+  const kA = Math.ceil(w.a / BENT), kB = Math.floor(w.b / BENT);
+  const k0 = Math.max(kA, Math.floor((x0 - 6) / BENT)), k1 = Math.min(kB, Math.ceil((x0 + L + 6) / BENT));
+  let prev = null;
+  for (let k = k0; k <= k1; k++) {
+    const wx = k * BENT, d = dAt(wx), x = wx - x0;
+    const sl = (dAt(wx + 1) - dAt(wx - 1)) / 2, tl = Math.hypot(1, sl), tx = 1 / tl, td = sl / tl, nx = -td, nd = tx;
+    const hb = hashInts(ws, 811, k) / 4294967296;
+    const y = DECK + 0.05 * noise1(wx / 37, w.seed);
+    const rp = Math.max(0.075, 0.0009 * d), rr = Math.max(0.045, 0.0007 * d);
+    const cur = { k, wx, x, d, y, nx, nd };
+    // the bent: two posts, a cap beam across under the deck
+    for (const sg of [-1, 1]) post(o, x + nx * sg * WW * 0.42, d + nd * sg * WW * 0.42, y - 0.1, rp, (hb - 0.5) * 0.25);
+    bar(o, [x - nx * WW * 0.55, y - 0.2, -(d - nd * WW * 0.55)], [x + nx * WW * 0.55, y - 0.2, -(d + nd * WW * 0.55)], rp * 0.8, STRINGER, 2);
+    // handrail posts: the far side always, the near side on some walks
+    for (const sg of w.both ? [-1, 1] : [1]) {
+      if (landOn(wx, sg)) continue;
+      const px0 = x + nx * sg * WW * 0.48, pd0 = d + nd * sg * WW * 0.48, top = lantern(k) && sg === 1 ? y + 2.1 : y + RAILH + 0.05;
+      bar(o, [px0, y - 0.15, -pd0], [px0, top, -pd0], rr * 1.1, POST, 2);
+      if (top > y + 2) {
+        // a lantern on its post: a dark cap and frame, amber glass by day, a lamp by night that chases
+        put(o, px0, top + 0.05, -pd0, 0.17, 0.05, 0.17, 0.1, 0.09, 0.08, 1, 0, 0, 0, 1, KIND.BUILDING);
+        if (night) lampAt(o, px0, top - 0.17, -pd0, 0.15, [1, 0.72, 0.36], CHASE);
+        else put(o, px0, top - 0.17, -pd0, 0.1, 0.13, 0.1, 0.5, 0.4, 0.24, 1, 0, 0, 0, 1, KIND.BUILDING);
+      }
+    }
+    if (prev && prev.k === k - 1) {
+      const a = prev, hs = hashInts(ws, 812, k) / 4294967296;
+      const sag = hs < 0.12 ? 0.06 + 1.2 * hs : 0, missK = hs > 0.95 ? 0.18 : 0.025;
+      const pitch = Math.max(0.17, 0.0028 * (a.d + d) / 2) * dk;
+      boards(pl, a.x, a.d, a.y + 0.02, x, d, y + 0.02, WW, pitch, w.seed, k, sag, missK, glow, x0);
+      // the stringers under the board ends (sagging with the span), the near side's braces
+      const mx = (a.x + x) / 2, md = (a.d + d) / 2, my = (a.y + y) / 2 - sag;
+      const mnx = (a.nx + nx) / 2, mnd = (a.nd + nd) / 2, rs = Math.max(0.065, 0.0008 * d);
+      for (const sg of [-1, 1]) {
+        const e = sg * WW * 0.47;
+        bar(o, [a.x + a.nx * e, a.y - 0.1, -(a.d + a.nd * e)], [mx + mnx * e, my - 0.1, -(md + mnd * e)], rs, STRINGER, 1);
+        bar(o, [mx + mnx * e, my - 0.1, -(md + mnd * e)], [x + nx * e, y - 0.1, -(d + nd * e)], rs, STRINGER, 1);
+      }
+      if (k & 1) {
+        const e = -WW * 0.42;
+        bar(o, [a.x + a.nx * e, LV + 0.15, -(a.d + a.nd * e)], [x + nx * e, y - 0.25, -(d + nd * e)], rp * 0.6, POST, 2);
+      }
+      // the handrail: a top rail (gone on a broken span), a middle rail on some walks; moss on it
+      for (const sg of w.both ? [-1, 1] : [1]) {
+        if (landOn((a.wx + wx) / 2, sg) || landOn(a.wx, sg) || landOn(wx, sg)) continue;
+        const e = sg * WW * 0.48, hr = hashInts(ws, 813, k, sg) / 4294967296;
+        const A = [a.x + a.nx * e, a.y + RAILH, -(a.d + a.nd * e)], B = [x + nx * e, y + RAILH, -(d + nd * e)];
+        if (hr > 0.04) bar(o, A, B, rr, WOOD2, 2);
+        else bar(o, A, [B[0], B[1] - 0.7, B[2]], rr, WOOD2, 2);        // broken: hanging from one post
+        if (w.mid) bar(o, [A[0], A[1] - 0.5, A[2]], [B[0], B[1] - 0.5, B[2]], rr * 0.85, WOOD2, 2);
+        if (hr > 0.95) {
+          const mp = mossPen(out, w.seed + k, true);
+          festoon(mp, (A[0] + B[0]) / 2 + (hr - 0.92) * 8, A[1] - rr, (A[2] + B[2]) / 2, 0.8 + 12 * (hr - 0.95), PXM / d, makeRng(hashInts(w.seed, 31, k)));
+        }
+      }
+    }
+    prev = cur;
+    if (out.due()) yield;
+  }
+  const inChunk = (wx, m = 12) => wx > x0 - m && wx < x0 + L + m;
+  // the start: steps down into the water, and the pirogue moored by them
+  if (inChunk(w.a)) {
+    const wx = kA * BENT, d = dAt(wx), x = wx - x0, y = DECK;
+    for (let s = 1; s <= 3; s++) boards(pl, x - s * 0.45 - 0.2, d - 0.6, y - s * 0.3, x - s * 0.45 + 0.2, d - 0.6, y - s * 0.3, 1.2, 0.2, w.seed, 900 + s, 0, 0, null, x0);
+    post(o, x - 1.6, d - 0.6, y - 0.95, 0.08);
+    const rng = makeRng(hashInts(w.seed, 41));
+    boat(o, f, x - 4.5, d - 2.6, 0.12, rng, 'pirogue', false);
+  }
+  // landings
+  for (const l of w.lands) {
+    if (!inChunk(l.wx)) continue;
+    const rng = makeRng(l.seed), x = l.wx - x0, dw = dAt(l.wx), PS = 4.2, side = l.side;
+    const dc = dw + side * (WW / 2 + PS / 2 - 0.1), y = DECK + 0.02;
+    const pitch = Math.max(0.17, 0.0028 * dc) * dk;
+    for (const rr of [-1, 1]) boards(pl, x - PS / 2, dc + rr * PS / 4, y, x + PS / 2, dc + rr * PS / 4, y, PS / 2 + 0.05, pitch, l.seed, 700 + rr, 0, 0.02, glow, x0);
+    const rp = Math.max(0.075, 0.0009 * dc), rr2 = Math.max(0.045, 0.0007 * dc);
+    for (const ex of [-1, 0, 1]) for (const ed of [-1, 1]) post(o, x + ex * PS * 0.46, dc + ed * PS * 0.46, y - 0.1, rp);
+    // rails on its three open sides
+    const outer = dc + side * PS * 0.48, inner = dc - side * PS * 0.48;
+    for (const ex of [-1, 1]) {
+      bar(o, [x + ex * PS * 0.48, y - 0.1, -inner], [x + ex * PS * 0.48, y + RAILH, -inner], rr2, POST, 2);
+      bar(o, [x + ex * PS * 0.48, y - 0.1, -outer], [x + ex * PS * 0.48, y + RAILH, -outer], rr2, POST, 2);
+      bar(o, [x + ex * PS * 0.48, y + RAILH, -inner], [x + ex * PS * 0.48, y + RAILH, -outer], rr2, WOOD2, 2);
+    }
+    bar(o, [x - PS * 0.48, y + RAILH, -outer], [x + PS * 0.48, y + RAILH, -outer], rr2, WOOD2, 3);
+    for (const sg of [-1, 1]) bar(o, [x - PS * 0.48, y - 0.1, -(dc + sg * PS * 0.47)], [x + PS * 0.48, y - 0.1, -(dc + sg * PS * 0.47)], rp * 0.9, STRINGER, 3);
+    // a bench along the outer rail, facing the walk (seat, back, legs: drawn 1.4 times life size,
+    // as the angler is drawn 1.8 times)
+    const bd = outer - side * 0.55, K = 1.4;
+    put(o, x, y + 0.45 * K, -bd, 0.75 * K, 0.035 * K, 0.17 * K, WOOD[0], WOOD[1], WOOD[2], 1, 0, 0, 0, 1, KIND.BUILDING);
+    put(o, x, y + 0.75 * K, -(bd + side * 0.2 * K), 0.75 * K, 0.1 * K, 0.03 * K, WOOD2[0], WOOD2[1], WOOD2[2], 1, 0, 0, 0, 1, KIND.BUILDING);
+    for (const ex of [-0.65, 0.65]) bar(o, [x + ex * K, y, -bd], [x + ex * K, y + 0.44 * K, -bd], 0.04 * K, STRINGER, 1);
+    // a lantern on the outer corner post
+    const lx = x + PS * 0.48, ly = y + 2.1;
+    bar(o, [lx, y + RAILH, -outer], [lx, ly, -outer], rr2, POST, 1);
+    put(o, lx, ly + 0.05, -outer, 0.17, 0.05, 0.17, 0.1, 0.09, 0.08, 1, 0, 0, 0, 1, KIND.BUILDING);
+    if (night) lampAt(o, lx, ly - 0.17, -outer, 0.15, [1, 0.72, 0.36], CHASE);
+    else put(o, lx, ly - 0.17, -outer, 0.1, 0.13, 0.1, 0.5, 0.4, 0.24, 1, 0, 0, 0, 1, KIND.BUILDING);
+    // the angler: on the near edge of the landing if it is on the near side, or on the walk's near
+    // edge across from it, sitting with his legs over the water, his pole out toward the line and a
+    // line down from its tip
+    if (l.angler) {
+      const ad = side < 0 ? dc - PS * 0.42 : dw - WW * 0.45, ax = x - 0.8;
+      person(f, ax, y - 0.15, ad, rng, 'sit', 1.8);
+      const tipX = ax + 2.2, tipY = y + 2.6, tipD = ad - 3.2;
+      bar(f, [ax + 0.2, y + 1.0, -ad], [tipX, tipY, -tipD], 0.035, [0.32, 0.27, 0.2], 4, KIND.OTHER, FLASH);
+      // (the line: faint, or it reads as a white stick)
+      for (let j = 0; j < 3; j++) { const t = (j + 0.5) / 3; put(f, tipX + 0.1 * t, tipY + (LV - tipY) * t, -tipD, 0.012, (tipY - LV) / 3 * 0.55, 0.012, 0.42, 0.42, 0.4, 0.35, 0, 0, 0, 1, KIND.OTHER, FLASH); }
+      put(f, tipX + 0.1, LV + 0.08, -tipD, 0.07, 0.07, 0.07, 0.8, 0.25, 0.12, 1, 0, 0, 0, 1, KIND.OTHER, FLASH);   // a red float
+    }
+    if (out.due()) yield;
+  }
+  // a heron or an egret standing on the far rail
+  for (const bd of w.birds) {
+    if (!inChunk(bd.wx, 4)) continue;
+    const k = Math.round(bd.wx / BENT), wx = k * BENT;
+    if (landOn(wx, 1) || wx < w.a || wx > w.b) continue;
+    const d = dAt(wx), sl = (dAt(wx + 1) - dAt(wx - 1)) / 2, tl = Math.hypot(1, sl);
+    wader(f, wx - x0 - (sl / tl) * WW * 0.48, DECK + RAILH + 0.06, d + (1 / tl) * WW * 0.48, bd.type, makeRng(bd.seed), 2);
+  }
+  // the end: a spur out to a fishing shack on a platform
+  if (inChunk(w.b, 20)) yield* walkShack(ctx, out, W, w, night, glow);
+}
+function* walkShack(ctx, out, W, w, night, glow) {
+  const x0 = ctx.x0, o = pen(out, STILL, true), pl = pen(out, STILL, false), f = pen(out, FLASH, true);
+  const rng = makeRng(w.shackSeed), dk = dkOf(out);
+  const wx = Math.floor(w.b / BENT) * BENT, x = wx - x0, db = walkD(W, w, wx), de = spurEnd(W, w), dir = de > db ? 1 : -1;
+  const y = DECK + 0.02;
+  // the spur: boards across it (along the line), posts in pairs
+  const d1 = db + dir * WW * 0.5, d2 = de - dir * 2.6;
+  boards(pl, x, d1, y, x, d2, y, 1.6, Math.max(0.17, 0.0028 * de) * dk, w.seed, 600, 0, 0.04, null, x0);
+  for (let s = d1 + dir * 1.2; dir > 0 ? s < d2 : s > d2; s += dir * 2.4) for (const sg of [-1, 1]) post(o, x + sg * 0.7, s, y - 0.1, Math.max(0.075, 0.0009 * s));
+  // the platform and the shack on it, its door to the spur
+  const PS = 5.6, dc = de + dir * 0.2;
+  for (const rr of [-1, 1]) boards(pl, x - PS / 2, dc + rr * PS / 4, y, x + PS / 2, dc + rr * PS / 4, y, PS / 2 + 0.05, Math.max(0.17, 0.0028 * dc) * dk, w.seed, 610 + rr, 0, 0.02, null, x0);
+  for (const ex of [-1, 1]) for (const ed of [-1, 1]) post(o, x + ex * PS * 0.46, dc + ed * PS * 0.46, y - 0.1, Math.max(0.09, 0.001 * dc));
+  const s0 = Math.max(0.14, 0.0055 * dc) * dk, wall = PLANK[Math.floor(rng() * 3)], rusty = rng() < 0.6;
+  // (its front, with the door, faces the line when the spur comes from the line's side)
+  yield* box(o, x + 0.3, y, dc + dir * 0.6, 4.2, 3.6, 2.3, dir > 0 ? 0 : Math.PI, wall, rusty ? RUST : TIN, {
+    s: s0, rh: 0.9, night, salt: w.shackSeed, rng,
+    win: (a, b, face, len) => (face === 0 && Math.abs(a - 0.45) * len < 0.45 && b < 0.85 ? 2 : (face === 0 || face === 1) && Math.abs(a - 0.8) * len < 0.4 && b > 0.4 && b < 0.75 ? 1 : 0),
+    roofFn: (a, b, tone) => { const c = rusty ? mix3(TIN, RUST, 0.4 + 0.5 * noise1(a * 9, w.shackSeed)) : TIN; return mul3(c, tone * ((Math.floor(a * 15) & 1) ? 0.85 : 1)); },
+  });
+  put(o, x + 1.6, y + 3.4, -(dc + dir * 0.9), 0.08, 0.5, 0.08, 0.14, 0.13, 0.13, 1, 0, 0, 0, 1, KIND.BUILDING);   // the stovepipe
+  if (night) lampAt(o, x - 1.4, y + 2.1, -(dc - dir * 1.4), 0.1, LAMP);
+  // a pirogue tied up beside the platform; crawfish traps stacked on it
+  boat(o, f, x + 0.5, dc + dir * (PS / 2 + 1.3), 0.06, rng, 'pirogue', false);
+  for (let k = 0; k < 3; k++) put(o, x - PS * 0.35 + k * 0.5, y + 0.25, -(dc - dir * PS * 0.32), 0.24, 0.22, 0.24, 0.32, 0.3, 0.26, 1, 0, 0, 0, 1, KIND.OTHER);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1158,6 +1616,7 @@ function* sites(ctx, out, W, dLo, dHi, night) {
     const s = siteOf(W, i);
     if (!s || s.d < dLo || s.d >= dHi) continue;
     if (s.wx + 30 < ctx.x0 || s.wx - 30 > ctx.x0 + ctx.length) continue;
+    if (s.type === 'camp' && walkNear(W, s.wx, s.d, 20)) continue;
     if (s.type === 'shack' || s.type === 'camp') yield* stiltShack(ctx, out, W, s, night, s.type === 'camp');
     else if (s.type === 'houseboat') yield* houseboat(ctx, out, W, s, night);
     else if (s.type === 'bait') yield* baitShop(ctx, out, W, s, night);
@@ -2073,6 +2532,10 @@ function* near(ctx, emit) {
   out.limit = ctx.count * 0.72;
   {
     const night = lightsOn(ctx);
+    // (the boardwalks and the moss set pieces first: the allowance must never cut them off part-drawn)
+    yield* boardwalks(ctx, out, W, night);
+    yield* mossTrees(ctx, out, W, ctx.zNear, ctx.zFar);
+    yield* leaners(ctx, out, W, ctx.zNear, ctx.zFar);
     yield* sites(ctx, out, W, ctx.zNear, ctx.zFar, night);
     yield* hiSites(ctx, out, W, ctx.zNear, ctx.zFar, night);
     yield* riverBoats(ctx, out, W, ctx.zNear, ctx.zFar, night);
@@ -2160,4 +2623,4 @@ export const bayouBiome = {
   sky: { stars: 1.05, deep: 0.3 },
   generators: { trackside, near, mid, far },
 };
-export const _debug = { world, xAt, heightAt, sectOf, clumpOf, siteOf, hiSiteOf, steamerOf, towOf, edgeTree, oakOf, SECLEN };
+export const _debug = { world, xAt, heightAt, sectOf, clumpOf, siteOf, hiSiteOf, steamerOf, towOf, edgeTree, oakOf, walkOf, walkD, spurEnd, mossTreeOf, leanOf, SECLEN };

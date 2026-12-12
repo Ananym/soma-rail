@@ -91,7 +91,7 @@
 // and plant near enough answers the beat in one of four groups, a kind's trees split between two
 // groups half a cycle apart, so neighbours swell in turn); the close woods carry an understory at
 // the eye. Geese fly in skeins low over the lake with a steady wing beat, within 84 m of the line
-// (they are carried at about 0.7 of the train's speed, so in view for some fourteen seconds at
+// (they are carried at about half the train's speed since December 2026, once 0.7, so in view for some fourteen seconds at
 // 100 km/h, and their chunk must outlast them); the bald eagle soars at
 // the eye's height over the water, beating its wings slowly now and then.
 import { hashInts, hashString, makeRng, noise1, noise2, fbm2 } from '../rng.js';
@@ -3009,7 +3009,7 @@ function skeinOf(W, i) {
     if (fc.dir < 0 && r() < 0.7) fc = flightCell(fc.wx + FLY_CELL);
     const kind = r();
     const pair = kind < 0.25, high = kind > 0.82;
-    // (a steady flier is carried at about 0.7 of the train's speed, so a skein going the train's way
+    // (a steady flier was carried at about 0.7 of the train's speed, now about half, so a skein going the train's way
     // stays in view a long while: all of it must keep within 84 m of the track, the arms included,
     // or its chunk is gone before it has left the window)
     const d = 54 + 16 * r();

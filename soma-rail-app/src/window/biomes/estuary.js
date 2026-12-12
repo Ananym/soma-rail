@@ -15,6 +15,17 @@
 // along the far bank in stretches. Far off: a low dark shore, a strip of hills and a sodium murk
 // over the towns on the horizon.
 //
+// The industry is in three ranks. In front, in stretches along the line (about one 1250 m cell in
+// two), works stand on made ground on the marsh 60 to 290 m out (nearWorks): a low pipe rack at
+// their front with steam vents on it, and behind it a row of units with marsh between some of them,
+// assembled from the plant pieces (tank farms in their bunds with stairs spiralling up the tanks,
+// process columns with platforms and ladders, banded chimneys, sawtooth sheds, silos with their
+// conveyor gallery, a substation, one flare). Behind those on the far bank the set pieces, now
+// fuller (a second rank of columns, a tank farm and banded chimneys at the refinery, gantries in the
+// container yard, a substation by the power station, a tank farm and sheds at the gasworks), and in
+// most of the gaps between set pieces a smaller works from the same plant pieces (infill), set in
+// the gap's middle so that water and marsh still open out between works.
+//
 // It must not read as a second night city: no street grid, no towers of lit windows, no neon. Most
 // of any frame is sky, water and mud; the industry is a low frieze with a few tall things.
 //
@@ -36,11 +47,25 @@
 // takes down to the deep blue of the reflected sky (and the haze colour at the horizon: the
 // afterglow), which also passes for wet mud in the dark.
 //
-// THE BEAT. Lights answer the kick (lightsOnKick): the flares are the star, built big, their glow on
-// the smoke above them a light too. Rows of lamps strung along x (perimeter roads, the quay, the
-// jetty head, the far-bank road, the pipe racks, crane booms seen one crane after the next) are
-// MOVE.CHASE, a wave running along the line. Plumes, steam and flare smoke MOVE.VAPOUR. Warning
-// lights and buoys are plain lights (they twinkle with the treble). Reeds and marsh grass MOVE.SWAY,
+// THE BEAT. Lights answer the kick (lightsOnKick). The things that pulse in shape, all from the
+// shader's existing motion classes:
+//   flares   a flame of eight tongues (skirt, lobes, middle, tall tip, a lick downwind, side
+//            tongues), each a pair of opaque light splats in its own chorus group, so on each beat
+//            a different three or four tongues swell and the flame changes outline: fat and low,
+//            leaning, tall and thin. Drawn by day too.
+//   plumes   from the mouth of a cooling tower or chimney, a train of eight puffs answering the
+//            beat (towers: grove groups, on the kick; chimneys: chorus groups, on the hats), the
+//            groups counted down the train (climb) so the swelling run steps up the plume beat by
+//            beat; above it the billowing VAPOUR body.
+//   vents    steam puffs on short stacks along the pipe racks, a chorus group per vent counted
+//            along x: a run of three or four neighbouring vents puffs, and the run moves on.
+//   red      warning lights (warnLight: chimneys, tall columns, tower rims, crane tops, gasholders)
+//            are chorus lights, counted down a chimney so the blink climbs it, and along a quay by
+//            world x so it runs from crane to crane.
+// Rows of lamps strung along x (perimeter roads, the quay, the jetty head, the far-bank road, the
+// pipe racks, conveyor galleries, crane booms seen one crane after the next) are MOVE.CHASE, a
+// wave running along the line. Plume bodies and flare smoke MOVE.VAPOUR. Buoys and the other
+// lamps are plain lights (they swell on the kick). Reeds and marsh grass MOVE.SWAY,
 // patches of sea lavender in flower chorus groups (eight, by world cell: a few answer each beat),
 // scrub and the few trees grove groups (a pair two apart per kind, neighbours alternating by world
 // hash), birds MOVE.FLASH, ships and rigid machines MOVE.STILL. The land and the structures' steel
@@ -51,6 +76,9 @@
 // and the hulk sit in world cells drawn from world hashes, so a thing cut by a chunk or band border
 // is drawn identically on both sides. A set piece is drawn by the band its anchor distance falls in,
 // with a wide band margin, so it is never cut at a band border. Only the ground fill uses ctx.rng.
+// Budget: the mid and far bands draw their cheap things first and the works last under an
+// allowance (66% and 60% of the count), the rest for the ground fill; surfaces coarsen with the
+// budget (fineK), and past 2 to 4 km stairs, rails, platforms and rack bents are left out.
 //
 // Surreal dials (all 0 at level 0):
 //   scale     cooling towers and chimneys of impossible height, their plumes joining the clouds
@@ -62,7 +90,7 @@ import { hashInts, hashString, makeRng, noise1, noise2 } from '../rng.js';
 import { makeTerrain } from '../terrain.js';
 import {
   KIND, MOVE, makeOut, worldSeed, worldRng, worldHash, cellsAround, groundY, detail, shade, jitter,
-  mul3, mix3, smooth, clamp, lerp, strut, quatXTo, quatYaw, overheadLine, fence, house, grove,
+  mul3, mix3, smooth, clamp, lerp, strut, quatXTo, quatYaw, quatRoll, overheadLine, fence, house, grove,
   swayBlob, swayStrut, chorus,
 } from './kit.js';
 
@@ -112,6 +140,16 @@ const C = {
   reed: [0.46, 0.4, 0.27],
   reedHead: [0.36, 0.29, 0.2],
   grassTuft: [0.5, 0.46, 0.32],      // cord grass gone to straw: pale against the purslane
+  bandRed: [0.52, 0.11, 0.08],       // a chimney's warning bands
+  bandWhite: [0.72, 0.72, 0.7],
+  tankGreen: [0.25, 0.31, 0.25],
+  insul: [0.56, 0.57, 0.6],          // aluminium cladding on lagged pipes and columns
+  rust: [0.32, 0.19, 0.12],
+  shed: [0.3, 0.32, 0.34],           // profiled steel sheeting
+  shedRoof: [0.2, 0.21, 0.23],
+  bund: [0.22, 0.23, 0.18],          // the grassed earth wall round a tank farm
+  steam: [0.78, 0.78, 0.8],
+  silo: [0.5, 0.5, 0.48],
 };
 const SODIUM = [1.0, 0.6, 0.24];
 const SODIUM2 = [1.0, 0.7, 0.36];
@@ -237,10 +275,13 @@ function mirrorOut(out) {
     if (!kept || h < 0.05) return kept;
     const yy = LV - h;
     if (kind === KIND.LIGHT) {
-      out(x, yy, z, sx * 1.05, sy * 1.2, sz, r, g, b, o * 0.55, -qx, qy, -qz, qw, KIND.LIGHT, mv);
+      // (a chorus splat is drawn opaque whatever its opacity, so a flame tongue's or a blinking
+      // warning light's image would shine as bright as the thing: its image is a plain light)
+      const mi = (mv & 15) === MOVE.CHORUS ? 0 : mv;
+      out(x, yy, z, sx * 1.05, sy * 1.2, sz, r, g, b, o * 0.55, -qx, qy, -qz, qw, KIND.LIGHT, mi);
       if (o > 0.5) {
         const st = Math.min(h * 0.5, sy * 7);
-        out(x, LV - h * 1.2, z, sx * 0.85, st, sz, r, g, b, 0.22, 0, 0, 0, 1, KIND.LIGHT, mv);
+        out(x, LV - h * 1.2, z, sx * 0.85, st, sz, r, g, b, 0.22, 0, 0, 0, 1, KIND.LIGHT, mi);
       }
     } else {
       const l = 0.3 * r + 0.55 * g + 0.15 * b, k = 0.72;
@@ -249,7 +290,7 @@ function mirrorOut(out) {
     }
     return kept;
   };
-  m.due = out.due; m.left = () => out.left(); m.ctx = out.ctx; m.density = out.density; m.detailK = out.detailK;
+  m.due = out.due; m.left = () => out.left(); m.ctx = out.ctx; m.density = out.density; m.full = out.full; m.detailK = out.detailK;
   Object.defineProperty(m, 'n', { get: () => out.n });
   Object.defineProperty(m, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
   m.q = (x, y, z, sx, sy, sz, c, o, q, kind) => m(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, kind);
@@ -264,7 +305,7 @@ function withMove(out, move) {
   let m = byMove.get(move);
   if (m) return m;
   m = (x, y, z, sx, sy, sz, r, g, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, mv = 0) => out(x, y, z, sx, sy, sz, r, g, b, o, qx, qy, qz, qw, kind, mv || move);
-  m.due = out.due; m.left = () => out.left(); m.ctx = out.ctx; m.density = out.density; m.detailK = out.detailK;
+  m.due = out.due; m.left = () => out.left(); m.ctx = out.ctx; m.density = out.density; m.full = out.full; m.detailK = out.detailK;
   Object.defineProperty(m, 'n', { get: () => out.n });
   Object.defineProperty(m, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
   m.q = (x, y, z, sx, sy, sz, c, o, q, kind) => m(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, kind);
@@ -274,8 +315,14 @@ function withMove(out, move) {
 const near = (ctx, x, half) => x + half > -10 && x - half < ctx.length + 10;
 // The radius of structural steel at distance d (a line at any range).
 const steelR = (out, d) => Math.max(0.06, 0.00055 * d / Math.sqrt(Math.min(1, out.density)));
+// How finely surfaces are drawn: 1 at the default budget, falling with the budget below it. A band
+// whose default count is over kit's NOMINAL (mid's is about 1.57 times it, far's 1.3) sets
+// out.full to that ratio, so that halving the budget halves its works' splats; capping the plain
+// density at 1 there left 300k drawing four fifths of 600k's works in half the count, and the
+// allowance cut them off part drawn.
+const fineK = (out) => Math.min(1, out.density / (out.full || 1));
 // A surface splat size for shells at distance d.
-const shellS = (out, d, k = 1) => Math.max(0.25, 0.0016 * d * k / Math.sqrt(Math.min(1, out.density)));
+const shellS = (out, d, k = 1) => Math.max(0.25, 0.0016 * d * k / Math.sqrt(fineK(out)));
 
 // ---------------------------------------------------------------------------------------------
 // The ground: a fill over a band from surface(), drawn as opaque discs (marsh, dry mud, banks) and
@@ -370,18 +417,27 @@ function* pieces(ctx, out, W, Ls, dLo, dHi) {
     else if (P.type === 'power') yield* powerStation(ctx, m, W, Ls, P);
     else yield* jetty(ctx, m, W, Ls, P);
   }
+  // the smaller works in the gaps between them
+  for (const { i } of cellsAround(ctx, PCELL, 1900)) {
+    const F = infillAt(W, i);
+    if (!F || (F.d < PSPLIT) !== (dLo < PSPLIT)) continue;
+    if (!near(ctx, F.wx - ctx.x0, F.w / 2 + 500)) continue;
+    yield* infill(ctx, m, W, Ls, F);
+  }
 }
 
 // A flat pad of made ground under a works: dark, opaque, over the far bank's own ground.
-function* pad(ctx, out, cx, d0, w, dep, y) {
+function* pad(ctx, out, cx, d0, w, dep, y, col = C.farLand) {
   const rng = ctx.rng;     // (only for the colour: never the caller's world rng, which every chunk must draw alike)
-  const s = Math.max(2, 0.006 * (d0 + dep / 2));
+  // (coarser at a low budget, like everything else: unscaled, the pads under a power station and
+  // its neighbouring works were a quarter of a mid chunk's whole allowance at 300k)
+  const s = Math.max(2, 0.006 * (d0 + dep / 2)) / Math.sqrt(fineK(out));
   const nx = Math.max(2, Math.round(w / (s * 1.6))), nd = Math.max(1, Math.round(dep / (s * 1.2)));
   for (let a = 0; a < nx; a++) {
     const x = cx - w / 2 + (a + 0.5) * w / nx;
     if (x < -s || x > ctx.length + s) continue;
     for (let b = 0; b < nd; b++) {
-      const c = jitter(C.farLand, rng, 0.15);
+      const c = jitter(col, rng, 0.15);
       out(x, y, -(d0 + (b + 0.5) * dep / nd), w / nx * 0.75, 0.2, dep / nd * 0.7, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
     }
     if (out.due()) yield;
@@ -418,13 +474,15 @@ function* workLamps(ctx, out, seed, cx, d, w, dep, y0, H, n, Ls) {
 }
 // A vertical cylinder shell (a column, a tank, a chimney): rings of splats round most of its
 // circumference (so it holds at the sides of a pass), shaded with the afterglow on its +x limb.
-//   rad(f) gives the radius at height fraction f. paint(f, th) -> null or [colour, opacity] lays a
-//   light over the shell (sodium on the foot).
+//   rad(f) gives the radius at height fraction f. col is a colour or a function of f (a chimney's
+//   bands). paint(f, th) -> null or [colour, opacity] lays a light over the shell (sodium on the foot).
 function* shell(ctx, out, x, y0, d, H, rad, col, rim, s, paint, kind = KIND.BUILDING) {
   const rings = Math.max(3, Math.round(H / (s * 1.5)));
   const A0 = -0.3 * Math.PI, A1 = 1.3 * Math.PI;
+  const colF = typeof col === 'function' ? col : null;
   for (let i = 0; i < rings; i++) {
     const f = (i + 0.5) / rings, R = rad(f), y = y0 + f * H;
+    if (colF) col = colF(f);
     const nA = Math.max(4, Math.round((A1 - A0) * R / (s * 1.5)));
     for (let a = 0; a < nA; a++) {
       const th = A0 + (a + 0.5) / nA * (A1 - A0);
@@ -454,72 +512,181 @@ function* coolingTowers(ctx, out, W, Ls, P) {
   yield* lampRow(ctx, out, P.wx - 75 * n - 60, P.wx + 75 * n + 60, P.d - 95, y0, 10, 38, SODIUM, Ls, 31);
   for (let k = 0; k < n; k++) {
     const row = k % 2, wx = P.wx + (Math.floor(k / 2) - (Math.ceil(n / 2) - 1) / 2) * 150 + row * 75, d = P.d + row * 130;
-    const x = wx - ctx.x0, H = (110 + 30 * r()) * tall, Rb = 46 + 6 * r(), Rw = Rb * 0.6, Rt = Rw * 1.1;
+    const H = (110 + 30 * r()) * tall, Rb = 46 + 6 * r();
     const plume = r() < 0.75;
     const sd = r();
-    if (!near(ctx, x, Rb + 300)) continue;
-    const rad = (f) => (f < 0.78 ? lerp(Rb, Rw, Math.pow(f / 0.78, 0.75)) : lerp(Rw, Rt, (f - 0.78) / 0.22));
-    if (near(ctx, x, Rb + 5)) {
-      // the shell, and the legs' dark gap at the foot
-      yield* shell(ctx, out, x, y0, d, H, rad, C.concrete, C.concreteRim, s,
-        Ls.on ? (f) => (f < 0.22 ? [LIT_PAINT, 0.3 * (1 - f / 0.22)] : null) : null);
-      for (const o of [-0.45, 0, 0.45]) if (Ls.on) glowPoint(out, x + o * Rb, y0 + 4, d - Rb - 6, SODIUM, lampR(d), 0.12);
-      if (Ls.on) for (const o of [-0.7, 0.7]) glowPoint(out, x + o * Rt, y0 + H + 1.5, d - Rt * 0.5, RED, lampR(d) * 1.5, 0.16);
-    }
-    if (plume) yield* plumeOf(ctx, out, W, Ls, x, y0 + H, d, Rt, H, sd, tall);
+    yield* coolingTower(ctx, out, W, Ls, wx - ctx.x0, y0, d, H, Rb, plume, sd, tall, s, k);
   }
 }
-// A plume from a tower's mouth: puffs rising and spreading as they lean downwind (VAPOUR), the
-// lower part lit warm from below by the works' lights (a faint light over the pale vapour).
-function* plumeOf(ctx, out, W, Ls, x, y, d, R, H, sd, tall = 1) {
+// One hyperboloid tower: the shell with sodium on its foot, lamps under the legs, red lights on
+// the rim (they blink as a chorus, each tower's pair in its own group: a row of towers answers in
+// turn), and its plume, whose heart pulses up it on the kick (plumeOf).
+function* coolingTower(ctx, out, W, Ls, x, y0, d, H, Rb, plume, sd, tall, s, k = 0) {
+  const Rw = Rb * 0.6, Rt = Rw * 1.1;
+  if (!near(ctx, x, Rb + 300)) return;
+  const rad = (f) => (f < 0.78 ? lerp(Rb, Rw, Math.pow(f / 0.78, 0.75)) : lerp(Rw, Rt, (f - 0.78) / 0.22));
+  if (near(ctx, x, Rb + 5)) {
+    // the shell, and the legs' dark gap at the foot
+    yield* shell(ctx, out, x, y0, d, H, rad, C.concrete, C.concreteRim, s,
+      Ls.on ? (f) => (f < 0.22 ? [LIT_PAINT, 0.3 * (1 - f / 0.22)] : null) : null);
+    for (const o of [-0.45, 0, 0.45]) if (Ls.on) glowPoint(out, x + o * Rb, y0 + 4, d - Rb - 6, SODIUM, lampR(d), 0.12);
+    if (Ls.on) for (const o of [-0.7, 0.7]) warnLight(out, x + o * Rt, y0 + H + 1.5, d - Rt * 0.5, lampR(d) * 1.5, (k * 3) & 7);
+  }
+  if (plume) yield* plumeOf(ctx, out, W, Ls, x, y0 + H, d, Rt, H, sd, tall);
+}
+// A red aircraft-warning light that blinks as one of the eight chorus groups g: a bright opaque
+// core that swells by half again and lifts a little on its beat (and by a third on every kick, as
+// all lights do), and a soft translucent halo that only takes the kick (a chorus splat is drawn
+// opaque, so the halo cannot be one).
+function warnLight(out, x, y, d, r, g) {
+  L(out, x, y, d, r, r, r, RED, 1, chorus(g));
+  L(out, x, y, d + 0.1, r * 4, r * 4, r * 1.5, RED, 0.12);
+}
+// The group of the k-th thing counted up a column (a puff of a plume, a warning light up a
+// chimney, a vent along a rack) among n beat groups, so that the ones answering the beat appear
+// to climb. The shader lights group g on beat t when fract(g / n + 0.382 t) <= 0.4: a run of
+// neighbouring groups whose start steps back by 0.382 n groups a beat. Counting the groups DOWN
+// the column (puff k in group -k mod n) turns that into a run of neighbouring puffs that steps UP
+// the column, by about three puffs a beat in a chorus of eight and one or two in a grove of four.
+// (Counted up, the same run falls.) Tabulated for beats 0..7 in the working notes.
+const climb = (k, n) => (((-k) % n) + n) % n;
+
+// A plume from a tower's mouth or a chimney: a body of puffs rising and spreading as they lean
+// downwind (VAPOUR: it billows and never answers the beat), the lower part lit warm from below by
+// the works' lights (a faint light over the pale vapour), and, from the mouth up to where the body
+// begins, a train of eight puffs that do answer the beat. A splat has one motion class, so the
+// billow and the beat live in different puffs. pulse: 'grove' (each puff swells by 42%, hops and
+// brightens on the kick, one or two groups of four at a time; translucent), 'chorus' (swells by
+// 55% and rises on the hats, three or four groups of eight; the shader draws a chorus splat
+// opaque), or null (the old plume, all body). Puff k from the mouth takes group climb(k, n), so
+// the answering puffs step up the train beat by beat: a pulse travelling up the plume.
+function* plumeOf(ctx, out, W, Ls, x, y, d, R, H, sd, tall = 1, pulse = 'grove', col = C.plume, op = 1) {
   const r = makeRng(hashInts(Math.floor(x + ctx.x0), Math.floor(d), 77));
   const n = Math.max(18, Math.round(70 * Math.sqrt(tall) * Math.sqrt(Math.min(1, out.density))));
   const drift = W.wind * (0.8 + 0.6 * sd) * (tall > 1 ? 0.5 : 1);
   const rise = H * (1.4 + 0.8 * sd) * (tall > 1 ? 1.6 : 1);
+  // the beating column's puffs, from the mouth up: each a little bigger than the one below and
+  // stacked about one and a half of their radii apart, so each stays a lump of its own
+  const np = 8, cR = [], cY = [];
+  for (let k = 0, yy = 0; k < np; k++) {
+    const rad = R * (0.36 + 0.42 * k / (np - 1)) * Math.sqrt(tall);
+    yy += k ? 0.68 * (cR[k - 1] + rad) : rad * 0.9;
+    cR.push(rad); cY.push(yy);
+  }
+  const fEnd = pulse ? cY[np - 1] / (rise * 0.85) : 0;
   for (let i = 0; i < n; i++) {
     const f = Math.pow((i + r()) / n, 0.8);
     const py = y + R * 0.2 + f * rise * (1 - 0.35 * f);
     const px = x + drift * f * f * rise * 1.3 + (r() - 0.5) * R * (0.6 + 1.6 * f);
     const rad = R * (0.75 + 1.8 * f) * (0.7 + 0.5 * r()) * Math.sqrt(tall);
     const pd = d + (r() - 0.5) * R * (0.8 + f);
-    const g = 0.85 + 0.2 * r();
-    out(px, py, -pd, rad, rad * 0.75, rad * 0.6, C.plume[0] * g, C.plume[1] * g, C.plume[2] * g, (0.6 - 0.42 * f) * (0.7 + 0.3 * r()), 0, 0, 0, 1, KIND.OTHER, MOVE.VAPOUR);
+    const g = 0.85 + 0.2 * r(), o = (0.6 - 0.42 * f) * (0.7 + 0.3 * r());
+    // (with a beating column the body starts where the column ends, so the column's puffs stand
+    // against the sky and their swelling changes the plume's outline)
+    const thin = pulse ? smooth(fEnd * 0.7, fEnd * 1.2, f) : 1;
+    if (thin > 0.02) out(px, py, -pd, rad, rad * 0.75, rad * 0.6, col[0] * g, col[1] * g, col[2] * g, thin * op * o, 0, 0, 0, 1, KIND.OTHER, MOVE.VAPOUR);
     // (lit from below: the works' sodium on the underside of the lower plume)
-    if (Ls.on && f < 0.6) L(out, px, py - rad * 0.25, pd - rad * 0.3, rad * 0.9, rad * 0.55, rad * 0.5, LIT_PAINT, 0.13 * (1 - f / 0.6), MOVE.VAPOUR);
+    if (Ls.on && f < 0.6 && thin > 0.02) L(out, px, py - rad * 0.25, pd - rad * 0.3, rad * 0.9, rad * 0.55, rad * 0.5, LIT_PAINT, 0.13 * (1 - f / 0.6) * thin, MOVE.VAPOUR);
     if (out.due()) yield;
+  }
+  if (!pulse) return;
+  // the beating column: eight puffs from the mouth to where the billowing body takes over, a
+  // little to either side in turn so each one makes a lump of the outline, each a lit top over a
+  // shadowed underside (the shader brightens a darker thing more, so the shadow shows the beat).
+  // (Inside the body, the first version's swelling puffs changed 3% of the plume's pixels from
+  // beat to beat; standing clear of it as a train, 8 to 13%.)
+  const ch = pulse === 'chorus', ng = ch ? 8 : 4;
+  for (let k = 0; k < np; k++) {
+    const u = k / (np - 1), rad = cR[k], py = y + R * 0.15 + cY[k], f = cY[k] / rise;
+    const px = x + drift * f * f * rise * 1.3 + (k % 2 ? 1 : -1) * rad * 0.3 + (r() - 0.5) * R * 0.1;
+    const g = (ch ? 0.98 : 1.02) + 0.06 * r(), sh = 0.72;
+    const mv = ch ? chorus(climb(k, ng)) : grove(climb(k, ng)), o = ch ? 1 : op * (0.85 - 0.25 * u);
+    out(px, py - rad * 0.28, -(d - R * 0.1), rad * 0.85, rad * 0.5, rad * 0.6, col[0] * g * sh, col[1] * g * sh, col[2] * g * sh, o, 0, 0, 0, 1, KIND.OTHER, mv);
+    out(px, py + rad * 0.12, -(d - R * 0.2), rad * 0.9, rad * 0.62, rad * 0.6, col[0] * g, col[1] * g, col[2] * g, o, 0, 0, 0, 1, KIND.OTHER, mv);
+    if (Ls.on && k < 5) L(out, px, py - rad * 0.4, d - R * 0.2 - rad * 0.5, rad * 0.8, rad * 0.4, rad * 0.4, LIT_PAINT, 0.12, MOVE.VAPOUR);
   }
 }
 
 // ---- Flare stack ----------------------------------------------------------------------------
-// A tall thin derrick (three legs closing in) with a real flame at its tip: a hot core, an orange
-// body leaning downwind, a wide glow, and the glow on the smoke above it. All the flame's parts are
-// lights (they pulse on the kick) and billow (VAPOUR).
+// A tall thin derrick (three legs closing in, a platform under the tip) with a real flame at its
+// tip that changes SHAPE with the music. The flame is built from three kinds of light:
+//   - a hot core at the tip, a plain light: the whole flame's heart swells on the kick
+//     (lightsOnKick), with a translucent body round it that billows (VAPOUR, no beat);
+//   - eight tongues, each a chorus group of its own (FLAME_TONGUES below): a low skirt, two lobes
+//     of the body, a mid tongue, a tall tip, a tip licking downwind and a side tongue either side.
+//     On each hat the shader swells a run of three or four neighbouring groups by 55% and lifts
+//     them by a third of their height, a different run each beat, so the flame is fat and low on
+//     one beat (skirt, lobes, sides), tall on the next (mid tongue, tip), leaning and licking
+//     downwind on the next. The tongues are opaque (the shader draws a chorus splat so);
+//   - by night a wide glow (VAPOUR) and the glow on the smoke above, on the stack's head and on the
+//     ground under it (plain lights, which swell on the kick).
+// By day the flame burns too (it is a light and ignores the tint), without its glows.
+// x (downwind, times the wind's sign), y above the stack's tip, w and h (half sizes), tilt
+// (radians, + leans downwind), heat (0 orange, 1 yellow-white): all in units of the flame's size.
+// The groups are dealt so that each beat's run (0-3, 5-0, 2-5, 7-2, 4-6, 1-3, 6-0, 3-5) makes a
+// different silhouette (the working notes show beats 0 to 3).
+const FLAME_TONGUES = [
+  [7, 0.0, 1.4, 2.7, 1.1, 0.0, 0.85],    // a low wide skirt at the tip
+  [1, -0.9, 2.8, 1.35, 2.3, -0.12, 0.7], // the body: its upwind lobe
+  [5, 0.9, 2.6, 1.35, 2.1, 0.12, 0.7],   // the body: its downwind lobe
+  [2, 0.4, 6.8, 1.05, 3.0, 0.15, 0.5],   // the mid tongue
+  [4, 1.0, 11.8, 0.62, 3.3, 0.18, 0.25], // the tall tip
+  [6, 3.6, 9.6, 0.55, 2.8, 0.75, 0.12],  // a tip licking downwind
+  [0, -2.6, 4.4, 0.55, 2.1, -0.55, 0.35],// a side tongue upwind
+  [3, 2.8, 4.8, 0.55, 2.3, 0.6, 0.35],   // a side tongue downwind
+];
 function* flareStack(ctx, out, W, Ls, x, y0, d, H, rng, dz) {
   const sr = steelR(out, d);
-  const legR = 4;
+  const legR = Math.max(3, H * 0.045);
+  // (every random number first: the caller's rng is a world one, drawn alike in every chunk)
+  const logic = (ctx.dials.logic || 0) > 0.1 && rng() < 0.75;
+  const hot = logic ? SURREAL_FLAME[Math.floor(rng() * SURREAL_FLAME.length)] : FLAME;
+  const core = logic ? [1, 1, 1].map((v, i) => Math.min(1, 0.6 + 0.4 * hot[i])) : FLAMEC;
+  const sm = [rng(), rng(), rng(), rng(), rng(), rng(), rng(), rng(), rng()];
   for (let k = 0; k < 3; k++) {
     const a = k * 2.1 + 0.4;
     strut(out, x + Math.cos(a) * legR, y0, -(d + Math.sin(a) * legR), x, y0 + H, -d, sr, C.steel, 6);
   }
   strut(out, x, y0, -d, x, y0 + H + 2, -d, sr * 0.8, C.steel, 6);
-  if (!Ls.on && Ls.night < 0.1) return;
-  const logic = (ctx.dials.logic || 0) > 0.1 && rng() < 0.75;
-  const hot = logic ? SURREAL_FLAME[Math.floor(rng() * SURREAL_FLAME.length)] : FLAME;
-  const core = logic ? [1, 1, 1].map((v, i) => Math.min(1, 0.6 + 0.4 * hot[i])) : FLAMEC;
-  const k = Math.max(1.4, 0.0017 * d);       // never smaller than a few pixels
-  const top = y0 + H + 2, lean = W.wind;
-  L(out, x, top + 2 * k, d, 1.6 * k, 3 * k, 1.6 * k, core, 1, MOVE.VAPOUR);
-  for (let i = 0; i < 6; i++) {
-    const f = (i + 0.5) / 6;
-    L(out, x + lean * f * f * 7 * k, top + 3 * k + f * 14 * k, d, (3.2 - 1.8 * f) * k, 3.4 * k, 2.4 * k, hot, 0.85 - 0.4 * f, MOVE.VAPOUR);
+  // the platform under the tip, a ring, and the ladder's cage up one leg
+  for (let a = 0; a < 6; a++) {
+    const a0 = a / 6 * Math.PI * 2, a1 = (a + 1) / 6 * Math.PI * 2, pr = 2.2;
+    strut(out, x + Math.cos(a0) * pr, y0 + H - 3, -(d + Math.sin(a0) * pr), x + Math.cos(a1) * pr, y0 + H - 3, -(d + Math.sin(a1) * pr), sr * 0.7, C.steel, 1);
   }
-  L(out, x + lean * 3 * k, top + 8 * k, d + 1, 16 * k, 20 * k, 8 * k, hot, 0.16, MOVE.VAPOUR);
-  L(out, x + lean * 6 * k, top + 14 * k, d + 2, 46 * k, 40 * k, 20 * k, hot, 0.05, MOVE.VAPOUR);
-  // smoke above, dark, with the flame's glow on its underside
+  const k = Math.max(1.4, 0.0017 * d);       // never smaller than a few pixels
+  const top = y0 + H + 2, lean = W.wind, night = Ls.on || Ls.night >= 0.1;
+  // the core, the flame's steady body (opaque, it swells on the kick with the core) and round them
+  // by night a billowing translucent body
+  L(out, x, top + 1.6 * k, d - 0.3, 1.2 * k, 2.2 * k, 1.2 * k, core, 1);
+  const bc = mix3(hot, core, 0.45);
+  L(out, x + lean * 0.5 * k, top + 4.4 * k, d + 0.2, 1.9 * k, 3.6 * k, 1.5 * k, bc, 1);
+  if (night) {
+    for (let i = 0; i < 4; i++) {
+      const f = (i + 0.5) / 4;
+      L(out, x + lean * f * f * 6 * k, top + 3 * k + f * 11 * k, d + 0.4, (3.4 - 1.6 * f) * k, 3.6 * k, 2.4 * k, hot, 0.45 - 0.25 * f, MOVE.VAPOUR);
+    }
+  }
+  // the tongues: each a chorus group, a broad piece and a narrower one carried on up its tilt
+  for (const [g, tx, ty, tw0, th, tilt, heat] of FLAME_TONGUES) {
+    const tw = tw0 * 1.6, c = mix3(hot, core, heat), cTip = mix3(hot, core, heat * 0.4);
+    const ang = -tilt * lean, q = quatRoll(ang), sa = Math.sin(-ang), ca = Math.cos(ang);
+    const px = x + tx * lean * k, py = top + ty * k;
+    out(px, py, -d, tw * k, th * k, tw * 0.8 * k, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.LIGHT, chorus(g));
+    const up = th * 1.1 * k;
+    out(px + sa * up, py + ca * up, -d, tw * 0.55 * k, th * 0.7 * k, tw * 0.5 * k, cTip[0], cTip[1], cTip[2], 1, q[0], q[1], q[2], q[3], KIND.LIGHT, chorus(g));
+  }
+  if (night) {
+    L(out, x + lean * 3 * k, top + 8 * k, d + 1, 16 * k, 20 * k, 8 * k, hot, 0.12, MOVE.VAPOUR);
+    L(out, x + lean * 6 * k, top + 14 * k, d + 2, 46 * k, 40 * k, 20 * k, hot, 0.045, MOVE.VAPOUR);
+    // the flame's light on the stack's head and on the ground under it
+    for (let i = 0; i < 3; i++) L(out, x, top - (2 + i * 5) * k * 0.6, d - 0.5, 1.4 * k, 2.4 * k, 1.2 * k, hot, 0.2 - 0.05 * i);
+    L(out, x, y0 + 0.4, d - 2, Math.max(14, H * 0.35), 0.08, Math.max(10, H * 0.25), hot, 0.07);
+  }
+  // smoke above, dark, with the flame's glow on its underside (by night)
   for (let i = 0; i < 9; i++) {
-    const f = (i + rng()) / 9, py = top + 24 * k + f * 90 * k, px = x + lean * (10 + f * f * 120) * k, rad = (8 + 26 * f) * k;
+    const f = (i + sm[i]) / 9, py = top + 24 * k + f * 90 * k, px = x + lean * (10 + f * f * 120) * k, rad = (8 + 26 * f) * k;
     out(px, py, -(d + 3), rad, rad * 0.7, rad * 0.5, C.smoke[0], C.smoke[1], C.smoke[2], 0.35 * (1 - 0.6 * f), 0, 0, 0, 1, KIND.OTHER, MOVE.VAPOUR);
-    if (f < 0.55) L(out, px, py - rad * 0.3, d + 1, rad * 0.9, rad * 0.55, rad * 0.4, hot, 0.12 * (1 - f / 0.55), MOVE.VAPOUR);
+    if (night && f < 0.55) L(out, px, py - rad * 0.3, d + 1, rad * 0.9, rad * 0.55, rad * 0.4, hot, 0.12 * (1 - f / 0.55), MOVE.VAPOUR);
   }
   if (out.due()) yield;
 }
@@ -547,7 +714,7 @@ function* refinery(ctx, out, W, Ls, P) {
     if (out.due()) yield;
   }
   // process units: clusters of columns with platforms, a lamp on each platform
-  const units = 5 + Math.floor(r() * 5);
+  const units = 7 + Math.floor(r() * 5);
   for (let u = 0; u < units; u++) {
     const e = makeRng(hashInts(P.seed, 20, u));
     const ux = cx + (e() - 0.5) * Wd * 0.85, ud = d0 + (e() - 0.5) * 220;
@@ -582,22 +749,29 @@ function* refinery(ctx, out, W, Ls, P) {
     for (const o of [-0.6, 0.6]) strut(out, x + o * R, y0, -(d - R * 0.5), x + o * R * 0.8, y0 + 4 + R * 0.5, -(d - R * 0.5), sr, C.steel, 2);
     if (Ls.on) glowPoint(out, x, y0 + 2.5, d - R - 2, SODIUM, lampR(d), 0.14);
   }
-  // low storage tanks at the back
-  const nt = 3 + Math.floor(r() * 4);
-  for (let k = 0; k < nt; k++) {
-    const r = makeRng(hashInts(P.seed, 23, k));
-    const R = 18 + 14 * r(), x = cx + (k - nt / 2) * 80 + (r() - 0.5) * 20, d = d0 + 200 + 40 * r(), H = 14 + 6 * r(), lit = r() < 0.6;
-    if (!near(ctx, x, R)) continue;
-    yield* shell(ctx, out, x, y0, d, H, () => R, C.tankPale, C.concreteRim, s * 1.2, null);
-    if (Ls.on && lit) glowPoint(out, x - R * 0.6, y0 + H + 1, d - R * 0.8, WHITE, lampR(d) * 0.8, 0.1);
-  }
+  // (the counts drawn first, the flares drawn next: where a mid chunk's allowance runs out at a low
+  // budget, it is the back of the works that goes, never the flame)
+  const nt = 3 + Math.floor(r() * 4), tfx = cx + (r() - 0.5) * Wd * 0.2, units2 = 3 + Math.floor(r() * 4);
+  const nch = 1 + (r() < 0.5 ? 1 : 0), nf = 1 + (r() < 0.5 ? 1 : 0);
   // flare stacks: one or two, tall, at the side of the works
-  const nf = 1 + (r() < 0.5 ? 1 : 0);
   for (let k = 0; k < nf; k++) {
     const r = makeRng(hashInts(P.seed, 24, k));
     const x = cx + (k ? -1 : 1) * Wd * (0.42 + 0.08 * r()), d = d0 + 40 + 100 * r(), H = 100 + 35 * r();
     if (!near(ctx, x, 500)) continue;
     yield* flareStack(ctx, out, W, Ls, x, y0, d, H, r);
+  }
+  // the tank farm at the back, in its bund, over most of the works' length
+  yield* tankFarm(ctx, out, tfx, d0 + 170, nt * 80 + 120, 170, y0, Ls, hashInts(P.seed, 23), s * 1.2, sr);
+  // a second rank of process units behind the first, lower, and a banded chimney or two over the
+  // furnaces, their plumes pulsing up them
+  for (let u = 0; u < units2; u++) {
+    const e = makeRng(hashInts(P.seed, 25, u));
+    yield* columnUnit(ctx, out, cx + (e() - 0.5) * Wd * 0.9, d0 + 110 + 40 * e(), y0, Ls, hashInts(P.seed, 26, u), s, sr, 1.1);
+  }
+  for (let k = 0; k < nch; k++) {
+    const e = makeRng(hashInts(P.seed, 27, k));
+    const x = cx + (e() - 0.5) * Wd * 0.6, H = 90 + 40 * e();
+    yield* chimney(ctx, out, W, Ls, x, y0, d0 + 60 + 60 * e(), H, H * 0.05, H * 0.035, s, true, e() < 0.8, k * 3);
   }
 }
 function* sphere(ctx, out, x, y, d, R, s) {
@@ -656,6 +830,16 @@ function* port(ctx, out, W, Ls, P) {
         }
       }
     }
+    // a yard gantry straddling the block's rows: legs at the front and back of the block, a girder
+    // across them, the trolley's cab with its lamps
+    const gx = bx - 30 + 62 * r(), gOn = r() < 0.6, gH = y0 + 3 + tiers * 2.6 + 5, ga = bd - 5, gb = bd + rows * 14 - 7;
+    if (gOn) {
+      const gc = [0.42, 0.34, 0.12];
+      for (const o of [-6, 6]) for (const gd of [ga, gb]) strut(out, gx + o, y0, -gd, gx + o, gH, -gd, sr, gc, 3);
+      for (const o of [-6, 6]) strut(out, gx + o, gH, -ga, gx + o, gH, -gb, sr * 1.2, gc, 3);
+      out(gx, gH - 1, -(ga + (gb - ga) * 0.4), 3, 1.4, 2.5, gc[0], gc[1], gc[2], 1, 0, 0, 0, 1, KIND.BUILDING, STILL);
+      if (Ls.on) { for (const o of [-6, 6]) glowPoint(out, gx + o, gH - 1.5, ga - 0.5, WHITE, lampR(bd) * 0.8, 0.12); warnLight(out, gx, gH + 1, ga, lampR(bd), (b * 3) & 7); }
+    }
     if (out.due()) yield;
   }
   // cranes along the quay
@@ -703,8 +887,11 @@ function* crane(ctx, out, x, y0, d, up, walk, Ls) {
   out(x, bY + 3, -(d + gd + 8), 7, 3, 6, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.BUILDING, STILL);
   if (Ls.on || walk) {
     const rr = lampR(d);
-    glowPoint(out, x, top + 1, d + 4, RED, rr * 1.2, 0.15);
-    glowPoint(out, tip[0], tip[1] + 1, tip[2], RED, rr * 1.1, 0.15);
+    // (the red lights blink as a chorus: the A-frame's and the boom tip's in groups four apart, so
+    // they take turns, and each crane by its place along the quay)
+    const cg = ((Math.round((x + ctx.x0) / 23) % 8) + 8) % 8;
+    warnLight(out, x, top + 1, d + 4, rr * 1.2, cg);
+    warnLight(out, tip[0], tip[1] + 1, tip[2], rr * 1.1, (cg + 4) & 7);
     // lamps along the boom (they chase, crane after crane), and floods under it onto the ship
     for (let k = 1; k <= 6; k++) {
       const f = k / 7;
@@ -823,8 +1010,19 @@ function* gasworks(ctx, out, W, Ls, P) {
     const r = makeRng(hashInts(P.seed, 40, k));
     const R = 32 + 12 * r(), H = (46 + 22 * r()) * (1 + 1.5 * (ctx.dials.scale || 0) * (k === 1 ? 1 : 0));
     const x = P.wx - ctx.x0 + (k - (n - 1) / 2) * 150, d = P.d + (k % 2) * 40;
-    const bh = H * (0.2 + 0.72 * r()), lit = r() < 0.7;
-    if (!near(ctx, x, R + 4)) continue;
+    const bf = 0.2 + 0.72 * r(), lit = r() < 0.7;
+    yield* gasholder(ctx, out, Ls, x, d, R, H, bf, lit, y0, sr, s, k);
+  }
+  // the works' tanks and a sawtooth shed beside the holders
+  yield* tankFarm(ctx, out, P.wx - ctx.x0 + 75 * n + 90, P.d + 10, 160, 120, y0, Ls, hashInts(P.seed, 41), s, sr);
+  yield* sawShed(ctx, out, P.wx - ctx.x0 - 75 * n - 90, P.d - 30, 110, 40, 10, y0, Ls, s, sr, hashInts(P.seed, 42));
+}
+// One gasholder at (x, d): R its radius, H the frame's height, bf how far up its travel the bell
+// stands (0..1 of H). Its two red lights blink as a chorus pair.
+function* gasholder(ctx, out, Ls, x, d, R, H, bf, lit, y0, sr, s, k = 0) {
+  {
+    const bh = H * bf;
+    if (!near(ctx, x, R + 4)) return;
     const cols = 16, levels = 3 + Math.floor(H / 32), col = mix3(C.steel, C.steelRim, 0.2);
     for (let c = 0; c < cols; c++) {
       const a = (c / cols) * Math.PI * 2, front = Math.sin(a) > -0.2;
@@ -853,8 +1051,8 @@ function* gasworks(ctx, out, W, Ls, P) {
       Ls.on && lit ? (f) => (f < 0.3 ? [LIT_PAINT, 0.22 * (1 - f / 0.3)] : null) : null);
     yield* shell(ctx, out, x, y0 + bh, d, Math.max(2.5, R * 0.1), (f) => (R - 2.5) * Math.sqrt(1 - 0.75 * f * f), [0.3, 0.33, 0.3], C.concreteRim, s, null);
     if (Ls.on) {
-      glowPoint(out, x - R * 0.7, y0 + H + 2.5, d - R * 0.7, RED, lampR(d) * 1.2, 0.14);
-      glowPoint(out, x + R * 0.7, y0 + H + 2.5, d - R * 0.7, RED, lampR(d) * 1.2, 0.14);
+      warnLight(out, x - R * 0.7, y0 + H + 2.5, d - R * 0.7, lampR(d) * 1.2, (2 * k) & 7);
+      warnLight(out, x + R * 0.7, y0 + H + 2.5, d - R * 0.7, lampR(d) * 1.2, (2 * k + 4) & 7);
       if (lit) for (const o of [-0.5, 0.4]) glowPoint(out, x + o * R, y0 + 4, d - R - 4, SODIUM, lampR(d), 0.14);
     }
     if (out.due()) yield;
@@ -900,11 +1098,16 @@ function* powerStation(ctx, out, W, Ls, P) {
   for (let k = 0; k < nch; k++) {
     const x = cx + hallW * 0.15 + (k - (nch - 1) / 2) * 45, dd = d + 120, H = (170 + 40 * hashInts(P.seed, 51, k) / 4294967296) * tall, Rb = 9, Rt = 6.5;
     if (near(ctx, x, 12)) {
-      yield* shell(ctx, out, x, y0, dd, H, (f) => lerp(Rb, Rt, f), C.concrete, C.concreteRim, s, null);
-      if (Ls.on) for (let lv = 1; lv <= 4; lv++) for (const o of [-1, 1]) glowPoint(out, x + o * lerp(Rb, Rt, lv / 4), y0 + H * lv / 4 - 2, dd - 3, RED, lampR(dd), 0.14);
+      // banded red and white at the top; six levels of red lights, each level a chorus group counted
+      // down the stack, so on each beat the lit ones are a little higher up it than the beat before
+      const band = (f) => (f < 0.8 ? C.concrete : (Math.floor((f - 0.8) / 0.05) % 2 ? C.bandWhite : C.bandRed));
+      yield* shell(ctx, out, x, y0, dd, H, (f) => lerp(Rb, Rt, f), band, C.concreteRim, s, null);
+      if (Ls.on) for (let lv = 1; lv <= 6; lv++) for (const o of [-1, 1]) warnLight(out, x + o * lerp(Rb, Rt, lv / 6), y0 + H * lv / 6 - 2, dd - 3, lampR(dd), climb(lv + k * 2, 8));
     }
     if (k === 0 && plumeOn) yield* plumeOf(ctx, out, W, Ls, x, y0 + H, dd, Rt * 2.2, H * 0.35, plumeU, tall);
   }
+  // the switchyard in front of the hall, where the pylon lines leave
+  yield* substation(ctx, out, cx - hallW * 0.3, d - 100, 120, y0, Ls, s, steelR(out, d), hashInts(P.seed, 52));
 }
 
 // ---- Jetty and tanker -----------------------------------------------------------------------
@@ -934,14 +1137,441 @@ function* jetty(ctx, out, W, Ls, P) {
   yield* ship(ctx, out, sx, dh - 32, 'tanker', Ls, hashInts(P.seed, 60), sl);
   // the tank farm ashore
   yield* pad(ctx, out, cx, cf + 30, nt * 70 + 80, 260, y1 - 0.1);
-  for (let k = 0; k < nt; k++) {
-    const e = makeRng(hashInts(P.seed, 61, k));
-    const R = 16 + 12 * e(), x = cx + (k - (nt - 1) / 2) * 70, dd = cf + 120 + (k % 2) * 70, H = 13 + 7 * e(), lit = e() < 0.5;
-    if (!near(ctx, x, R)) continue;
-    yield* shell(ctx, out, x, y1, dd, H, () => R, C.tankPale, C.concreteRim, s * 1.1, null);
-    if (Ls.on && lit) glowPoint(out, x, y1 + H + 1, dd - R, WHITE, lampR(dd) * 0.8, 0.1);
-  }
+  yield* tankFarm(ctx, out, cx, cf + 70, nt * 70 + 60, 190, y1, Ls, hashInts(P.seed, 61), s * 1.1, sr);
   if (flare) yield* flareStack(ctx, out, W, Ls, cx + hw * 0.6 + 60, y1, cf + 220, fH, makeRng(hashInts(P.seed, 62)));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plant: the pieces a works is assembled from, drawn at any distance. They make up the works
+// along the line (nearWorks, 60 to 290 m out) and the smaller works filling the gaps between the
+// set pieces on the far bank (infill), and they fill out the set pieces themselves. Everything is
+// placed from the caller's world seed, so every chunk draws a thing alike and keeps its own part.
+// ---------------------------------------------------------------------------------------------
+// The surface splat size for plant at distance d: about 4 px at close range (shellS's 2 px would
+// cost 4 times the splats on a tank at 150 m), shellS's size from the mid band on.
+const plantS = (out, d) => Math.max(0.4, (d < 600 ? 0.0042 : 0.0016) * d) / Math.sqrt(fineK(out));
+
+// A storage tank: a shell, a shallow cone roof (or a floating roof: none), a stair spiralling up
+// the face toward the line with its handrail, a rail round the rim, a lamp at the stair head.
+function* tank(ctx, out, x, y0, d, R, H, col, s, sr, Ls, lit, cone) {
+  if (!near(ctx, x, R + 3)) return;
+  // (by night a floodlight on the bund lights the foot of the face toward the line)
+  yield* shell(ctx, out, x, y0, d, H, () => R, col, C.concreteRim, s,
+    Ls.on && lit ? (f, th) => (f < 0.45 && Math.sin(th) > 0.2 ? [LIT_PAINT, 0.2 * (1 - f / 0.45) * Math.sin(th)] : null) : null);
+  if (cone) yield* shell(ctx, out, x, y0 + H, d, Math.max(0.8, R * 0.14), (f) => R * (1 - 0.8 * f), mul3(col, 0.82), C.concreteRim, s, null);
+  // the stair: from the foot at the +x side, round the front, to the top at the -x side (none past
+  // 2 km at the default budget, nearer at a low one: there a whole tank is a few pixels, and its
+  // stair and rail were most of its splats)
+  const nst = d < 2000 * fineK(out) ? Math.max(6, Math.round(H / 1.6)) : 0, Rs = R + 0.5;
+  for (let i = 0; i < nst; i++) {
+    const a0 = 0.12 * Math.PI + (i / nst) * 0.85 * Math.PI, a1 = 0.12 * Math.PI + ((i + 1) / nst) * 0.85 * Math.PI;
+    const ya = y0 + (i / nst) * H, yb = y0 + ((i + 1) / nst) * H;
+    strut(out, x + Math.cos(a0) * Rs, ya, -(d - Math.sin(a0) * Rs), x + Math.cos(a1) * Rs, yb, -(d - Math.sin(a1) * Rs), sr * 1.2, C.steel, 1);
+    strut(out, x + Math.cos(a0) * Rs, ya + 1.1, -(d - Math.sin(a0) * Rs), x + Math.cos(a1) * Rs, yb + 1.1, -(d - Math.sin(a1) * Rs), sr * 0.6, C.steel, 1);
+  }
+  // the rim rail over the front half
+  for (let a = 0; a < (nst ? 6 : 0); a++) {
+    const a0 = a / 6 * Math.PI, a1 = (a + 1) / 6 * Math.PI;
+    strut(out, x + Math.cos(a0) * R, y0 + H + 1, -(d - Math.sin(a0) * R), x + Math.cos(a1) * R, y0 + H + 1, -(d - Math.sin(a1) * R), sr * 0.6, C.steel, 1);
+  }
+  if (Ls.on && lit) glowPoint(out, x + Math.cos(0.97 * Math.PI) * Rs, y0 + H + 2, d - Math.sin(0.97 * Math.PI) * Rs, WHITE, lampR(d) * 0.8, 0.12);
+  if (out.due()) yield;
+}
+// A tank farm: rows of tanks inside a bund (a low grassed earth wall round the whole farm, to hold
+// a spill), lamps along the bund's front. w along x, dep in depth, front at d0.
+function* tankFarm(ctx, out, cx, d0, w, dep, y0, Ls, seed, s, sr) {
+  const r = makeRng(seed);
+  const R = 7 + 7 * r(), gap = 5 + 4 * r(), per = Math.max(1, Math.floor((w - 10) / (2 * R + gap)));
+  // (past 3 km the rows behind the first are hidden by it from a bank 3 m up: one row)
+  const rows = d0 > 3000 ? 1 : Math.max(1, Math.min(3, Math.floor((dep - 10) / (2 * R + gap))));
+  const tone = r(), cone = r() < 0.6;
+  const base = tone < 0.45 ? C.tankPale : tone < 0.75 ? C.tankGreen : mix3(C.tankPale, C.rust, 0.25);
+  // the bund: front and both ends (the back is never seen), 1.8 m of dark grassed earth
+  const bs = Math.max(s, 0.8), bh = 1.8;
+  for (let x = cx - w / 2; x < cx + w / 2; x += bs * 1.4) if (x > -bs && x < ctx.length + bs) out(x, y0 + bh * 0.5, -d0, bs, bh * 0.5, bs * 0.8, C.bund[0], C.bund[1], C.bund[2], 1, 0, 0, 0, 1, KIND.GROUND);
+  for (const e of [-1, 1]) { const x = cx + e * w / 2; if (near(ctx, x, 2)) for (let dd = d0; dd < d0 + dep; dd += bs * 1.4) out(x, y0 + bh * 0.5, -dd, bs * 0.8, bh * 0.5, bs, C.bund[0] * 0.85, C.bund[1] * 0.85, C.bund[2] * 0.85, 1, 0, 0, 0, 1, KIND.GROUND); }
+  if (out.due()) yield;
+  for (let j = 0; j < rows; j++) for (let i = 0; i < per; i++) {
+    const e = makeRng(hashInts(seed, 7, j, i));
+    const x = cx - w / 2 + 5 + R + i * (2 * R + gap) + (j % 2) * (R * 0.5), d = d0 + 5 + R + j * (2 * R + gap);
+    const H = R * (0.8 + 0.6 * e()), col = jitter(base, e, 0.08), lit = e() < 0.6;
+    if (x + R > cx + w / 2) continue;
+    yield* tank(ctx, out, x, y0, d, R, H, col, s, sr, Ls, lit, cone);
+  }
+  yield* lampRow(ctx, out, ctx.x0 + cx - w / 2, ctx.x0 + cx + w / 2, d0 - 4, y0, 8, 26, SODIUM, Ls, seed & 1023);
+}
+// A process unit: two to five columns (lagged in aluminium, or dark steel), each with platforms
+// ringed by rails every 8 to 12 m and small lamps on them, a ladder up its face, a red warning light
+// on the tall ones; beside them an open steel structure of three or four floors with lamps strung
+// along each walkway. ux at the unit's middle, ud its front.
+function* columnUnit(ctx, out, ux, ud, y0, Ls, seed, s, sr, hk = 1) {
+  const e = makeRng(seed);
+  const nc = 2 + Math.floor(e() * 4), floors = 3 + Math.floor(e() * 2), fh = 6, fw = nc * 9 + 6, fd = 10;
+  // the structure: legs at its corners and every 6 m along, beams at each floor, front and back
+  if (near(ctx, ux, fw / 2 + 4)) {
+    const fx = ux - fw / 2 - 4;
+    for (let xx = fx - fw / 2; xx <= fx + fw / 2 + 0.1; xx += fw / Math.round(fw / 6)) {
+      for (const dd of [ud, ud + fd]) strut(out, xx, y0, -dd, xx, y0 + floors * fh, -dd, sr, C.steel, floors);
+    }
+    for (let f = 1; f <= floors; f++) {
+      const y = y0 + f * fh;
+      for (const dd of [ud, ud + fd]) strut(out, fx - fw / 2, y, -dd, fx + fw / 2, y, -dd, sr, C.steel, Math.max(2, Math.round(fw / 6)));
+      strut(out, fx - fw / 2, y + 1.1, -ud, fx + fw / 2, y + 1.1, -ud, sr * 0.5, C.steel, Math.max(2, Math.round(fw / 6)));
+      // a vessel or an exchanger on some floors: a short horizontal drum
+      if (e() < 0.5) strut(out, fx - fw * 0.3, y + 1.2, -(ud + fd * 0.5), fx + fw * 0.1, y + 1.2, -(ud + fd * 0.5), 1.1, mix3(C.insul, C.steel, 0.4), 4, 1, KIND.BUILDING);
+      if (Ls.on) for (let xx = fx - fw / 2 + 2; xx < fx + fw / 2; xx += 4.5) if (hashInts(seed, 9, f, Math.round(xx)) % 10 < 7) L(out, xx, y + 2.2, ud - 0.3, lampR(ud) * 0.7, lampR(ud) * 0.7, lampR(ud) * 0.7, (f + Math.round(xx)) % 3 ? SODIUM2 : WHITE, 1);
+    }
+    if (out.due()) yield;
+  } else for (let f = 1; f <= floors; f++) e();
+  for (let c = 0; c < nc; c++) {
+    const r = makeRng(hashInts(seed, 21, c));
+    // (mostly squat, a few tall: a stand of tall pale columns read as a skyline of towers)
+    const x = ux + (c - (nc - 1) / 2) * 9 + (r() - 0.5) * 2, d = ud + 4 + r() * 10, H = (16 + 26 * Math.pow(r(), 1.8)) * hk, R = 1.3 + 1.6 * r();
+    const lag = r() < 0.45, col = lag ? C.insul : mix3(C.steel, C.steelRim, 0.2), g = Math.floor(r() * 8);
+    const p0 = 5 + 4 * r(), pstep = 8 + 4 * r(), lampU = r();
+    if (!near(ctx, x, R + 3)) continue;
+    yield* shell(ctx, out, x, y0, d, H, (f) => (f > 0.97 ? R * 0.8 : R), col, C.concreteRim, Math.min(s, R * 0.9), null);
+    // the ladder up its face
+    for (const o of [-0.35, 0.35]) strut(out, x + o, y0, -(d - R - 0.5), x + o, y0 + H, -(d - R - 0.5), sr * 0.5, C.steel, Math.max(2, Math.round(H / 8)));
+    // platforms: a ring at the deck and a rail a metre over it, round the front
+    let k = 0;
+    for (let pl = p0; pl < (d < 2500 * fineK(out) ? H - 2 : 0); pl += pstep, k++) {
+      for (let a = 0; a < 5; a++) {
+        const a0 = a / 5 * Math.PI, a1 = (a + 1) / 5 * Math.PI, pr = R + 1.3;
+        for (const yy of [pl, pl + 1.1]) strut(out, x + Math.cos(a0) * pr, y0 + yy, -(d - Math.sin(a0) * pr), x + Math.cos(a1) * pr, y0 + yy, -(d - Math.sin(a1) * pr), sr * (yy === pl ? 1 : 0.5), C.steel, 1);
+      }
+      if (Ls.on) for (const a of [0.3, 0.7]) glowPoint(out, x + Math.cos(a * Math.PI) * (R + 1.2), y0 + pl + 2, d - Math.sin(a * Math.PI) * (R + 1.2), (k + (a < 0.5 ? 0 : 1) + (lampU < 0.5 ? 0 : 1)) % 2 ? WHITE : SODIUM, lampR(d) * 0.75, 0.1);
+    }
+    if (Ls.on && H > 34) warnLight(out, x, y0 + H + 0.8, d, lampR(d) * 1.1, g);
+    if (out.due()) yield;
+  }
+}
+// A chimney: a tapering concrete or brick shell, its top third banded red and white, warning lights
+// at levels up it (each level a chorus group counted down the stack, so the blink climbs it), and a
+// plume whose heart pulses up it (plumeOf, on the hats: opaque little puffs in a translucent body).
+function* chimney(ctx, out, W, Ls, x, y0, d, H, Rb, Rt, s, banded, plume, k = 0) {
+  if (near(ctx, x, Rb + 2)) {
+    const col = banded ? (f) => (f < 0.66 ? C.concrete : (Math.floor((f - 0.66) / 0.068) % 2 ? C.bandWhite : C.bandRed)) : C.concrete;
+    yield* shell(ctx, out, x, y0, d, H, (f) => lerp(Rb, Rt, f), col, C.concreteRim, Math.min(s, Rt * 0.9), null);
+    if (Ls.on) {
+      const lv = Math.max(3, Math.min(6, Math.round(H / 25)));
+      for (let l = 0; l < lv; l++) {
+        const f = (l + 1) / lv, y = y0 + H * f - (l === lv - 1 ? 1.5 : 0), R = lerp(Rb, Rt, f) + 0.3;
+        for (const o of [-1, 0, 1]) warnLight(out, x + o * R * 0.9, y, d - R * (o ? 0.4 : 1), lampR(d) * 0.9, climb(l + k, 8));
+      }
+      glowPoint(out, x, y0 + 3, d - Rb - 3, SODIUM, lampR(d), 0.14);
+    }
+  }
+  if (plume) yield* plumeOf(ctx, out, W, Ls, x, y0 + H, d, Rt * 2.4, H * 0.5, (k * 0.37) % 1, 1, 'chorus', mix3(C.plume, C.smoke, 0.25), 0.9);
+}
+// A shed with a sawtooth roof: the ridges run away from the line, so the front gable is a row of
+// teeth (a slope rising along x, then the steep glazed face dropping back); a ridge strut along
+// each tooth's top gives the roof depth from the sides of a pass. By night the glazing glows.
+function* sawShed(ctx, out, cx, d, w, dep, h, y0, Ls, s, sr, seed) {
+  if (!near(ctx, cx, w / 2 + 2)) return;
+  const e = makeRng(seed);
+  const tw = 8 + 4 * e(), th = 2.6 + 1.4 * e(), nt = Math.max(2, Math.round(w / tw)), tW = w / nt;
+  const wall = jitter(C.shed, e, 0.1), xa = cx - w / 2;
+  const nu = Math.max(2, Math.round(w / (s * 1.4)));
+  for (let i = 0; i < nu; i++) {
+    const x = xa + (i + 0.5) * w / nu;
+    if (x < -s || x > ctx.length + s) continue;
+    const u = ((x - xa) % tW) / tW, top = h + th * u;
+    const nv = Math.max(2, Math.round(top / (s * 1.4)));
+    for (let j = 0; j < nv; j++) {
+      const y = (j + 0.5) * top / nv, roof = y > h, g = roof ? 0.75 : 0.9 + 0.12 * ((j % 3) === 0 ? 1 : 0);
+      const c = roof ? C.shedRoof : wall;
+      out(x, y0 + y, -d, w / nu * 0.72, top / nv * 0.72, s * 0.3, c[0] * g, c[1] * g, c[2] * g, 1, 0, 0, 0, 1, KIND.BUILDING);
+    }
+    if (out.due()) yield;
+  }
+  // the ends: plain walls, the +x one in the afterglow
+  for (const sg of [-1, 1]) yield* endFace(out, cx + sg * w / 2, y0, y0 + h, d, d + dep, s * 1.3, sg > 0 ? mix3(wall, C.concreteRim, 0.3) : mul3(wall, 0.7));
+  // ridges, and the glazing on each tooth's steep face
+  for (let t = 1; t <= nt; t++) {
+    const x = xa + t * tW;
+    if (!near(ctx, x, 2)) continue;
+    strut(out, x, y0 + h + th, -d, x, y0 + h + th, -(d + dep), sr, C.shedRoof, Math.max(2, Math.round(dep / 6)));
+    for (let k = 0; k < 3; k++) {
+      const dd = d + (k + 0.5) * dep / 3;
+      if (Ls.on) L(out, x - 0.2, y0 + h + th * 0.5, dd, 0.12, th * 0.35, dep / 6 * 0.8, WINDOW, 0.35);
+      else out(x - 0.2, y0 + h + th * 0.5, -dd, 0.12, th * 0.35, dep / 6 * 0.8, 0.16, 0.18, 0.22, 1, 0, 0, 0, 1, KIND.BUILDING);
+    }
+  }
+  // a roller door or two on the front, lit by a lamp over it
+  for (let k = 0; k < 2; k++) {
+    const x = xa + (0.25 + 0.5 * k) * w;
+    if (!near(ctx, x, 3)) continue;
+    yield* face(out, x - 2.6, x + 2.6, y0, y0 + 4.8, d - 0.2, Math.min(s, 0.9), [0.12, 0.12, 0.13]);
+    if (Ls.on) glowPoint(out, x, y0 + 5.4, d - 0.6, SODIUM2, lampR(d) * 0.8, 0.16);
+  }
+}
+// Silos in a row under a head house, and a conveyor in a clad gallery climbing to the head house
+// on trestles from the ground some way along the line; lamps along the gallery chase.
+function* silos(ctx, out, cx, d, y0, Ls, s, sr, seed, dir) {
+  const e = makeRng(seed);
+  const n = 3 + Math.floor(e() * 3), R = 4 + 1.6 * e(), H = 24 + 10 * e(), cl = 60 + 30 * e();
+  const xa = cx - (n - 1) * R, hh = 6;
+  for (let k = 0; k < n; k++) if (near(ctx, xa + k * 2 * R, R + 1)) yield* shell(ctx, out, xa + k * 2 * R, y0, d + R, H, (f) => (f < 0.08 ? R * (0.6 + 5 * f) : R), C.silo, C.concreteRim, Math.min(s, R * 0.6), null);
+  // the head house: a box along the top
+  if (near(ctx, cx, n * R + 2)) {
+    yield* face(out, xa - R, xa + (n - 1) * 2 * R + R, y0 + H, y0 + H + hh, d + 1, s, mul3(C.shed, 0.9));
+    if (Ls.on) for (let k = 0; k < n; k++) L(out, xa + k * 2 * R, y0 + H + hh * 0.5, d + 0.7, 0.6, 0.45, 0.1, WINDOW, 0.9);
+  }
+  // the gallery: from the ground at the far end up to the head house
+  const gx0 = cx + dir * (n * R + cl), gx1 = cx + dir * (n * R - 1), gy0 = y0 + 2, gy1 = y0 + H + hh * 0.5, gd = d + 2;
+  if (near(ctx, (gx0 + gx1) / 2, Math.abs(gx0 - gx1) / 2 + 3)) {
+    strut(out, gx0, gy0, -gd, gx1, gy1, -gd, 1.3, mul3(C.shed, 0.75), Math.max(4, Math.round(cl / 3)), 1, KIND.BUILDING);
+    strut(out, gx0, gy0 + 1.6, -gd, gx1, gy1 + 1.6, -gd, sr * 0.8, C.steel, Math.max(3, Math.round(cl / 8)));
+    for (let t = 0.2; t < 1; t += 0.2) {
+      const x = gx0 + (gx1 - gx0) * t, y = gy0 + (gy1 - gy0) * t;
+      for (const o of [-1.5, 1.5]) strut(out, x, y0, -(gd + o), x, y - 1.2, -gd, sr, C.steel, 2);
+    }
+    if (Ls.on) for (let t = 0.08; t < 1; t += 0.12) glowPoint(out, gx0 + (gx1 - gx0) * t, gy0 + (gy1 - gy0) * t - 1.6, gd - 1.6, SODIUM, lampR(d) * 0.7, 0.12, MOVE.CHASE);
+    if (out.due()) yield;
+  }
+}
+// A substation: two rows of portal gantries along x carrying the busbars, transformers between
+// them (dark boxes with pale bushings), a few lamps; where a pylon line comes to it, it ends here.
+function* substation(ctx, out, cx, d, w, y0, Ls, s, sr, seed) {
+  const e = makeRng(seed);
+  const n = Math.max(2, Math.round(w / 14)), xa = cx - (n - 1) * 7;
+  for (const dd of [d, d + 22]) {
+    for (let k = 0; k < n; k++) {
+      const x = xa + k * 14;
+      if (!near(ctx, x, 9)) continue;
+      for (const o of [-4, 4]) strut(out, x, y0, -(dd + o), x, y0 + 12, -(dd + o), sr, mul3(C.steelRim, 0.6), 3);
+      strut(out, x, y0 + 12, -(dd - 5), x, y0 + 12, -(dd + 5), sr, mul3(C.steelRim, 0.6), 2);
+    }
+    for (const o of [-3, 0, 3]) strut(out, Math.max(-5, xa), y0 + 11.3, -(dd + o), Math.min(ctx.length + 5, xa + (n - 1) * 14), y0 + 11.3, -(dd + o), Math.max(0.03, 0.0004 * d), [0.1, 0.1, 0.1], Math.max(2, Math.round((n - 1) * 14 / 6)), 0.9, KIND.WIRE);
+  }
+  for (let k = 0; k < Math.max(1, n >> 1); k++) {
+    const x = xa + 7 + k * 28, tr = 2.6 + e();
+    if (!near(ctx, x, 6)) continue;
+    yield* face(out, x - tr, x + tr, y0, y0 + tr * 1.5, d + 11, s, [0.16, 0.17, 0.16]);
+    for (const o of [-1, 0, 1]) strut(out, x + o * tr * 0.6, y0 + tr * 1.5, -(d + 11), x + o * tr * 0.6, y0 + tr * 1.5 + 2.2, -(d + 11), Math.max(0.12, sr), [0.6, 0.55, 0.5], 1, 1, KIND.BUILDING);
+    if (Ls.on) glowPoint(out, x, y0 + 6, d + 9, WHITE, lampR(d) * 0.8, 0.14);
+  }
+  if (out.due()) yield;
+}
+// A pipe rack along the line from xa to xb (world x) at distance d: portal bents every 8 m with
+// two tiers of pipes (lagged aluminium, rust, dark steel), lamps on every other bent (they chase,
+// a wave of light running along the rack), and steam vents on short stacks above the top tier,
+// each vent a chorus group counted down along x (climb), so the vents puff in turn: on each beat a
+// run of three or four neighbouring vents swells, and the run moves about three vents on along +x
+// (the train's way, 120 m a beat: much faster than the land scrolls) from one beat to the next.
+// The vents' small clouds are opaque (chorus); a wisp of vapour over each billows.
+function* pipeRack(ctx, out, xa, xb, d, y0, Ls, seed, sr, ventEvery = 40, lean = 1) {
+  const x0 = Math.max(xa - ctx.x0, -6), x1 = Math.min(xb - ctx.x0, ctx.length + 6);
+  if (x1 <= x0) return;
+  const pr = makeRng(seed);
+  // (kept low and thin: at 60 to 100 m a rack at eye height stands across the far bank's works, so
+  // the pipes are lines with sky between them, not a band)
+  const pipes = [];
+  for (let k = 0; k < 5; k++) {
+    const u = pr();
+    pipes.push({ y: k < 3 ? 5.0 : 7.4, o: k < 3 ? (k - 1) * 1.4 : (k - 3.5) * 2, r: k < 3 ? 0.13 + 0.17 * pr() : 0.1 + 0.08 * pr(), c: u < 0.45 ? C.insul : u < 0.75 ? C.rust : C.steel });
+  }
+  for (const p of pipes) {
+    // (a segment a few pixels long at any range: at 8 km, 2.2 m segments cost 1200 splats a rack)
+    const len = x1 - x0, n = Math.max(2, Math.round(len / Math.max(2.2, 0.006 * d)));
+    strut(out, x0, y0 + p.y + p.r, -(d + p.o), x1, y0 + p.y + p.r, -(d + p.o), p.r, p.c, n, 1, KIND.BUILDING);
+    if (out.due()) yield;
+  }
+  // (past 1.5 km only every third bent: at 8 m apart they were a solid fringe of sub-pixel struts)
+  const bs = d > 1500 ? 24 : 8;
+  for (let wx = Math.ceil(xa / bs) * bs; wx <= xb; wx += bs) {
+    const x = wx - ctx.x0;
+    if (x < -2 || x > ctx.length + 2) continue;
+    if (d < 4000) {
+      for (const o of [-2.2, 2.2]) strut(out, x, y0, -(d + o), x, y0 + 7.6, -(d + o), sr, C.steel, 2);
+      for (const yy of [5.0, 7.4]) strut(out, x, y0 + yy, -(d - 2.4), x, y0 + yy, -(d + 2.4), sr, C.steel, 1);
+    }
+    if (Ls.on) {
+      // a lamp on every other bent, chasing; and a walkway lamp under the lower tier on the rest
+      if ((wx / 8) % 2 === 0) { if (worldHash(ctx, 811, wx) < 0.85) glowPoint(out, x, y0 + 8.3, d - 2.6, worldHash(ctx, 812, wx) < 0.6 ? SODIUM : WHITE, lampR(d) * 0.85, 0.12, MOVE.CHASE); }
+      else if (worldHash(ctx, 817, wx) < 0.8) L(out, x, y0 + 4.6, d - 2.5, lampR(d) * 0.6, lampR(d) * 0.6, lampR(d) * 0.6, worldHash(ctx, 818, wx) < 0.5 ? SODIUM2 : WHITE, 1);
+    }
+    if (out.due()) yield;
+  }
+  // the vents: a short stack over the top tier and a column of steam puffs leaning downwind
+  for (let wx = Math.ceil(xa / ventEvery) * ventEvery; wx <= xb; wx += ventEvery) {
+    const h = worldHash(ctx, 813, wx), h2 = worldHash(ctx, 814, wx), x = wx - ctx.x0 + 3;
+    if (h > 0.7 || x < -8 || x > ctx.length + 8) continue;
+    const g = climb(Math.round(wx / ventEvery), 8), top = y0 + 7.4 + 2 + 3 * h2;
+    strut(out, x, y0 + 7.4, -d, x, top, -d, Math.max(0.12, sr), C.steel, 2);
+    const ps = Math.max(0.3, 0.005 * d);
+    for (let k = 0; k < 4; k++) {
+      const pz = ps * (1 + 0.5 * k), py = top + ps + k * ps * 2 + 0.12 * k * k * ps, gk = 0.92 - 0.05 * k;
+      out(x + lean * 0.45 * k * k * ps, py, -d, pz, pz * 0.8, pz * 0.8, C.steam[0] * gk, C.steam[1] * gk, C.steam[2] * gk, 1, 0, 0, 0, 1, KIND.OTHER, chorus(g));
+    }
+    out(x + lean * 4 * ps, top + 12 * ps, -d, ps * 3.5, ps * 2, ps * 2, C.steam[0], C.steam[1], C.steam[2], 0.22, 0, 0, 0, 1, KIND.OTHER, MOVE.VAPOUR);
+    if (Ls.on) L(out, x, top + ps * 3, d - ps, ps * 2, ps * 3, ps, LIT_PAINT, 0.1, MOVE.VAPOUR);
+  }
+}
+// A high mast of floodlights over a works: a tall pole and a crown of sodium lamps, and the pool
+// of their light on the ground. Plain lights (they swell on the kick).
+function floodMast(ctx, out, x, y0, d, H, sr, Ls) {
+  if (!near(ctx, x, 30)) return;
+  strut(out, x, y0, -d, x, y0 + H, -d, sr, C.steel, 3);
+  if (!Ls.on) return;
+  for (const o of [-1.6, 0, 1.6]) glowPoint(out, x + o, y0 + H, d - 0.5, SODIUM2, lampR(d), 0.14);
+  L(out, x, y0 + 0.4, d - 8, H * 0.8, 0.06, H * 0.5, SODIUM, 0.07);
+}
+
+// One unit of plant, U = { type, wx, w, d, seed } (wx its middle, d its front), at any distance.
+function* plantUnit(ctx, out, W, Ls, U, y0, s, sr) {
+  const x = U.wx - ctx.x0, e = makeRng(hashInts(U.seed, 3));
+  const a = e(), b = e(), c = e(), f = e();
+  if (U.type === 'tanks') yield* tankFarm(ctx, out, x, U.d, U.w, U.dep || 90, y0, Ls, hashInts(U.seed, 4), s, sr);
+  else if (U.type === 'columns') {
+    yield* columnUnit(ctx, out, x, U.d, y0, Ls, hashInts(U.seed, 5), s, sr, U.hk || 1);
+    if (U.w > 70) yield* columnUnit(ctx, out, x + U.w * 0.32, U.d + 25 + 20 * a, y0, Ls, hashInts(U.seed, 6), s, sr, (U.hk || 1) * 0.8);
+  } else if (U.type === 'chimney') {
+    const n = U.w > 40 ? 2 : 1;
+    for (let k = 0; k < n; k++) {
+      const H = (U.hc || 50) * (0.8 + 0.4 * (k ? b : a)), Rb = H * 0.055, Rt = Rb * 0.7;
+      yield* chimney(ctx, out, W, Ls, x + (k - (n - 1) / 2) * U.w * 0.6, y0, U.d + 10 + 12 * k, H, Rb, Rt, s, c < 0.75, k === 0 || f < 0.5, k + Math.floor(a * 8));
+    }
+  } else if (U.type === 'shed') yield* sawShed(ctx, out, x, U.d, U.w, 30 + 15 * a, 8 + 3 * b, y0, Ls, s, sr, hashInts(U.seed, 7));
+  else if (U.type === 'silos') yield* silos(ctx, out, x, U.d, y0, Ls, s, sr, hashInts(U.seed, 8), a < 0.5 ? 1 : -1);
+  else if (U.type === 'substation') yield* substation(ctx, out, x, U.d, U.w, y0, Ls, s, sr, hashInts(U.seed, 9));
+  else if (U.type === 'flare') yield* flareStack(ctx, out, W, Ls, x, y0, U.d + 20, U.hc || 45, makeRng(hashInts(U.seed, 10)));
+  else if (U.type === 'cooling') {
+    const n = 2 + Math.floor(a * 2);
+    for (let k = 0; k < n; k++) {
+      const r = makeRng(hashInts(U.seed, 11, k));
+      const H = 80 + 25 * r(), Rb = 32 + 6 * r(), sd = r(), plume = r() < 0.8;
+      yield* coolingTower(ctx, out, W, Ls, x + (k - (n - 1) / 2) * 95, y0, U.d + 40 + (k % 2) * 60, H, Rb, plume, sd, 1, shellS(out, U.d, 1.1), k + 2);
+    }
+  } else if (U.type === 'gasholder') yield* gasholder(ctx, out, Ls, x, U.d + 40, 26 + 8 * a, 40 + 16 * b, 0.3 + 0.6 * c, f < 0.7, y0, steelR(out, U.d), s, 0);
+}
+
+// ---- Works along the line --------------------------------------------------------------------
+// In stretches, works stand on made ground on the marsh between 60 and 290 m from the line, in
+// front of the far bank's: a pipe rack running along the line at their front (its lamps chasing,
+// its vents puffing in turn), and behind it a row of units with marsh between some of them: tank
+// farms in their bunds, process columns with a flare, banded chimneys, sawtooth sheds, silos with
+// their conveyor, a substation. Seen against the far bank's works they layer the skyline. One
+// works per 1250 m cell or none (about half), 300 to 620 m long, so that open marsh still runs
+// between them.
+const NWCELL = 1250;
+const NW_TYPES = ['tanks', 'columns', 'chimney', 'shed', 'silos', 'substation', 'tanks', 'columns', 'shed', 'flare'];
+const NW_W = { tanks: [100, 170], columns: [50, 95], chimney: [24, 60], shed: [70, 130], silos: [40, 60], substation: [50, 90], flare: [16, 20] };
+function nearWorksAt(W, i) {
+  if (!W.nearWorks) W.nearWorks = new Map();
+  let N = W.nearWorks.get(i);
+  if (N !== undefined) return N;
+  const r = makeRng(hashInts(W.ws, 800, i));
+  N = null;
+  const on = r(), len = 300 + 320 * r(), at = r(), rackD = 70 + 30 * r(), rackOn = r() < 0.85;
+  if (on < 0.6) {
+    const xa = (i + 0.06) * NWCELL + (NWCELL * 0.88 - len) * at, xb = xa + len;
+    const units = [];
+    let x = xa + 8 + 20 * r(), k = 0, flares = 0;
+    while (k < 8) {
+      let t = NW_TYPES[Math.floor(r() * NW_TYPES.length)];
+      if (t === 'flare' && flares++) t = 'columns';            // one flare to a works
+      const [w0, w1] = NW_W[t], w = w0 + (w1 - w0) * r();
+      const d = rackD + 14 + (t === 'tanks' ? 20 : t === 'chimney' || t === 'flare' ? 60 : 8) + 90 * r();
+      const skip = r() < 0.15;                    // now and then a stretch of marsh inside the works
+      const gap = 10 + 30 * r();
+      if (x + w > xb) break;
+      if (!skip) units.push({ type: t, wx: x + w / 2, w, d: Math.min(d, t === 'tanks' ? 170 : 230), dep: 70 + 40 * r(), hc: t === 'flare' ? 38 + 14 * r() : 40 + 30 * r(), hk: 0.8 + 0.4 * r(), seed: hashInts(W.ws, 801, i, k) });
+      x += w + gap; k++;
+    }
+    N = { i, xa, xb, rackD, rackOn, units, seed: hashInts(W.ws, 802, i) };
+  }
+  W.nearWorks.set(i, N);
+  if (W.nearWorks.size > 200) W.nearWorks.delete(W.nearWorks.keys().next().value);
+  return N;
+}
+// Is (wx, d) on a near works' made ground? (marsh tufts, scrub and birds keep off it)
+function onWorks(W, wx, d) {
+  const N = nearWorksAt(W, Math.floor(wx / NWCELL));
+  return !!N && wx > N.xa - 6 && wx < N.xb + 6 && d > N.rackD - 8 && d < 292;
+}
+function* nearWorks(ctx, out, W, Ls) {
+  const y0 = MARSH_Y + 0.15;
+  for (const { i } of cellsAround(ctx, NWCELL, 700)) {
+    const N = nearWorksAt(W, i);
+    if (!N || !near(ctx, (N.xa + N.xb) / 2 - ctx.x0, (N.xb - N.xa) / 2 + 160)) continue;
+    // the made ground: hard standing, a little paler than the marsh's dark
+    if (near(ctx, (N.xa + N.xb) / 2 - ctx.x0, (N.xb - N.xa) / 2 + 4)) yield* pad(ctx, out, (N.xa + N.xb) / 2 - ctx.x0, N.rackD - 8, N.xb - N.xa + 12, 292 - N.rackD, y0 - 0.12, [0.22, 0.22, 0.21]);
+    const dm = (N.rackD + 200) / 2, sr = steelR(out, N.rackD + 30);
+    if (N.rackOn) yield* pipeRack(ctx, out, N.xa, N.xb, N.rackD, y0, Ls, N.seed, steelR(out, N.rackD), 40, W.wind);
+    yield* lampRow(ctx, out, N.xa, N.xb, N.rackD - 6, y0, 7, 30, SODIUM, Ls, 815);
+    for (const U of N.units) {
+      if (!near(ctx, U.wx - ctx.x0, U.w / 2 + (U.type === 'chimney' || U.type === 'flare' ? 160 : 40))) continue;
+      yield* plantUnit(ctx, out, W, Ls, U, y0, plantS(out, U.d + 20), steelR(out, U.d));
+      // a pipe bridge from the rack back to the unit, at the rack's upper tier
+      if (N.rackOn && U.type !== 'flare' && near(ctx, U.wx - ctx.x0, 4)) {
+        const bx = U.wx - ctx.x0 - U.w * 0.3;
+        for (const o of [-0.9, 0.9]) strut(out, bx + o, y0 + 7.4 + 0.25, -(N.rackD + 2.4), bx + o, y0 + 7.4 + 0.25, -U.d, 0.22, C.insul, Math.max(2, Math.round((U.d - N.rackD) / 3)), 1, KIND.BUILDING);
+        for (let dd = N.rackD + 10; dd < U.d; dd += 10) strut(out, bx, y0, -dd, bx, y0 + 7.4, -dd, sr, C.steel, 2);
+      }
+    }
+    // floodlight masts over it
+    for (let wx = Math.ceil(N.xa / 110) * 110; wx < N.xb; wx += 110) floodMast(ctx, out, wx - ctx.x0 + 20, y0, dm + 40 * worldHash(ctx, 816, wx), 22, sr, Ls);
+    if (out.due()) yield;
+  }
+}
+
+// ---- Works filling the gaps on the far bank ----------------------------------------------------
+// Between neighbouring set pieces (or in a cell with none) a smaller works: a tank farm, a pair of
+// banded chimneys over a hall, two or three cooling towers, silos and a shed, a gasholder, a row of
+// sawtooth sheds and a chimney, a process unit and a flare. About four gaps in five get one, set in
+// the gap's middle and never more than its middle part, so the water and the far bank still open
+// out between works.
+const INFILL = ['tanks', 'chimneys', 'cooling', 'silos', 'gasholder', 'sheds', 'columns'];
+function pieceHalf(P) {
+  if (P.type === 'refinery') return (700 + 400 * P.u) / 2 + 60;
+  if (P.type === 'port') return (700 + 400 * P.u) / 2 + 40;
+  if (P.type === 'cooling') return 75 * Math.ceil((4 + Math.floor(makeRng(hashInts(P.seed, 1))() * 5)) / 2) + 70;
+  if (P.type === 'gas') return 250;
+  if (P.type === 'power') return 300;
+  return 270;
+}
+function infillAt(W, i) {
+  if (!W.infill) W.infill = new Map();
+  let F = W.infill.get(i);
+  if (F !== undefined) return F;
+  const r = makeRng(hashInts(W.ws, 520, i));
+  const on = r(), t = r(), dd = r(), ws = r(), at = r();
+  const P0 = piece(W, i), P1 = piece(W, i + 1);
+  // (an empty cell's own stretch belongs to the gap that starts in it, so two never overlap)
+  const a = P0 ? P0.wx + pieceHalf(P0) : (i + 0.05) * PCELL, b = P1 ? P1.wx - pieceHalf(P1) : (i + 1.05) * PCELL;
+  const gap = b - a;
+  F = null;
+  if (gap > 360 && on < 0.92) {
+    const w = Math.min(gap - 140, 300 + 380 * ws), wx = a + 70 + w / 2 + (gap - 140 - w) * at;
+    const cf = W.chF(wx);
+    F = { i, type: INFILL[Math.floor(t * INFILL.length)], wx, w, d: Math.min(cf + 70 + 240 * dd, 9000), cf, seed: hashInts(W.ws, 521, i) };
+  }
+  W.infill.set(i, F);
+  if (W.infill.size > 400) W.infill.delete(W.infill.keys().next().value);
+  return F;
+}
+function* infill(ctx, out, W, Ls, F) {
+  const y0 = LV + 0.9, x = F.wx - ctx.x0, s = shellS(out, F.d), sr = steelR(out, F.d), e = makeRng(hashInts(F.seed, 1));
+  const a = e(), b = e(), c = e();
+  yield* pad(ctx, out, x, F.d - 60, F.w + 60, 300, y0 - 0.1);
+  yield* lampRow(ctx, out, F.wx - F.w / 2, F.wx + F.w / 2, F.d - 64, y0, 8, 36, SODIUM, Ls, 36);
+  const U = (type, ox, w, dd, extra = {}) => ({ type, wx: F.wx + ox, w, d: F.d + dd, seed: hashInts(F.seed, 10, type.length, Math.round(ox)), ...extra });
+  const list = [];
+  const half = F.w / 2;
+  if (F.type === 'tanks') { list.push(U('tanks', -half * 0.3, F.w * 0.7, 0, { dep: 150 })); list.push(U('columns', half * 0.65, 60, 40)); }
+  else if (F.type === 'chimneys') { list.push(U('chimney', -half * 0.2, 60, 60, { hc: 120 + 50 * a })); list.push(U('shed', half * 0.45, F.w * 0.4, 10)); }
+  else if (F.type === 'cooling') { list.push(U('cooling', 0, F.w, 0)); }
+  else if (F.type === 'silos') { list.push(U('silos', -half * 0.4, 50, 20)); list.push(U('shed', half * 0.35, F.w * 0.45, 0)); list.push(U('tanks', half * 0.1, 120, 120, { dep: 100 })); }
+  else if (F.type === 'gasholder') { list.push(U('gasholder', -half * 0.3, 80, 0)); list.push(U('tanks', half * 0.45, F.w * 0.4, 30, { dep: 120 })); }
+  else if (F.type === 'sheds') { list.push(U('shed', -half * 0.45, F.w * 0.45, 0)); list.push(U('shed', half * 0.3, F.w * 0.35, 30)); list.push(U('chimney', half * 0.85, 30, 50, { hc: 70 + 40 * b })); }
+  else { list.push(U('columns', -half * 0.3, 90, 20, { hk: 1.4 })); list.push(U('flare', half * 0.6, 20, 80, { hc: 80 + 30 * c })); list.push(U('tanks', half * 0.25, F.w * 0.4, 140, { dep: 110 })); }
+  for (const u of list) {
+    if (!near(ctx, u.wx - ctx.x0, u.w / 2 + 400)) continue;
+    yield* plantUnit(ctx, out, W, Ls, u, y0, s, sr);
+  }
+  if (F.type !== 'cooling' && F.type !== 'gasholder') yield* pipeRack(ctx, out, F.wx - half, F.wx + half, F.d - 30, y0, Ls, hashInts(F.seed, 2), sr, 60, W.wind);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1088,7 +1718,7 @@ function* marshTufts(ctx, out, W, dLo, dHi, n) {
   for (let i = 0; i < n; i++) {
     const d = dLo + Math.pow(rng(), 1.6) * (dHi - dLo), x = rng() * ctx.length, wx = ctx.x0 + x;
     surface(W, wx, d);
-    if (S.t !== T.MARSH && S.t !== T.BANKMUD) continue;
+    if ((S.t !== T.MARSH && S.t !== T.BANKMUD) || (d > 50 && onWorks(W, wx, d))) continue;
     const h = (0.5 + 0.7 * rng()) * Math.max(1, d / 60), w = h * (0.5 + 0.5 * rng());
     // sea lavender in flower, in patches: each patch one of eight chorus groups (by its world
     // cell), so across the marsh a few patches answer each beat while the grass sways round them
@@ -1115,7 +1745,7 @@ function* scrub(ctx, out, W, dLo, dHi) {
     const x = wx - ctx.x0;
     if (x < 0 || x >= ctx.length) continue;
     surface(W, wx, d);
-    if (S.t !== T.MARSH) continue;
+    if (S.t !== T.MARSH || onWorks(W, wx, d)) continue;
     const kind = r() < 0.5 ? 0 : 1, g = kind + (worldHash(ctx, 661, i) < 0.5 ? 0 : 2);
     const H = 2.5 + 3 * r(), w = H * (0.9 + 0.6 * r());
     const col = kind ? [0.15, 0.19, 0.11] : [0.2, 0.2, 0.13];
@@ -1155,7 +1785,7 @@ function* birds(ctx, out, W, Ls, dLo, dHi) {
       if (x < 0 || x >= ctx.length) { r(); r(); continue; }
       surface(W, wx, d);
       // (waders wade: in the runnels and pools they stand dark against the sky in the water)
-      const ok = geese ? S.t === T.MARSH : (S.t === T.WET || S.t === T.BANKMUD || S.t === T.RUNNEL || S.t === T.POOL || S.t === T.CREEK);
+      const ok = (geese ? S.t === T.MARSH : (S.t === T.WET || S.t === T.BANKMUD || S.t === T.RUNNEL || S.t === T.POOL || S.t === T.CREEK)) && !onWorks(W, wx, d);
       if (!ok) { r(); r(); continue; }
       const y = S.y, dir = r() < 0.5 ? 1 : -1, peck = r() < 0.4;
       if (geese) {
@@ -1189,7 +1819,7 @@ function* hulks(ctx, out, W, dLo, dHi) {
     const wx = (i + 0.2 + 0.6 * r()) * 2600, me = W.marsh(wx), d = clamp(me + 25 + 60 * r(), dLo + 5, dHi - 5);
     if (d < me) continue;
     const x = wx - ctx.x0, len = 22 + 10 * r(), beam = 6, y = LV + 0.05;
-    if (!near(ctx, x, len)) continue;
+    if (!near(ctx, x, len) || onWorks(W, wx, d)) continue;
     const rr = Math.max(0.12, 0.0018 * d), yaw = (r() - 0.5) * 0.6;
     const ca = Math.cos(yaw), sa = Math.sin(yaw);
     const P = (lx, ld) => [x + lx * ca - ld * sa, d + lx * sa + ld * ca];
@@ -1332,6 +1962,11 @@ function* nearBand(ctx, emit) {
   out.limit = ctx.count * 0.45;
   yield* settlement(ctx, out, W, Ls);
   yield* pylons(ctx, out, W, 30, 300);
+  out.limit = ctx.count * 0.6;
+  yield* nearWorks(ctx, out, W, Ls);
+  // (what follows, the hulk, the birds, the scrub and the tufts, keeps about a tenth of the band
+  // whatever the works took, and the ground fill the rest)
+  out.limit = Math.min(ctx.count * 0.7, Math.max(out.n + ctx.count * 0.12, ctx.count * 0.45));
   yield* hulks(ctx, out, W, 30, 300);
   yield* birds(ctx, out, W, Ls, 34, 150);
   yield* scrub(ctx, out, W, 32, 260);
@@ -1342,15 +1977,18 @@ function* nearBand(ctx, emit) {
 
 function* mid(ctx, emit) {
   const out = makeOut(ctx, emit, { zMargin: 150 });     // (the band's margin in check-biomes: 5% of its far edge)
+  out.full = 1.55;                                        // (fineK: the density at the default budget)
   const W = world(ctx), Ls = lightState(ctx);
-  out.limit = ctx.count * 0.58;
-  yield* pieces(ctx, out, W, Ls, 300, 3000);
+  // (the cheap things that must never be cut first, then the works, the gap-fillers last: what
+  // overruns the allowance at a low budget is the least of the infill)
+  out.limit = ctx.count * 0.66;
   yield* shipsUnderWay(ctx, out, W, Ls, 300, 3000);
   yield* buoys(ctx, out, W, Ls, 300, 3000);
   yield* farBankLights(ctx, out, W, Ls, 300, 3000);
-  yield* farBankTrees(ctx, out, W, 300, 3000);
   yield* pylons(ctx, out, W, 300, 3000);
   yield* surrealMid(ctx, out, W, Ls);
+  yield* pieces(ctx, out, W, Ls, 300, 3000);
+  yield* farBankTrees(ctx, out, W, 300, 3000);
   out.limit = Infinity;
   yield* ground(ctx, out, W, Ls, { dNear: 300, dFar: 3000, power: 1.6, cover: 2.6 });
 }
@@ -1359,13 +1997,15 @@ function* mid(ctx, emit) {
 // 3 km, a far shore of low dark hills, strings of far lights, and the sodium murk of the towns.
 function* far(ctx, emit) {
   const out = makeOut(ctx, emit, { zMargin: 700 });
+  out.full = 1.3;
   const W = world(ctx), Ls = lightState(ctx), rng = ctx.rng;
-  out.limit = ctx.count * 0.55;
-  yield* pieces(ctx, out, W, Ls, 3000, 14000);
+  out.limit = ctx.count * 0.6;
   yield* shipsUnderWay(ctx, out, W, Ls, 3000, 14000);
   yield* buoys(ctx, out, W, Ls, 3000, 14000);
   yield* farBankLights(ctx, out, W, Ls, 3000, 14000);
-  // the hills: a low ridge line far off, dark, its crest a little lit by the afterglow
+  // the hills: a low ridge line far off, dark, its crest a little lit by the afterglow (before the
+  // works: where a chunk's works overrun the allowance at a low budget, a works loses its last
+  // part rather than the ridge a gap)
   const hillN = Math.round(1800 * Math.sqrt(out.density));
   for (let k = 0; k < hillN; k++) {
     const x = (k + rng()) / hillN * ctx.length, wx = ctx.x0 + x;
@@ -1397,6 +2037,7 @@ function* far(ctx, emit) {
       L(out, x, LV + w * 0.12, d, w, w * 0.18, 200, [1.0, 0.58, 0.3], 0.035);
     }
   }
+  yield* pieces(ctx, out, W, Ls, 3000, 14000);
   out.limit = Infinity;
   yield* ground(ctx, out, W, Ls, { dNear: 3000, dFar: 11000, power: 1.2, cover: 2.4 });
 }
@@ -1413,7 +2054,7 @@ function* surrealMid(ctx, out, W, Ls) {
     // (lifted first, then mirrored: her image lies deep under the marsh, seen only in the water)
     const mo = mirrorOut(out);
     const o = (x, yy, z, ...rest) => mo(x, yy + y, z, ...rest.slice(0, 11), rest[11] === KIND.LIGHT ? KIND.LIGHT : KIND.SURREAL, rest[12]);
-    o.due = out.due; o.density = out.density; o.ctx = ctx; o.left = () => out.left(); o.detailK = out.detailK;
+    o.due = out.due; o.density = out.density; o.full = out.full; o.ctx = ctx; o.left = () => out.left(); o.detailK = out.detailK;
     yield* ship(ctx, o, wx - ctx.x0, d, 'coaster', { on: true, night: 1, glow: Ls.glow }, hashInts(worldSeed(ctx), 701, i), 80);
   }
 }
@@ -1447,6 +2088,8 @@ export const _debug = {
       W,
       edges: (wx) => ({ marsh: W.marsh(wx), chN: W.chN(wx), chF: W.chF(wx) }),
       pieces(a, b) { const res = []; for (let i = Math.floor(a / PCELL); i <= Math.floor(b / PCELL); i++) { const P = piece(W, i); if (P) res.push({ type: P.type, x: Math.round(P.wx), d: Math.round(P.d) }); } return res; },
+      infill(a, b) { const res = []; for (let i = Math.floor(a / PCELL); i <= Math.floor(b / PCELL); i++) { const F = infillAt(W, i); if (F) res.push({ type: F.type, x: Math.round(F.wx), w: Math.round(F.w), d: Math.round(F.d) }); } return res; },
+      nearWorks(a, b) { const res = []; for (let i = Math.floor(a / NWCELL); i <= Math.floor(b / NWCELL); i++) { const N = nearWorksAt(W, i); if (N) res.push({ xa: Math.round(N.xa), xb: Math.round(N.xb), rack: N.rackOn, units: N.units.map((u) => `${u.type}@${Math.round(u.wx)}/${Math.round(u.d)}`) }); } return res; },
       crossings(a, b) { const res = []; for (let i = Math.floor(a / XCELL); i <= Math.floor(b / XCELL); i++) { const X = crossingAt(ctx, i); if (X) res.push({ x: Math.round(X.wx), pub: X.pub, d: Math.round(X.d) }); } return res; },
     };
   },

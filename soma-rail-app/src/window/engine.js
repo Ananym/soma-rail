@@ -31,7 +31,7 @@ export function createEngine({ canvas, params, reducedMotion = false, profile = 
   uniforms.uHazeHigh.value = new THREE.Color(0.6, 0.72, 0.86);
   uniforms.uLightTint.value = new THREE.Color(1, 1, 1);
   uniforms.uBlurKeep.value = params.blurKeep;
-  uniforms.uFlowWith.value = new THREE.Vector3(); uniforms.uFlowAgainst.value = new THREE.Vector3();
+  uniforms.uFlowWith.value = new THREE.Vector3(); uniforms.uFlowAgainst.value = new THREE.Vector3(); uniforms.uLaneMetres.value = new THREE.Vector3();
   uniforms.uFall.value = new THREE.Vector2();
   // A side-window camera only translates sideways, so depth order never changes: sort by depth.
   const spark = new SparkRenderer({ renderer, sortRadial: false, extraUniforms: uniforms, minSortIntervalMs: params.sortMs });
@@ -439,7 +439,8 @@ export function createEngine({ canvas, params, reducedMotion = false, profile = 
     // music signals (director.js): each part's strength from the URL, 0 leaving the picture as it was
     {
       const pin = (p, v) => (p >= 0 ? p : v), beatNow = uniforms.uBeat.value, k = Math.min(1, Math.max(0, params.split));
-      uniforms.uBeatBig.value = pin(params.bigPin, params.beatPin >= 0 ? params.beatPin : beatNow + (Math.min(1.6, S.beatBig * beatGain) - beatNow) * k);
+      // (bigGain: a biome with a great deal that answers the kick, Tuscany, may take less of it)
+      uniforms.uBeatBig.value = pin(params.bigPin, params.beatPin >= 0 ? params.beatPin : (beatNow + (Math.min(1.6, S.beatBig * beatGain) - beatNow) * k) * (biome.bigGain ?? 1));
       uniforms.uBeatSmall.value = pin(params.smallPin, params.beatPin >= 0 ? params.beatPin : beatNow + (Math.min(1.6, S.beatSmall * beatGain) - beatNow) * k);
       uniforms.uMid.value = pin(params.midPin, reducedMotion ? 0 : S.mid * params.mid);
       uniforms.uWeather.value = pin(params.weatherPin, 1 - (1 - S.weather) * Math.min(1, Math.max(0, params.weather)));
@@ -473,6 +474,8 @@ uniforms.uFly.value = ((S.travelled % 49152) + 49152) % 49152;
       const w = S.travelled - LANE_SPEED[l] * moveT, a = S.travelled + LANE_SPEED[l] * moveT;
       uniforms.uFlowWith.value.setComponent(l, ((w % FLOW_WRAP) + FLOW_WRAP) % FLOW_WRAP);
       uniforms.uFlowAgainst.value.setComponent(l, a % FLOW_WRAP);
+      // a vehicle's own speed, as metres of smear: it is blurred by its speed past the window
+      uniforms.uLaneMetres.value.setComponent(l, params.moveT < 0 && running && !(S.speed === 0 && S.rate === 0) ? LANE_SPEED[l] * params.shutter * (reducedMotion ? 0.5 : 1) : 0);
     }
 
     manageChunks();

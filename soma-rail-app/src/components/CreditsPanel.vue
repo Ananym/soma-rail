@@ -16,22 +16,6 @@
         The view is generated in your browser as you watch, by this project's own code: the land, the sky
         and the traffic are drawn, not photographed or recorded.
       </p>
-      <p>
-        The exception is a few photographic pieces in the farmland, made from public-domain (CC0) panoramas
-        on <a href="https://polyhaven.com/" target="_blank" rel="noopener">Poly Haven</a>:
-      </p>
-      <ul>
-        <li v-for="p in pieces" :key="p.id">
-          <a v-if="p.sourceUrl" :href="p.sourceUrl" target="_blank" rel="noopener">{{ p.attribution }}</a>
-          <span v-else>{{ p.attribution }}</span>
-        </li>
-        <li v-if="!pieces.length">{{ piecesNote }}</li>
-      </ul>
-      <p>
-        Their depth was estimated with
-        <a href="https://github.com/DepthAnything/Depth-Anything-V2" target="_blank" rel="noopener">Depth Anything V2</a>
-        (Small, Apache 2.0).
-      </p>
 
       <h3>Software</h3>
       <ul>
@@ -45,26 +29,15 @@
 
 <script setup>
 // Who and what the app is made from. Opened from the overlay; stays until closed.
-import { ref, onMounted, onUnmounted } from 'vue';
+// (The farmland once showed a few photographic pieces made from Poly Haven panoramas, credited
+// here from public/kit/index.json; none is shown any more: see window/kitPieces.js.)
+import { onMounted, onUnmounted } from 'vue';
 
 const emit = defineEmits(['close']);
-const pieces = ref([]);
-const piecesNote = ref('loading the list');
 
 function onKey(e) { if (e.key === 'Escape') emit('close'); }
 
-onMounted(async () => {
-  window.addEventListener('keydown', onKey);
-  try {
-    const r = await fetch(`${import.meta.env.BASE_URL}kit/index.json`);
-    if (!r.ok) throw new Error(r.status);
-    const d = await r.json();
-    pieces.value = (d.pieces || []).filter((p) => p.attribution);
-    if (!pieces.value.length) piecesNote.value = 'none listed';
-  } catch {
-    piecesNote.value = 'The list could not be loaded; the sources are recorded in public/kit/index.json.';
-  }
-});
+onMounted(() => { window.addEventListener('keydown', onKey); });
 onUnmounted(() => window.removeEventListener('keydown', onKey));
 </script>
 

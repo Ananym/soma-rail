@@ -51,7 +51,8 @@
 // billow (MOVE.VAPOUR), washing and boat pennants flutter (MOVE.FLAG).
 //
 // The life of the river: bamboo rafts poled by fishermen with their cormorants, long-tail boats
-// under cane canopies (riverProps), water buffalo wading in the shallows under the far bank, egrets
+// under cane canopies, two-deck tour boats (riverProps; each boat drawn by every chunk it reaches,
+// every face of it in small splats so its ends stay crisp from any angle), water buffalo wading in the shallows under the far bank, egrets
 // on their backs; in the pockets the worked country of the old valley (see "People and working
 // animals"): buffalo ploughing and wallowing, planters, carrying poles, bicycles and carts on the
 // lane, anglers and washing on the bank, neighbours and markets in the villages (lifeSites), and
@@ -2631,13 +2632,19 @@ function strutM(out, ax, ay, az, bx, by, bz, r, c, n, kind, move) {
 // hat with his cormorants, a long-tail boat under an arched cane canopy flying a pennant
 // (MOVE.FLAG), or one of the river's tour boats, two decks of white and blue with its passengers on
 // the top deck under an awning. x is chunk-local, y the water level.
+// Every boat is drawn piecewise by each chunk it reaches (riverProps places them from world cells
+// with a margin longer than half the longest boat), and nothing of a boat reaches past its own
+// ends: no splat is longer along the line than the piece of hull it stands for, because a splat
+// shows to twice its scale and a long one sticks out past the bow and stern as a soft wing (and
+// the motion blur stretches it further). The ripple round a boat is no longer than the boat.
 function* boat(ctx, out, x, y, d, r, night) {
   const B = MOVE.STILL, K = KIND.OTHER, dir = r() < 0.5 ? -1 : 1;
   const len = 7 + 3 * r();
-  // the wake and ripple, left still
-  out(x, y + 0.03, -(d - 0.6), len * 0.75, 0.03, 0.5, 0.68, 0.71, 0.72, 0.55, 0, 0, 0, 1, KIND.GROUND);
   const what = r();
   if (what >= 0.8) { yield* tourBoat(ctx, out, x, y, d, r, night, dir); return; }
+  // the ripple round the hull, left still: as long as the boat and no longer (scale a quarter of
+  // the length, so it shows to about half the length either side of the middle)
+  out(x, y + 0.03, -(d - 0.6), len * 0.24, 0.03, 0.45, 0.68, 0.71, 0.72, 0.5, 0, 0, 0, 1, KIND.GROUND);
   if (what < 0.5) {
     // raft: long bamboo poles side by side, the bow turned up; the fisherman standing with his
     // pole, his cormorants perched along the bow (drawn larger than life, as all the people are)
@@ -2655,10 +2662,22 @@ function* boat(ctx, out, x, y, d, r, night) {
     for (let k = 0; k < nc; k++) cormorant(out, sub(f, hl * (0.3 + 0.22 * k), (k % 2 ? 0.25 : -0.2), 1.7 * kk, r() < 0.3 ? Math.PI : 0, 0.08), k === nc - 1 && r() < 0.6);
     if (night) yield* lamp(ctx, out, x + dir * len * 0.45, y + 1.6, d, [1, 0.62, 0.3], { size: 0.12, halo: 1, chase: false });
   } else {
-    // long-tail boat: dark hull, an arched canopy of cane matting, a pennant at the stern
-    const hc = [0.16, 0.14, 0.12];
-    out(x, y + 0.3, -d, len / 2, 0.28, 0.75, hc[0], hc[1], hc[2], 1, 0, 0, 0, 1, K, B);
-    out(x + dir * len * 0.45, y + 0.55, -d, len * 0.08, 0.2, 0.45, hc[0], hc[1], hc[2], 1, 0, 0, 0, 1, K, B);   // the raised bow
+    // long-tail boat: a narrow dark hull in short pieces, low amidships and rising to an upswept
+    // prow at the bow and a lower raised stern, so that it ends in a crisp point at either end
+    // rather than the soft taper of one long splat; an arched canopy of cane matting; a pennant
+    // at the stern
+    note(ctx, 'long-tail', ctx.x0 + x, d);
+    const hc = [0.16, 0.14, 0.12], n = Math.max(6, Math.round(len / Math.max(0.35, detail(out, d, 1.2))));
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n, u = (t - 0.5) * len, e = Math.abs(t - 0.5) * 2;      // e: 0 amidships, 1 at an end
+      const hh = 0.3 * (1 - 0.55 * e * e), bw = 0.7 * Math.sqrt(Math.max(0.05, 1 - e * e));
+      const sheer = 0.55 + 0.35 * Math.pow(e, 3) * (u * dir > 0 ? 1.4 : 0.8);
+      const c = i % 2 ? hc : mul3(hc, 0.85);
+      out(x + dir * u, y + sheer - hh, -d, (len / n) * 0.55, hh, bw, c[0], c[1], c[2], 1, 0, 0, 0, 1, K, B);
+    }
+    const bx = x + dir * len * 0.5;
+    strutM(out, bx - dir * 0.9, y + 0.75, -d, bx + dir * 0.15, y + 1.45, -d, 0.07, hc, 3, K, B);     // the raised prow
+    out(x, y + 0.04, -(d - 0.7), len * 0.45, 0.02, 0.12, 0.05, 0.06, 0.06, 0.45, 0, 0, 0, 1, K, B);  // its shadow at the waterline
     const cl = len * (0.3 + 0.15 * r());
     for (let k = 0; k < 3; k++) {
       const u = (k / 2 - 0.5) * cl;
@@ -2675,36 +2694,115 @@ function* boat(ctx, out, x, y, d, r, night) {
   if (out.due()) yield;
 }
 
+// The longest boat on the river (a tour boat), from its middle to the tip of its bow: riverProps
+// places boats from world cells with at least this much margin round the chunk.
+const BOAT_REACH = 13;
+
+// A tour boat, 18 to 24 m long and 4.2 m in the beam, every face of it made of small overlapping
+// splats lying in that face, so it holds its outline from any angle across the window: the hull
+// (navy, a pale rubbing strake along the top, a dark boot-top at the water) runs square-sided
+// back to a flat transom at the stern and closes in a rounded bow whose sheer lifts a little; a
+// dark shadow lies on the water along the waterline; on the hull the lower deck's cabin, a box
+// with its windows along the side and its ends closed; on that the open upper deck, a rail along
+// its edge, the passengers, the awning's posts and the awning itself as a flat roof with a blue
+// valance. The ends of every box are drawn as faces of their own (a box drawn face-on only comes
+// apart at the sides of the frame, where the window sees its ends).
 function* tourBoat(ctx, out, x, y, d, r, night, dir) {
-  const B = MOVE.STILL, K = KIND.OTHER, L = 18 + 6 * r(), Bm = 4.2, s = Math.max(0.22, detail(out, d, 0.7));
+  const B = MOVE.STILL, K = KIND.OTHER, L = 18 + 6 * r(), hb = 2.1, s = Math.max(0.22, detail(out, d, 0.7)), sp = s * 1.4;
   note(ctx, 'tour-boat', ctx.x0 + x, d);
-  const hull = [0.18, 0.24, 0.34], white = [0.78, 0.78, 0.75], trim = [0.2, 0.36, 0.62], glass = [0.12, 0.14, 0.17];
-  // a box face along the boat: front face toward the window at -(d - Bm/2), splats s apart
-  const face = function* (x0, x1, y0, y1, zf, col) {
-    const nu = Math.max(2, Math.round((x1 - x0) / (s * 1.4))), nv = Math.max(1, Math.round((y1 - y0) / (s * 1.4)));
+  const hull = [0.18, 0.24, 0.34], boot = [0.07, 0.08, 0.1], strake = [0.66, 0.67, 0.64];
+  const white = [0.78, 0.78, 0.75], trim = [0.2, 0.36, 0.62], glass = [0.12, 0.14, 0.17], shadeIn = [0.34, 0.34, 0.33];
+  const X = (u) => x + dir * u;                         // u: metres along the boat from its middle, + toward the bow
+  const th = s * 0.3;
+  // An axis-aligned flat piece: one of the three ranges is a single value (the plane it lies in).
+  // u0..u1 along the boat, y0..y1 above the water, e0..e1 distance from the line. Splats one
+  // spacing apart, each half a cell in scale, so the last row's edge falls on the face's own edge.
+  // col(a, b, c) gets the fractions across the three ranges.
+  const slab = function* (u0, u1, y0, y1, e0, e1, col, k = 1) {
+    const cnt = (a, b, m) => (Math.abs(b - a) < 1e-6 ? 1 : Math.max(1, Math.round(Math.abs(b - a) / (sp * m))));
+    const nu = cnt(u0, u1, 1), nv = cnt(y0, y1, 1), nw = cnt(e0, e1, k);
+    const su = Math.abs(u1 - u0) < 1e-6 ? th : (Math.abs(u1 - u0) / nu) * 0.58;
+    const sv = Math.abs(y1 - y0) < 1e-6 ? th : (Math.abs(y1 - y0) / nv) * 0.58;
+    const sw = Math.abs(e1 - e0) < 1e-6 ? th : (Math.abs(e1 - e0) / nw) * 0.58;
     for (let i = 0; i < nu; i++) {
+      const a = (i + 0.5) / nu;
       for (let j = 0; j < nv; j++) {
-        const c = col((i + 0.5) / nu, (j + 0.5) / nv);
-        out(x + x0 + (x1 - x0) * (i + 0.5) / nu, y + y0 + (y1 - y0) * (j + 0.5) / nv, zf, ((x1 - x0) / nu) * 0.66, ((y1 - y0) / nv) * 0.66, s * 0.3, c[0], c[1], c[2], 1, 0, 0, 0, 1, K, B);
+        const b = (j + 0.5) / nv;
+        for (let m = 0; m < nw; m++) {
+          const c3 = (m + 0.5) / nw, c = col(a, b, c3);
+          if (c) out(X(u0 + (u1 - u0) * a), y + y0 + (y1 - y0) * b, -(e0 + (e1 - e0) * c3), su, sv, sw, c[0], c[1], c[2], 1, 0, 0, 0, 1, K, B);
+        }
       }
       if (out.due()) yield;
     }
   };
-  const zf = -(d - Bm / 2);
-  yield* face(-L / 2, L / 2, -0.2, 0.9, zf, () => hull);                                       // the hull
-  out(x + dir * L * 0.5, y + 0.6, -d, 1.2, 0.5, Bm * 0.4, hull[0], hull[1], hull[2], 1, 0, 0, 0, 1, K, B);   // the bow
-  yield* face(-L * 0.44, L * 0.4, 0.9, 3.1, zf + 0.2, (a, b) => (b > 0.35 && b < 0.8 && (a * 9) % 1 < 0.7 ? glass : b < 0.2 ? trim : white));   // the lower deck: windows
-  yield* face(-L * 0.3, L * 0.22, 3.1, 4.9, zf + 0.6, (a, b) => (b < 0.55 ? (a * 7) % 1 < 0.15 ? white : [0.5, 0.5, 0.48] : trim));       // the upper deck: rail and awning
-  for (const sg of [-1, 1]) out(x + sg * L * 0.44, y + 2, -d, s * 0.3, 1.1, Bm * 0.45, white[0] * 0.8, white[1] * 0.8, white[2] * 0.8, 1, 0, 0, 0, 1, K, B);   // the ends
-  out(x - L * 0.04, y + 5.0, -d, L * 0.28, 0.12, Bm * 0.48, trim[0], trim[1], trim[2], 1, 0, 0, 0, 1, K, B);   // the awning's roof
+  const hullCol = (b) => (b > 0.84 ? strake : b < 0.16 ? boot : hull);
+  // the bow: a half ellipse in plan from ub (where the sides stop running straight) to the stem,
+  // the sheer rising toward the stem
+  const Lb = 3.4, ub = L / 2 - Lb, sheer = (u) => 0.9 + 0.35 * Math.pow(clamp((u - ub) / Lb, 0, 1), 2);
+  const halfAt = (u) => (u <= ub ? hb : hb * Math.sqrt(Math.max(0, 1 - ((u - ub) / Lb) ** 2)));
+  // the hull's near side, from the transom to where the bow begins
+  yield* slab(-L / 2, ub, -0.2, 0.9, d - hb, d - hb, (a, b) => hullCol(b));
+  // the transom: the flat square stern, a face across the boat (seen from the stern's side of the window)
+  yield* slab(-L / 2, -L / 2, -0.2, 0.95, d - hb, d + hb, (a, b) => mul3(hullCol(b), 0.86));
+  // the bow, both sides of the stem, each piece turned along the curve
+  {
+    const arc = (Math.PI / 2) * Math.sqrt((Lb * Lb + hb * hb) / 2), m = Math.max(4, Math.round(arc / sp));
+    for (const sg of [1, -1]) {
+      for (let i = 0; i < m; i++) {
+        const t0 = (i / m) * (Math.PI / 2), t1 = ((i + 1) / m) * (Math.PI / 2), tm = (t0 + t1) / 2;
+        const u = ub + Lb * Math.sin(tm), v = hb * Math.cos(tm);
+        const du = Lb * (Math.sin(t1) - Math.sin(t0)), dv = hb * (Math.cos(t1) - Math.cos(t0)), seg = Math.hypot(du, dv);
+        const q = quatXTo(dir * du, 0, sg * dv), top = sheer(u), nv = Math.max(2, Math.round((top + 0.2) / sp));
+        for (let j = 0; j < nv; j++) {
+          const b = (j + 0.5) / nv, c = sg > 0 ? hullCol(b) : mul3(hullCol(b), 0.8);
+          out(X(u), y - 0.2 + (top + 0.2) * b, -(d - sg * v), seg * 0.55, ((top + 0.2) / nv) * 0.5, th, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], K, B);
+        }
+      }
+    }
+  }
+  // the deck at the ends where the cabin leaves it open (seen a little from above), following the bow in
+  const c0 = -L / 2 + 1.4, c1 = ub + 0.6;            // the cabin's two ends
+  yield* slab(-L / 2, c0, 0.92, 0.92, d - hb, d + hb, () => [0.36, 0.33, 0.29], 1.6);
+  for (let u = c1 + sp / 2; u < L / 2 - sp / 2; u += sp) {
+    const v = halfAt(u) - 0.1;
+    if (v > sp * 0.5) out(X(u), y + sheer(u) + 0.02, -d, sp * 0.5, th, v * 0.55, 0.36, 0.33, 0.29, 1, 0, 0, 0, 1, K, B);
+  }
+  // the shadow on the water along the waterline, as long as the hull and following the bow round
+  for (let u = -L / 2 + sp / 2; u < L / 2; u += sp) {
+    const v = halfAt(u);
+    if (v > 0.15) out(X(u), y + 0.03, -(d - v - 0.25), sp * 0.5, 0.02, 0.3, 0.05, 0.07, 0.08, 0.55, 0, 0, 0, 1, K, B);
+  }
+  if (out.due()) yield;
+  // the lower deck's cabin: the side with its windows, both ends, and its roof (the upper deck's floor)
+  const ef = d - hb + 0.2, eb = d + hb - 0.2;
+  const win = (a, b, n) => (b > 0.35 && b < 0.8 && (a * n + 0.15) % 1 < 0.7 ? glass : b < 0.2 ? trim : white);
+  yield* slab(c0, c1, 0.9, 3.1, ef, ef, (a, b) => win(a, b, Math.round((c1 - c0) / 2.1)));
+  yield* slab(c0, c0, 0.9, 3.1, ef, eb, (a, b, c) => mul3(win(c, b, 2), 0.88));
+  yield* slab(c1, c1, 0.9, 3.1, ef, eb, (a, b, c) => mul3(win(c, b, 2), 0.88));
+  yield* slab(c0, c1, 3.12, 3.12, ef, eb, () => [0.62, 0.62, 0.6], 1.6);
+  // the upper deck: open, its far side in shade behind the passengers, a rail along the near edge
+  // and both ends, the awning on posts above
+  const a0 = -L * 0.3, a1 = L * 0.22, er = ef + 0.4;
+  yield* slab(a0, a1, 3.12, 4.7, d + hb - 0.4, d + hb - 0.4, () => shadeIn);
+  yield* slab(a0, a1, 3.12, 3.9, er, er, (a, b) => ((a * Math.round((a1 - a0) / 1.1)) % 1 < 0.18 || b > 0.75 ? white : [0.5, 0.5, 0.48]));
+  for (const ue of [a0, a1]) yield* slab(ue, ue, 3.12, 3.9, er, d + hb - 0.4, (a, b) => (b > 0.75 ? white : [0.46, 0.46, 0.44]));
+  const np0 = Math.max(2, Math.round((a1 - a0) / 3.5));
+  for (let k = 0; k <= np0; k++) {
+    const u = a0 + (a1 - a0) * (k / np0);
+    for (const e of [er, d + hb - 0.4]) strutM(out, X(u), y + 3.9, -e, X(u), y + 4.75, -e, Math.max(0.04, s * 0.25), white, 2, K, B);
+  }
+  yield* slab(a0, a1, 4.72, 5.0, er - 0.05, er - 0.05, () => trim);                                       // the valance
+  for (const ue of [a0, a1]) yield* slab(ue, ue, 4.72, 5.0, er - 0.05, d + hb - 0.35, () => mul3(trim, 0.85));
+  yield* slab(a0, a1, 5.02, 5.02, er - 0.05, d + hb - 0.35, () => mul3(trim, 1.12), 1.6);                 // the roof
   // the passengers along the rail of the top deck, FLASH
   const np = 4 + Math.floor(r() * 5);
   for (let k = 0; k < np; k++) {
-    const px = x + (-L * 0.28 + r() * L * 0.48), c = pick(CLOTH, r);
-    out(px, y + 3.75, zf + 0.5, 0.28, 0.45, 0.2, c[0], c[1], c[2], 1, 0, 0, 0, 1, K, FLASH);
-    out(px, y + 4.35, zf + 0.5, 0.17, 0.18, 0.17, 0.55, 0.42, 0.32, 1, 0, 0, 0, 1, K, FLASH);
+    const px = X(-L * 0.28 + r() * L * 0.48), c = pick(CLOTH, r);
+    out(px, y + 3.75, -(er + 0.3), 0.28, 0.45, 0.2, c[0], c[1], c[2], 1, 0, 0, 0, 1, K, FLASH);
+    out(px, y + 4.35, -(er + 0.3), 0.17, 0.18, 0.17, 0.55, 0.42, 0.32, 1, 0, 0, 0, 1, K, FLASH);
   }
-  if (night) for (let k = -2; k <= 2; k++) yield* lamp(ctx, out, x + k * L * 0.18, y + 2.2, d - Bm / 2 - 0.3, [1, 0.86, 0.6], { size: 0.12, halo: 0.8, chase: false });
+  if (night) for (let k = -2; k <= 2; k++) yield* lamp(ctx, out, X(k * L * 0.16 - L * 0.04), y + 2.2, ef - 0.3, [1, 0.86, 0.6], { size: 0.12, halo: 0.8, chase: false });
   if (out.due()) yield;
 }
 
@@ -2978,14 +3076,6 @@ function* riverProps(ctx, out, W, dLo, dHi, sites = []) {
         if (rr() < 0.45) out(bx - ctx.x0 + (rr() - 0.5) * 0.6, y + hgt * 0.95, -bd, 0.16, 0.3, 0.16, 0.6, 0.54, 0.36, 1, 0, 0, 0, 1, KIND.HEDGE);
       }
     }
-    // a raft or a boat (a separate world rng, so the bamboo above stays where it was)
-    // (each with its image in the water)
-    const rb = worldRng(ctx, 634, i);
-    if (rb() < 0.13) {
-      const bx = wx0 + rb() * Pc, bd = lerp(rn, rf, 0.15 + 0.7 * rb());
-      if (bd >= dLo && bd < dHi) note(ctx, 'boat', bx, bd);
-      if (bd >= dLo && bd < dHi && bx >= ctx.x0 - 6 && bx < ctx.x0 + ctx.length + 6) yield* boat(ctx, reflectOut(out, W), bx - ctx.x0, LV, bd, rb, isNight(ctx));
-    }
     // water buffalo wading in the shallows under the far bank (or the near bank of a pocket), only
     // their backs and heads out of the water, an egret on one now and then
     const rw = worldRng(ctx, 635, i);
@@ -3002,6 +3092,22 @@ function* riverProps(ctx, out, W, dLo, dHi, sites = []) {
       }
     }
     if (out.due()) yield;
+  }
+  // a raft or a boat in one cell in eight (a separate world rng, so the bamboo above stays where it
+  // was), each with its image in the water. A boat is drawn by every chunk it reaches, so the
+  // cells are taken with a margin as long as half the longest boat (BOAT_REACH): with a margin
+  // shorter than that, a tour boat whose middle lay a few metres beyond a chunk's end was left out
+  // by that chunk and drawn only by its own, cut off square at the border.
+  for (const { i, wx0 } of cellsAround(ctx, Pc, BOAT_REACH + 1)) {
+    const wx = wx0 + Pc / 2;
+    const rn = riverN(W, wx), rf = rn + riverW(W, wx);
+    if (rn > dHi + 20 || rf < dLo - 20) continue;
+    const rb = worldRng(ctx, 634, i);
+    if (rb() < 0.13) {
+      const bx = wx0 + rb() * Pc, bd = lerp(rn, rf, 0.15 + 0.7 * rb());
+      if (bd >= dLo && bd < dHi) note(ctx, 'boat', bx, bd);
+      if (bd >= dLo && bd < dHi && bx >= ctx.x0 - BOAT_REACH && bx < ctx.x0 + ctx.length + BOAT_REACH) yield* boat(ctx, reflectOut(out, W), bx - ctx.x0, LV, bd, rb, isNight(ctx));
+    }
   }
 }
 

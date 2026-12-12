@@ -78,6 +78,7 @@ const NAMES = {
   karst: 'Karst', dunes: 'Desert', himalaya: 'Himalaya', motorway: 'Night motorway', winter: 'Winter',
   fuji: 'Japan', tropics: 'Tropics', alps: 'Alps', monsoon: 'Monsoon', tuscany: 'Tuscany', autumn: 'Autumn lake',
   atlantic: 'Atlantic coast', estuary: 'Estuary', bayou: 'Bayou', placeholder: 'Test ground',
+  mesa: 'Red rock', port: 'Port', fjord: 'Fjord',
 };
 const nameOf = (b) => NAMES[b] || b || '';
 

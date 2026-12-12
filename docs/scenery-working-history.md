@@ -275,3 +275,67 @@ Rules that came out of it:
   (salt cones, cairns, dune scrub, junipers, fireweed), not by making the land move.
 - Groups 0 and 3 of a grove light on the same beats in a run of four; a pair two apart (0/2 or 1/3)
   always has exactly one member lit, which is why kinds are dealt pairs.
+
+## 12 December 2026: a round of owner's notes across ten biomes
+
+One session on the owner's Windows machine. Six Opus subagents, one biome file each (fuji, tropics,
+atlantic, estuary, bayou, karst), on `_wip_<name>.js` copies in the shared checkout as in November;
+the main session took the shader, the kit's notes and the small jobs (pinewood, tuscany, the photo
+pieces). `scripts/check-biomes.mjs` gained `PROTO=file:///...copy.js` (check a working copy) and
+`ONLY=name`, so an agent could run the checks on its own copy. Each hand-back was looked at on the
+GPU (`npx vite --port 5198`, the harness in the owner's Chrome) within a minute or two of arriving.
+A second session was adding draft biomes in the same checkout at the same time; the two agreed by
+message which shared files each was in.
+
+What each thing turned out to be:
+
+- *Birds "so slow that they are practically hovering".* Birds going the train's way flew at up to
+  0.84 of its speed (FAST), the geese at 0.7: they hung in the window. The November note above
+  ("Geese really slow ... at 0.7 they stay in view longer") had answered the same complaint by
+  going the wrong way. A bird's speed over the ground is now its kind's and the same either way:
+  0.33 to 0.43 of the train's in bursts, 0.3 to 0.4 soaring, 0.5 to 0.56 steady, 0.55 to 0.63
+  fast. The 84 m and 50 m limits are gone. The circling vultures of himalaya and saltflat are not
+  MOVE.FLY at all: they stand in the sky over one place, and were left.
+- *Motorway vehicles "weirdly blurry" by night.* They were rigid already; a car was four splats
+  0.86 m long, 1.2 m apart, and took the land's whole motion blur though it runs beside the train.
+  The shader now draws the markers either side of a vehicle in to it (a car's in two staggered
+  rows at a quarter of the spacing, a lorry's at half), and smears a vehicle by its own speed past
+  the window.
+- *Japan: crowns without trunks.* The front rank of a wood's crown grid drew, for every broadleaf
+  kind, only a near-black splat under the canopy, and a trunk only inside 105 m, dark on dark.
+  Trunks are sized from distance now (r = max(0.2, 0.0011 d): as wide as its own smear at any
+  range) in a bark lighter than the shade behind.
+- *Japan: "islands?" as stacked slabs with streaks.* facetRock blocks 10 to 30 m across on 380
+  splats, seen beyond 100 m, and a foam ring of ten splats each long along x. Not the blur: the
+  stills were the same at kmh=0.
+- *Tropics: a beached canoe as a red smear.* One ellipsoid of radius L/2 for the hull. Again the
+  same at kmh=0. And canoes stood 9 to 28 m out in the trackside band; they stand from 36 m now.
+- *Karst: "left/right edge effects" on the large boats.* Tour boats 18 to 24 m long were drawn by
+  a chunk only when their centre lay within 6 m of it: one in seven was cut square at a chunk
+  border. And the awning and the wake were each one long splat, lines running out past both ends.
+- *Atlantic: buildings with no roofs.* Houses were drawn last in a harbour chunk and the roof last
+  in a house, and `out.limit` cut them off: 15 of 45 roofs at 600k, 25 of 45 at 300k ("Things
+  placed late silently missing", above, once more). Also ruins with whole walls, which read as
+  houses without roofs.
+- *Atlantic: gulls with angular wings.* Two straight flyWing pieces in a V. A wing is now six
+  overlapping pieces along a bent line, each lifted in proportion to its distance out, so the
+  shader's beat bends it instead of folding it.
+- *Bayou: moss.* The live oaks still read as dry grass: limbs near-black and unseen, moss down to
+  0.7 m above the lawn, moss blue-white. MOVE.SWAY serves for a hanging strand if each piece
+  carries its depth below the limb in place of its height above a root.
+- *Estuary: "more industrially dense", "actual shape pulses".* Works stood before a third of the
+  line and nothing industrial stood nearer than 300 m. A flame, a plume or a row of vents changes
+  shape on the beat when its parts are dealt chorus groups in an order that makes the lit run
+  step along it. A puff train hidden inside its VAPOUR body changed 1 to 3% of pixels; standing
+  clear of it, 4 to 8%.
+- *Tuscany: "the full beat is a bit overwhelming".* A new biome field, `bigGain` (0.7 there),
+  scales the kick's pulse alone.
+- *Farmland: photo pieces "clash massively".* Switched off (`KIT_RULES.downs` is empty, `kit`
+  defaults to 0); the mechanism and the files remain.
+
+Three of the faults (canoe, islets, tour boat ends) were one splat the size of the thing, the
+first entry under "Shape and focus" above; and in each the owner took it for blur. Rendering at
+`kmh=0` beside `kmh=100` told the two apart at once.
+
+Not seen in motion by anyone when this was written: the moss's sway, the dolphins' MOVE.RIDE, the
+gulls' slow beat, the swell crests' march, the estuary's effects on real music.
