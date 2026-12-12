@@ -193,7 +193,9 @@ const ST = { POINT: 1, ISLE: 2, CABIN: 3, DOCK: 4, BOAT: 5, WILD: 6, BIRD: 7, TO
 // Each kind has its own profile; the weights blend them over a hundred metres or so.
 const SW = { woods: 0, slope: 0, shelf: 0, cliff: 0, via: 0 };
 function stretchW(W, wx, o = SW) {
-  const m = noise1(wx / 1700, W.ws + 11);
+  // (the slow value turns over in 1400 m, not 1700, and a second, quicker one rides on it: alone
+  // it could hover in one kind's band for 5 to 8 km, a whole song on one shelf or in one wood)
+  const m = clamp(noise1(wx / 1400, W.ws + 11) + 0.2 * (noise1(wx / 700, W.ws + 10) - 0.5), 0, 1);
   const woods = smooth(0.22, 0.16, m), cliffish = smooth(0.66, 0.72, m);
   const shelf = smooth(0.43, 0.49, m) * (1 - cliffish);
   o.woods = woods; o.shelf = shelf;
@@ -229,7 +231,7 @@ function nearRaw(W, wx) {
 // or so, and the far shore's hills stand over it)
 function bayAt(W, wx) { return smooth(0.64, 0.8, noise1(wx / 820, W.ws + 66)); }
 function farBase(W, wx) {
-  const reach = smooth(0.2, 0.86, noise1(wx / 5200, W.ws + 21));
+  const reach = smooth(0.2, 0.86, noise1(wx / 3000, W.ws + 21));   // (3000 m: at 5200 a narrows or a long reach lasted 5 to 8 km)
   let f = 240 + 1250 * Math.pow(reach, 1.5);
   f *= 1 + 0.3 * (noise1(wx / 640, W.ws + 22) - 0.5) + 0.12 * (noise1(wx / 205, W.ws + 23) - 0.5);
   f += 320 * bayAt(W, wx);          // a bay running in, where a side valley comes down to the lake
@@ -735,7 +737,9 @@ function groundColor(W, s, wx, d, rng) {
       if (s.t === T.SHORE || s.t === T.ISLE_ROCK) c = mix3(c, C.moss, smooth(0.6, 0.9, m) * 0.4);
       // the blueberry barrens: crimson patches over the rock, and bronze bracken in the hollows
       const bar = noise2(wx / 16, d / 12, W.ws + 88);
-      if (s.h > LV + 1.2) c = mix3(c, bar > 0.5 ? C.barren : C.bracken, smooth(0.58, 0.75, Math.abs(bar - 0.5) * 2 + 0.3 * m) * 0.85);
+      // (weaker on an islet: its whole top is often one patch, and seen from above across the water
+      // a wholly crimson dome read as a red mat afloat, not as rock)
+      if (s.h > LV + 1.2) c = mix3(c, bar > 0.5 ? C.barren : C.bracken, smooth(0.58, 0.75, Math.abs(bar - 0.5) * 2 + 0.3 * m) * (s.t === T.ISLE_ROCK ? 0.45 : 0.85));
       // the dark wet band just above the water
       if (s.h < LV + 0.5) c = mul3(c, 0.6);
       break;

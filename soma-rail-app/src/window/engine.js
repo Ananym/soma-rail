@@ -353,6 +353,10 @@ export function createEngine({ canvas, params, reducedMotion = false, profile = 
 
   function tick() {
     if (disposed) return;
+    // Out of sight (another tab, minimised, or in Chromium wholly covered by other windows, on
+    // whichever monitor): nothing is drawn, built or analysed. Browsers mostly stop calling us
+    // then anyway; this makes it certain. The radio is not ours to stop: it plays on.
+    if (document.hidden) return;
     const now = performance.now();
     // Frame-rate cap: skip this display refresh if the next frame is not due. The schedule keeps the
     // average rate exact where the cap does not divide the display's rate.

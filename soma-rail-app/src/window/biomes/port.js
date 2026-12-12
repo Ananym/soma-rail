@@ -1156,6 +1156,8 @@ function* railYard(ctx, out, W, Ls, i0, i1, kS) {
     const gx = wx0 + (g + 0.3 + 0.4 * ((hashInts(W.ws, 142, i0, g) & 255) / 255)) * (wx1 - wx0) / nG - ctx.x0;
     if (!nearX(ctx, gx, 14)) continue;
     const H = 24, r = mr(out, 60, 0.8), c = [0.72, 0.72, 0.7], cd = mul3(c, 0.62), y0 = DECK;
+    // (through drip(): a gantry was up to two thousand splats in one slice)
+    yield* drip(o, (o) => {
     NL = Ls.on ? 0.5 * Ls.night : 0;
     for (const d of [42.5, 77.5]) {
       for (const lx of [-7, 7]) beam(o, gx + lx, y0 + 1.4, d, gx + lx * 0.7, y0 + H, d, r, lx > 0 ? cd : c);
@@ -1175,6 +1177,7 @@ function* railYard(ctx, out, W, Ls, i0, i1, kS) {
       L(out, gx, y0 + 0.2, 60, 9, 0.04, 22, FLOOD, 0.1 * Ls.night);
     }
     NL = 0;
+    });
     if (out.due()) yield;
   }
 }
@@ -1909,13 +1912,22 @@ function* trackside(ctx, emit) {
       if (((h >>> 4) & 7) === 0) continue;
       const c1 = LIV[(h >>> 8) % LIV.length], c2 = LIV[(h >>> 16) % LIV.length], two = ((h >>> 12) & 3) === 0;
       const yb = 1.2;
-      const one = (xa, w, cc) => { TD = false; TRUST = 0;
+      // By night the boxes on the wagons are lit a little in their own colours (the light of our
+      // own train's windows, 13 m off): unlit, a rake was a black slab across the middle of the
+      // frame for as long as it lasted, with the lit terminal hidden behind it.
+      // (Each box through drip(): one was 1300 splats in a single slice, and twice that lit.)
+      const wk = Ls.on ? 0.42 * Ls.night : 0;
+      const one = (q, xa, w, cc) => { TD = false; TRUST = 0;
         TTWO = false;
-        boxFace(o, 0, df, xa, xa + w, yb, yb + TIER, s * 1.5, mul3(cc, 0.84), KB, STILL, sideTone, df);
-        boxFace(o, 1, xa, df, d + 1.22, yb, yb + TIER, s, cc, KB, STILL, endTone, df);
-        boxFace(o, 1, xa + w, df, d + 1.22, yb, yb + TIER, s, mul3(cc, 0.58), KB, STILL, endTone, df);
+        FLK = wk; FLC = [WARMW[0], WARMW[1], WARMW[2]];
+        boxFace(q, 0, df, xa, xa + w, yb, yb + TIER, s * 1.5, mul3(cc, 0.84), KB, STILL, sideTone, df);
+        FLK = wk * 0.6; FLC.side = -0.02;
+        boxFace(q, 1, xa, df, d + 1.22, yb, yb + TIER, s, cc, KB, STILL, endTone, df);
+        FLC.side = 0.02;
+        boxFace(q, 1, xa + w, df, d + 1.22, yb, yb + TIER, s, mul3(cc, 0.58), KB, STILL, endTone, df);
+        FLK = 0; FLC = null;
       };
-      if (two) { one(x - 6.15, 6.06, c1); one(x + 0.09, 6.06, c2); } else one(x - 6.1, 12.19, c1);
+      if (two) { yield* drip(o, (q) => one(q, x - 6.15, 6.06, c1)); yield* drip(o, (q) => one(q, x + 0.09, 6.06, c2)); } else yield* drip(o, (q) => one(q, x - 6.1, 12.19, c1));
       if (out.due()) yield;
     }
   }

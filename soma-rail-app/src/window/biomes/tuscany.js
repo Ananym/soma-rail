@@ -340,7 +340,8 @@ function rawX(W, wx, a, o) {
   a[o + 3] = 9 + 7 * noise1(wx / 900, ws + 604);
   a[o + 4] = roadC0(W, wx);
   a[o + 5] = 0.1 + 0.08 * noise1(wx / 2600, ws + 621);
-  a[o + 6] = smooth(0.3, 0.7, noise1(wx / 3100, ws + 631) * 0.8 + noise1(wx / 900, ws + 632) * 0.2);
+  // (the character turns every two kilometres or so: at wx / 3100 a song often passed in one of the two)
+  a[o + 6] = smooth(0.34, 0.66, noise1(wx / 1500, ws + 631) * 0.8 + noise1(wx / 600, ws + 632) * 0.2);
   a[o + 7] = smooth(0.58, 0.78, noise1(wx / 1500, ws + 633));
   a[o + 8] = (roadC0(W, wx + 1) - roadC0(W, wx - 1)) / 2;
   let sd = 999;
@@ -895,11 +896,15 @@ function* fillView(ctx, out, W, opts = {}) {
           // an olive grove is a grid of silver-green crowns over its ground
           const tu = (wx * p.ca + d * p.sa) / p.pitch + p.ph, tv = (-wx * p.sa + d * p.ca) / p.pitch + p.ph;
           const fu = tu - Math.round(tu), fv = tv - Math.round(tv);
-          if (r > p.pitch * 0.5 ? rng() < 0.45 : fu * fu + fv * fv < 0.09) {
-            const k3 = 0.8 + 0.3 * rng();
+          if (r > p.pitch * 0.5 ? rng() < 0.4 : fu * fu + fv * fv < 0.09) {
+            // (in three tones, shaded, plain and sunlit: in one tone a far grove was a flat grey band)
+            const tt = rng(), oc = tt < 0.38 ? mix3(C.oliveDark, C.olive, tt / 0.38) : mix3(C.olive, C.oliveLit, (tt - 0.38) * 1.3);
             // (each crown in a checkerboard on the grove's grid, as the olives nearer the line)
             const mv = grove(pairG(PAIR.olive, Math.round(tu) + Math.round(tv)));
-            out(x, y + 2.4, -d, Math.max(r, 2.2), Math.max(r * 0.7, 1.6), Math.max(r * 0.8, 2.0), C.olive[0] * k3, C.olive[1] * k3, C.olive[2] * k3, 1, 0, 0, 0, 1, KIND.TREE, mv);
+            // (no wider than a crown and a half: where one sample is several trees, crowns the size of the
+            // sample ran together into one sheet; kept to their size, the ground shows between them)
+            const cr = Math.min(Math.max(r, 2.2), Math.max(2.2, p.pitch * 0.5));
+            out(x, y + 2.4 + (tt - 0.4) * 1.2, -d, cr * (0.8 + 0.3 * tt), Math.max(cr * 0.7, 1.6) * (0.75 + 0.3 * tt), Math.max(cr * 0.8, 2.0), oc[0], oc[1], oc[2], 1, 0, 0, 0, 1, KIND.TREE, mv);
             if (out.due()) yield;
             continue;
           }
@@ -1075,7 +1080,35 @@ function* oliveTree(ctx, out, x, d, opts = {}) {
     const lx = j < lumps.length ? L[0] : x + fx + (rng() - 0.5) * Wc * 0.3, lz = j < lumps.length ? L[2] : d + fz;
     const ly = j < lumps.length ? L[1] + H * 0.12 : y0 + H * 0.78;
     const lr = Wc * (0.3 + 0.08 * rng());
-    yield* blobT(out, lx, ly, lz, lr, lr * 0.62, lr * 0.85, Math.round(leafN / nl), jitter(C.olive, rng, 0.08), C.oliveLit, rng, kind, 0.4);
+    yield* oliveSpray(out, lx, ly, lz, lr, lr * (0.52 + 0.2 * rng()), lr * 0.85, Math.round(leafN / nl), jitter(C.olive, rng, 0.08), rng, kind);
+  }
+}
+// An olive's foliage: not a round lump (blobT's near-round splats in one silver-green made a grove
+// a bank of grey puffballs) but sprays: short strokes pointing up and outward from the limb's end,
+// silver where the sun catches them, olive-dark beneath and inside, so each crown has a lit top, a
+// shaded underside and a feathered edge.
+function* oliveSpray(out, x, y, d, rx, ry, rz, n, col, rng, kind) {
+  if (n <= 0) return;
+  const rMin = Math.min(rx, ry, rz);
+  const area = 2 * Math.PI * (rx * ry + ry * rz + rx * rz) / 3 * 1.2;
+  const s = Math.max(Math.min(Math.sqrt(area / n) * 0.8, rMin * 0.8), Math.min(0.0006 * d, rMin));
+  if (n >= 12) { const c = C.oliveDark; out(x, y - ry * 0.1, -d, rx * 0.55, ry * 0.5, rz * 0.5, c[0] * 0.8, c[1] * 0.8, c[2] * 0.8, 1, 0, 0, 0, 1, kind); n--; }
+  for (let i = 0; i < n; i++) {
+    let ux = rng() * 2 - 1, uy = rng() * 2 - 1, uz = rng() * 2 - 1;
+    const l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
+    if (uz < -0.3 && rng() < 0.7) uz = -uz;
+    const rad = 0.45 + 0.6 * Math.pow(rng(), 0.6);
+    const lt = Math.max(0, ux * SX + uy * SY + uz * SZ);
+    const sh = clamp(0.42 + 0.8 * uy + 0.3 * (rng() - 0.5), 0, 1);
+    let c = mix3(OLIVE_SHADE, col, sh);
+    c = mix3(c, C.oliveLit, lt * lt * 0.9 * sh);
+    c = mul3(c, 0.9 + 0.22 * rng());
+    // (the stroke points outward and up, a little at random)
+    let vx = ux * 0.7 + (rng() - 0.5) * 0.5, vy = 0.55 + uy * 0.5, vz = uz * 0.5;
+    const vl = Math.hypot(vx, vy, vz) || 1;
+    const ss = s * (0.7 + 0.6 * rng());
+    ell(out, x + ux * rx * rad, y + uy * ry * rad, -(d - uz * rz * rad), ss * 1.45, ss * 0.5, ss * 0.75, vx / vl, vy / vl, vz / vl, c, kind);
+    if (out.due()) yield;
   }
 }
 // An umbrella pine: a tall bare trunk, often leaning, and a broad flat crown at the top.
@@ -1146,6 +1179,7 @@ function* blobT(out, x, y, d, rx, ry, rz, n, col, litC, rng, kind, inner = 0.4) 
     if (out.due()) yield;
   }
 }
+const OLIVE_SHADE = [0.17, 0.21, 0.14];
 const TREE_FN = { cypress, poplar: cypress, olive: oliveTree, pine: stonePine, oak: oakTree };
 // Placing trees with a shared budget: collect them first, then give each a share of the splats in
 // proportion to its size on screen, capped at full detail (after winter.js and alps.js).

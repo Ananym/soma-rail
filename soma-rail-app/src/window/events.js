@@ -1297,11 +1297,12 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
         ['fireflies', 3, 'kn', '', { n: 90 }], ['satellite', 1, 'n'], ['lanterns', 1, 'n', '', { n: 12 }]],
     },
     // the drafts (biomes/drafts.js)
-    mesa: {
-      drop: [['herd', 3, 'dk', 'mustangs'], ['lightning', 3], ['balloons', 3, 'dk'], ['sandstorm', 2, 'dk'], ['jets', 1, 'd'], ['train', 2], ['fireworks', 2, 'n']],
-      calm: [['balloons', 3, 'dk'], ['meteors', 4, 'n'], ['flock', 1, 'dk']],
-      ambient: [['caravan', 2, 'dk', 'mules'], ['dustdevil', 3, 'dk', 'sand'], ['raptors', 2, 'dk', 'condors'], ['rider', 2, 'dkn', 'horse'],
-        ['contrail', 1, 'd'], ['satellite', 2, 'n', 'train'], ['satellite', 1, 'n', 'flare']],
+    savannah: {
+      // (it has its own herds, elephants, people and truck, a river and a pan: nothing that walks)
+      drop: [['lightning', 3], ['murmuration', 4, 'dk'], ['balloons', 2, 'd'], ['train', 2], ['fireflies', 3, 'n', 'sync'], ['meteors', 2, 'n']],
+      calm: [['balloons', 3, 'dk'], ['skein', 2, 'dk', 'pelicans'], ['fireflies', 3, 'n'], ['meteors', 2, 'n']],
+      ambient: [['raptors', 3, 'dk', 'vultures'], ['contrail', 1, 'dk'], ['raptors', 1, 'dk', 'storks'], ['dustdevil', 2, 'd', 'sand'], ['flock', 1, 'dk', '', { n: 8 }],
+        ['balloons', 1, 'dk', '', { n: 1 }], ['satellite', 2, 'n'], ['satellite', 1, 'n', 'flare'], ['fireflies', 2, 'n', '', { n: 60 }]],
     },
     port: {
       drop: [['lasers', 4, 'n'], ['fireworks', 3, 'kn'], ['drones', 3, 'n'], ['jets', 3, 'd'], ['flock', 2, 'dk'], ['train', 3]],

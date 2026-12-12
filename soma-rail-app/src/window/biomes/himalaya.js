@@ -200,11 +200,27 @@ function colSlot(ws, k) {
     colVal[o + 6] = noise1(wx / 1100, ws + 37); colVal[o + 7] = noise1(wx / 1300, ws + 38); colVal[o + 8] = noise1(wx / 600, ws + 39);
     // what grows (see "Land cover"): lu 0 a high bare stretch .. 1 a lower, wooded and farmed one
     // (barer where the snow falls); fm the farmed stretches within it, wd the wooded ones
-    const lu = 0.1 + 0.9 * smooth(0.14, 0.4, noise1(wx / 5200, ws + 2001)) * (1 - 0.7 * smooth(0.56, 0.75, noise1(wx / 2700, ws + 1711)));
+    // (this was a noise of 5200 m to a step, and the valley stayed lush or bare for 5 to 12 km on
+    // end; luTurn() has the two take turns every couple of kilometres)
+    const lu = 0.1 + 0.9 * luTurn(ws, wx) * (1 - 0.7 * smooth(0.56, 0.75, noise1(wx / 2700, ws + 1711)));
     colVal[o + 9] = lu; colVal[o + 10] = smooth(0.4, 0.58, noise1(wx / 1900, ws + 2002)) * Math.sqrt(lu); colVal[o + 11] = smooth(0.36, 0.56, noise1(wx / 800, ws + 2003)) * lu;
     colTag[i] = k;
   }
   return i * CP;
+}
+// Lush and bare country by turns along the line: a value at every LU_L metres, high and low
+// alternately (the lush a little longer: two lush points to one bare, with one point in seven in
+// between so it is no clockwork), each held for some 700 m and crossing smoothly to the next.
+const LU_L = 1700;
+function luPoint(ws, i) {
+  const h = hashInts(ws, 2001, i) / 4294967296;
+  if (h < 0.14) return 0.5;
+  return ((i % 3) + 3) % 3 === 0 ? 0.12 * h : 0.8 + 0.2 * h;
+}
+function luTurn(ws, wx) {
+  const x = wx / LU_L, i = Math.floor(x);
+  const a = luPoint(ws, i), b = luPoint(ws, i + 1);
+  return a + (b - a) * smooth(0.2, 0.8, x - i);
 }
 function valleyAt(ws, wx) {
   if (ws !== colWs) {

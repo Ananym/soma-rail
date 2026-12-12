@@ -189,11 +189,69 @@ function rowAt(L, d) {
 function crossX(L, j) { return (j + 0.32 * ((hashInts(L.ws, 31, j) & 1023) / 1023 - 0.5)) * CW; }
 function crossIn(L, k, j) { return j % 3 === 0 || (hashInts(L.ws, 33, k, j) & 255) > 64; }
 function crossW(j) { return j % 3 === 0 ? 14 : 9; }
-// The river: in some stretches of world x it takes the place of a few rows, around 240..400 m out.
-const RIVER = [236, 398];
-function riverAt(L, wx) { return noise1(wx / 5200, L.ws + 5) > 0.63; }
-function inRiver(L, wx, d) { return d > RIVER[0] && d < RIVER[1] && riverAt(L, wx); }
-function downtown(L, wx) { return smooth(0.5, 0.85, noise1(wx / 6500, L.ws + 9)); }
+// The river: in some stretches of world x it takes the place of the rows out to RIVER_FAR. It comes
+// in from the far side: a narrow cut behind the houses where the stretch begins, widening towards
+// the line over a few hundred metres until only the first row (an open quay) lies between it and the
+// viaduct, then narrowing away again. Its near bank steps at the cross streets (one depth per block,
+// as a city's quay walls do), so no block is cut on a slant. A reach is 1 to 1.8 km long, in three
+// of every five RIVER_S cells of the line. (It was a band 236..398 m out in stretches 3 to 8 km
+// long, and hidden behind four rows of buildings: nobody saw it.)
+const RIVER_FAR = 398, RIVER_S = 3400;
+// 0 no river .. 1 the river at its widest
+function riverN(L, wx) {
+  const c = Math.floor(wx / RIVER_S), h = hashInts(L.ws, 5, c) >>> 0;
+  if ((h & 255) > 153) return 0;
+  const mid = (c + 0.3 + 0.4 * ((h >>> 8) & 255) / 255) * RIVER_S, half = 500 + 400 * ((h >>> 16) & 255) / 255;
+  return 1 - smooth(half - 320, half, Math.abs(wx - mid));
+}
+function blockOf(L, wx) { let j = Math.floor(wx / CW); if (wx < crossX(L, j)) j--; else if (wx >= crossX(L, j + 1)) j++; return j; }
+// Distance of the near bank at world x (RIVER_FAR or more: no river here).
+function riverNear(L, wx) {
+  const j = blockOf(L, wx);
+  const t = riverN(L, (crossX(L, j) + crossX(L, j + 1)) / 2);
+  if (t < 0.04) return 1e9;
+  return lerp(RIVER_FAR - 36, L.rows[1].D + L.rows[1].w / 2 + 5, t);
+}
+function riverAt(L, wx) { return riverNear(L, wx) < RIVER_FAR; }
+function inRiver(L, wx, d) { return d < RIVER_FAR && d > 90 && d > riverNear(L, wx); }   // (90: nearer than any bank, and no lookup)
+
+// Districts: stretches of about DCELL metres of line, each one kind of city, so that a few different
+// ones pass in a song (before, every block along the whole line drew its kind from one hat, and the
+// only change was the downtown noise at 6.5 km). A block takes the district of a point up to 130 m
+// either side of it, so two districts interleave by blocks where they meet; what the mid band does
+// with it (how high the city stands) is blended over the border.
+//   mixed       terraces, flats, shops: the city as it was
+//   lowrise     terraces and small parks; the mid band low, so the far skyline and the sky show
+//   highstreet  shops under flats, neon on every front, billboards
+//   works       sheds, floodlit yards, a chimney: low and wide, lit white from masts
+//   park        trees, path lamps, a floodlit pitch; dark, with the city standing beyond it
+//   downtown    tall flats close to the line and towers crowding the mid band
+const DCELL = 1150;
+const DKIND = ['mixed', 'lowrise', 'highstreet', 'works', 'park', 'downtown'];
+const DRISE = [0.4, 0, 0.45, 0.1, 0.15, 1];     // how high the mid band stands behind each (0..1)
+function districtCell(L, c) {
+  const a = (hashInts(L.ws, 41, c) >>> 0) % 6, b = (hashInts(L.ws, 41, c - 1) >>> 0) % 6;
+  return a === b ? (a + 2 + ((hashInts(L.ws, 42, c) >>> 0) % 3)) % 6 : a;       // rarely the same kind twice running
+}
+function district(L, wx) {
+  const j = Math.floor(wx / CW), off = ((hashInts(L.ws, 43, j) & 255) / 255 - 0.5) * 260;
+  return DKIND[districtCell(L, Math.floor((wx + off) / DCELL))];
+}
+function downtown(L, wx) {
+  const u = wx / DCELL - 0.5, c = Math.floor(u), f = smooth(0.3, 0.7, u - c);
+  return lerp(DRISE[districtCell(L, c)], DRISE[districtCell(L, c + 1)], f);
+}
+// What a near block (row k, starting da out) is, by its district; u is the block's own hash.
+function blockType(dist, u, da) {
+  const grow = smooth(40, 300, da);
+  if (dist === 'lowrise') return u < 0.72 ? 'terrace' : u < 0.84 ? 'flats' : u < 0.9 ? 'shops' : 'park';
+  if (dist === 'highstreet') return u < 0.1 - 0.1 * grow ? 'terrace' : u < 0.36 ? 'flats' : u < 0.93 ? 'shops' : u < 0.96 ? 'yard' : 'park';
+  if (dist === 'works') return u < 0.08 ? 'terrace' : u < 0.16 ? 'flats' : u < 0.22 ? 'shops' : u < 0.52 ? 'yard' : u < 0.95 ? 'sheds' : 'park';
+  if (dist === 'park') return u < 0.56 ? 'park' : u < 0.72 ? 'pitch' : u < 0.86 ? 'terrace' : u < 0.95 ? 'flats' : 'shops';
+  if (dist === 'downtown') return u < 0.66 ? 'flats' : u < 0.93 ? 'shops' : u < 0.96 ? 'yard' : 'park';
+  // the first rows stay low (terraces, yards, sheds) so the eye on the viaduct sees over them
+  return u < 0.55 - 0.4 * grow ? 'terrace' : u < 0.78 ? 'flats' : u < 0.9 ? 'shops' : u < 0.96 ? 'yard' : 'park';
+}
 
 // What the ground is at a world point: road, pavement, yard, garden, water.
 function groundColor(L, wx, d, rng) {
@@ -638,7 +696,12 @@ function* trackside(ctx, emit) {
       for (let y = 1.2; y < 3.3; y += 0.5) out(sx + t, y, -11.8, 0.32, 0.32, 0.05, 0.3, 0.33, 0.36, 0.6, 0, 0, 0, 1, KIND.OTHER);
       out(sx + t, 3.5, -10.8, 0.32, 0.06, 1.2, 0.25, 0.26, 0.27, 1, 0, 0, 0, 1, KIND.OTHER);
     }
-    if (Ls.signs) light(out, sx + 2.5, 2.0, 11.6, 0.6, 0.8, 0.05, [0.9, 0.95, 1.0], 0.9);
+    // (the panel was one splat 1.2 m wide: at 11 m, under the blur, a white ball of light a third
+    // of the frame high. Now a small sheet of panes, a poster's two colours, dimmer.)
+    if (Ls.signs) {
+      const pc = NEON[(hashInts(L0(ctx).ws, 503, wxp) >>> 0) % NEON.length];
+      for (let u = 0; u < 3; u++) for (let v = 0; v < 5; v++) light(out, sx + 2.1 + u * 0.4, 1.3 + v * 0.36, 11.6, 0.2, 0.18, 0.04, v >= 3 ? pc : [0.9, 0.95, 1.0], 0.6);
+    }
     // the platform's back wall / fence at the deck edge
     for (let x = xa + ps / 2; x < xb; x += ps) {
       for (const y of [1.4, 2.0]) out(x, y, -12.6, ps * 0.66, 0.3, 0.05, 0.3, 0.3, 0.3, 1, 0, 0, 0, 1, KIND.FENCE);
@@ -685,9 +748,11 @@ function* trackside(ctx, emit) {
   }
 
   // backs of low industrial units below the bank, with the odd security light and lit window
+  // (none along the widest of a river reach, nor the bank's trees: the view there is the water)
+  const Lr = L0(ctx), openView = (wx) => riverNear(Lr, wx) < 200;
   for (const { i, wx0 } of cellsAround(ctx, 46, 30)) {
     const r = worldRng(ctx, 531, i);
-    if (r() < 0.45) continue;
+    if (r() < 0.45 || openView(wx0 + 23)) continue;
     const w = 24 + 18 * r(), dep = 10 + 6 * r(), h = 3.8 + 3 * r();
     const x = wx0 + 23 - ctx.x0, d = 15.5 + dep / 2 + r() * 4;
     const id = hashInts(L0(ctx).ws, 531, i);
@@ -704,7 +769,7 @@ function* trackside(ctx, emit) {
     const r = worldRng(ctx, 541, i);
     if (r() > 0.22 * smooth(0.45, 0.8, stretch(wx0, 300, 65))) continue;
     const x = wx0 + r() * 18 - ctx.x0, d = SHELF + 3 + r() * 6;
-    if (platformAt(ctx, wx0)) continue;
+    if (platformAt(ctx, wx0) || openView(wx0)) continue;
     yield* broadleaf(ctx, withMove(out, grove(i & 1 ? 3 : 1)), x, d, { height: 4 + 4 * r(), y: tsY(ctx, x, d, null) - 0.2, rng: r, color: [0.14, 0.2, 0.11], n: Math.round(80 * out.density) + 12 });
   }
 
@@ -784,9 +849,10 @@ function* streetLights(ctx, out, L, dLo, dHi, far) {
     for (let t = Math.ceil(dLo / sp); t * sp < dHi; t++) {
       const d = t * sp;
       const k = rowAt(L, d);
-      if (k < 0 || !crossIn(L, k, j) || inRiver(L, cx, d)) continue;
+      const wet = inRiver(L, cx, d);                      // an avenue crosses on its bridge, lamps and all
+      if (k < 0 || !crossIn(L, k, j) || (wet && !avenue)) continue;
       const side = t & 1 ? 1 : -1;
-      yield* streetLamp(ctx, out, x + side * (crossW(j) / 2 + 0.6), d, { color: c, dx: -side * 1.2, pool: !far, h: far ? 10 : 7.5 });
+      yield* streetLamp(ctx, out, x + side * (crossW(j) / 2 + 0.6), d, wet ? { color: c, dx: -side * 1.2, pool: false, h: 7.5, y: groundY(ctx, x, d) + 0.5 } : { color: c, dx: -side * 1.2, pool: !far, h: far ? 10 : 7.5 });
     }
   }
 }
@@ -801,18 +867,89 @@ function* nearBlock(ctx, out, L, k, j, opts) {
   if (!qn) return;
   const xa = crossX(L, j) + (crossIn(L, k, j) ? crossW(j) / 2 + 3 : 0);
   const xb = crossX(L, j + 1) - (crossIn(L, k, j + 1) ? crossW(j + 1) / 2 + 3 : 0);
-  const da = q.D + q.w / 2 + 3, db = qn.D - qn.w / 2 - 3;
+  const da = q.D + q.w / 2 + 3;
+  let db = qn.D - qn.w / 2 - 3;
   if (xb < ctx.x0 - 60 || xa > ctx.x0 + ctx.length + 60) return;
   const r = worldRng(ctx, 601, k, j);
   const bid = hashInts(L.ws, 601, k, j);
   const u = r();
-  const dm = (da + db) / 2;
   const Ls = out.L;
-  if (inRiver(L, (xa + xb) / 2, dm) || inRiver(L, (xa + xb) / 2, da)) return;
-  const grow = smooth(40, 300, da);
-  // the first rows stay low (terraces, yards, sheds) so the eye on the viaduct sees over them
-  const type = u < 0.55 - 0.4 * grow ? 'terrace' : u < 0.78 ? 'flats' : u < 0.9 ? 'shops' : u < 0.96 ? 'yard' : 'park';
-  if (type === 'terrace') {
+  const xm = (xa + xb) / 2, rn = riverNear(L, xm);
+  if (rn < da + 12) return;                      // under the water
+  const dist = district(L, xm);
+  let type = blockType(dist, u, da);
+  // by the river: the block stops at the bank, and the one on the bank is an open quay (anything
+  // that stood there would hide the water from an eye 8.6 m above the street)
+  if (rn < RIVER_FAR) { if (rn - 5 < db) db = rn - 5; if (db - da < 24 || rn - db < 60) type = 'quay'; }
+  if (type === 'pitch' && (xb - xa < 44 || db - da < 30)) type = 'park';
+  if (type === 'sheds' && db - da < 22) type = 'yard';
+  // how fast the buildings rise with distance: quickly downtown, hardly at all in the low districts
+  const grow = dist === 'downtown' ? Math.max(smooth(40, 300, da), smooth(20, 150, da)) : smooth(40, 300, da) * (dist === 'lowrise' || dist === 'park' ? 0.3 : dist === 'works' ? 0.2 : 1);
+  if (type === 'quay') {
+    // lamps along the water's edge (low, warm, close together: a promenade), and on some a lit kiosk
+    // (the ground between is whatever groundColor says: paving and grass)
+    const y0 = groundY(ctx, xm - ctx.x0, db);
+    for (let lx = Math.ceil(xa / 16) * 16; lx < xb; lx += 16) yield* streetLamp(ctx, out, lx - ctx.x0, db + 1, { h: 4.2, color: [1.0, 0.85, 0.6], R: 4.5 });
+    if (r() < 0.4 && db - da > 14) {
+      const kx = lerp(xa + 8, xb - 8, r()) - ctx.x0, kd = db - 7, nc = NEON[Math.floor(r() * NEON.length)];
+      yield* cityBlock(ctx, out, kx, kd, { w: 9, dep: 5, h: 3.3, id: bid, wall: RENDER[0], lit: Ls.signs ? 1 : 0, floorH: 3, bayW: 2.2, k: opts.k, sideWindows: false, y: y0 - 0.2 });
+      if (Ls.signs) { for (let t = 0; t < 8; t++) light(out, kx - 3.5 + t, y0 + 3.7, kd - 2.6, 0.62, 0.16, 0.05, nc, 0.95); pool(out, kx, y0, kd - 5, 5, [1.0, 0.86, 0.64], 0.14); }
+    }
+  } else if (type === 'sheds') {
+    // works: one or two wide low sheds, few lit windows, security lamps washing the wall; on some
+    // a brick chimney with its red lamp and a plume
+    const n = xb - xa > 60 ? 2 : 1, W = (xb - xa - 6) / n;
+    for (let t = 0; t < n; t++) {
+      const w = W * (0.7 + 0.25 * r()), dep = Math.min(db - da - 8, 18 + 10 * r()), h = 7 + 4 * r();
+      const cx = xa + 3 + (t + 0.5) * W - ctx.x0, cd = da + 4 + dep / 2 + r() * Math.max(0, db - da - dep - 8);
+      const mat = r() < 0.5 ? CONCRETE : RENDER;
+      yield* cityBlock(ctx, out, cx, cd, { w, dep, h, id: hashInts(bid, 21, t), wall: mat[Math.floor(r() * mat.length)], lit: Ls.lit * 0.2, floorH: h * 0.5, bayW: 7, k: opts.k * 1.2, dark: false, sideWindows: false });
+      if (Ls.lamps) {
+        const y0 = groundY(ctx, cx, cd), df = cd - dep / 2, lc = r() < 0.5 ? [0.92, 0.96, 1.0] : SODIUM;
+        for (const s of [-0.3, 0.3]) {
+          glowPoint(out, cx + s * w, y0 + h * 0.8, df - 0.3, lc, Math.max(0.14, 0.0016 * df), 0.22, 6);
+          light(out, cx + s * w, y0 + h * 0.45, df - 0.2, w * 0.2, h * 0.4, 0.1, lc, 0.1);
+          pool(out, cx + s * w, y0, df - 4, 6, lc, 0.13);
+        }
+      }
+    }
+    if (r() < 0.4) {
+      const cx = lerp(xa + 6, xb - 6, r()) - ctx.x0, cd = db - 5, H = 30 + 14 * r(), y0 = groundY(ctx, cx, cd);
+      yield* cityBlock(ctx, out, cx, cd, { w: 3.2, dep: 3.2, h: H, id: bid + 5, wall: BRICK[0], lit: 0, floorH: 3.1, bayW: 3, k: opts.k, dark: false, sideWindows: false });
+      if (Ls.night > 0.1) glowPoint(out, cx, y0 + H + 1, cd - 1.6, RED, Math.max(0.3, 0.0024 * cd), 0.22);
+      const R0 = Math.max(1.6, 0.01 * cd), lean = (r() < 0.5 ? -1 : 1) * (0.5 + 0.4 * r());
+      for (let t = 0; t < 6; t++) {
+        const R = R0 * (1 + 0.4 * t), c = 0.72 + 0.06 * r();
+        out(cx + lean * R0 * t * 0.9, y0 + H + R0 * 0.8 + t * R0 * 1.1, -cd, R * 0.9, R * 0.75, R * 0.8, c, c * 0.97, c * 0.95, 0.5 * (1 - t / 7), 0, 0, 0, 1, KIND.OTHER, MOVE.VAPOUR);
+      }
+    }
+  } else if (type === 'pitch') {
+    // a floodlit pitch: the grass lit green-white from four masts, touchlines, a goal at each end
+    const w = Math.min(xb - xa - 8, 76), dep = Math.min(db - da - 8, 46);
+    const cx = xm - ctx.x0, cd = (da + db) / 2, y0 = groundY(ctx, cx, cd), G = [0.6, 1.0, 0.64];
+    for (const sx of [-1, 1]) for (const sd of [-1, 1]) {
+      const mx = cx + sx * (w / 2 + 2), md = cd + sd * (dep / 2 + 2);
+      yield* stick(ctx, out, mx, y0, md, 16, 0.16, { color: [0.36, 0.36, 0.38], kind: KIND.OTHER, n: 10 });
+      if (Ls.lamps) {
+        for (const ox of [-0.6, 0, 0.6]) light(out, mx + ox, y0 + 16.2, md - 0.3, 0.24, 0.2, 0.1, [0.95, 0.98, 1.0], 1);
+        light(out, mx, y0 + 16.2, md - 0.4, 2.4, 1.5, 0.6, [0.95, 0.98, 1.0], 0.2);
+      }
+    }
+    if (Ls.lamps) {
+      const nx = Math.max(3, Math.round(w / 11)), nd = Math.max(2, Math.round(dep / 11));
+      for (let a = 0; a < nx; a++) for (let b = 0; b < nd; b++) pool(out, cx - w / 2 + (a + 0.5) * w / nx, y0, cd - dep / 2 + (b + 0.5) * dep / nd, w / nx * 0.8, G, 0.2);
+      // touchlines (near and far), halfway line and goals, sized from distance so they stay a line
+      const lw = Math.max(0.3, 0.0035 * cd), nl = Math.max(4, Math.round(w / 6));
+      for (const sd of [-1, 1]) for (let a = 0; a < nl; a++) light(out, cx - w / 2 + (a + 0.5) * w / nl, y0 + 0.1, cd + sd * dep / 2, w / nl * 0.62, 0.03, lw, [0.9, 1.0, 0.9], 0.5);
+      for (const sx of [-1, 0, 1]) light(out, cx + sx * w / 2, y0 + 0.1, cd, lw, 0.03, dep * 0.45, [0.9, 1.0, 0.9], 0.4);
+      for (const sx of [-1, 1]) {
+        const gx = cx + sx * w / 2, gr = Math.max(0.09, 0.0012 * cd), W1 = [1.0, 1.0, 0.96];
+        light(out, gx, y0 + 2.5, cd, gr, gr, 3.6, W1, 0.9);
+        for (const sd of [-1, 1]) light(out, gx, y0 + 1.25, cd + sd * 3.6, gr, 1.25, gr, W1, 0.9);
+      }
+    }
+    if (out.due()) yield;
+  } else if (type === 'terrace') {
     // a row of narrow two- and three-storey houses under one roof, front gardens, chimneys
     const hw = 5 + 1.2 * r(), storeys = r() < 0.7 ? 2 : 3;
     const h = storeys * 2.9 + 0.4, dep = 8 + 2 * r();
@@ -838,7 +975,7 @@ function* nearBlock(ctx, out, L, k, j, opts) {
       yield* cityBlock(ctx, out, x + w / 2 - ctx.x0, da + 1 + dep / 2, { w: w - 0.6, dep, h, id: hashInts(bid, 5, p), wall: mat[Math.floor(pr() * mat.length)], shop, k: opts.k, pattern: opts.pattern });
       // a lit billboard on the roof of one plot in ten of the first two rows, facing the line
       const bb = hashInts(bid, 9, p);
-      if (k <= 1 && w > 13 && h < 24 && (bb & 1023) < 100) yield* billboard(ctx, out, x + w / 2 - ctx.x0, da + 2.6, groundY(ctx, x + w / 2 - ctx.x0, da + 1) + h, Math.min(w - 2, 14), bb);
+      if (k <= 1 && w > 13 && h < 24 && (bb & 1023) < (dist === 'highstreet' ? 330 : 100)) yield* billboard(ctx, out, x + w / 2 - ctx.x0, da + 2.6, groundY(ctx, x + w / 2 - ctx.x0, da + 1) + h, Math.min(w - 2, 14), bb);
       if (db - da > 34 && db < ctx.zFar && pr() < 0.7) {     // the back row beyond the band belongs to nobody
         const h2 = Math.round(storeys * (0.8 + 0.6 * pr())) * 3.1;
         yield* cityBlock(ctx, out, x + w / 2 - ctx.x0, db - dep / 2, { w: w - 0.6, dep, h: h2, id: hashInts(bid, 7, p), wall: mat[Math.floor(pr() * mat.length)], k: opts.k * 1.3, pattern: opts.pattern });
@@ -864,13 +1001,22 @@ function* nearBlock(ctx, out, L, k, j, opts) {
     // parked vans and lorries
     for (let t = 0; t < 5; t++) if (r() < 0.6) yield* car(ctx, out, lerp(xa + 5, xb - 5, r()) - ctx.x0, lerp(da + 3, db - 20, r()), r() < 0.5 ? [0.62, 0.62, 0.6] : [0.3, 0.32, 0.36], 1, 0);
   } else {
-    // a small park: dark trees, a few path lamps
-    const nT = Math.round((xb - xa) * (db - da) / 260);
+    // a small park: dark trees, a few path lamps. In a park district the trees stand apart on lawns
+    // (the city shows between and over them) and a lit path crosses each block corner to corner.
+    const big = dist === 'park';
+    const nT = Math.round((xb - xa) * (db - da) / (big ? 620 : 260));
+    if (big) {
+      const dir = (bid >>> 3) & 1, nL = Math.max(4, Math.round(Math.hypot(xb - xa, db - da) / 15));
+      for (let t = 0; t < nL; t++) {
+        const a = (t + 0.5) / nL;
+        yield* streetLamp(ctx, out, lerp(xa, xb, a) - ctx.x0, lerp(da, db, dir ? a : 1 - a), { h: 4.2, color: [1.0, 0.85, 0.6], R: 5 });
+      }
+    }
     for (let t = 0; t < nT; t++) {
       const tx = lerp(xa, xb, r()) - ctx.x0, td = lerp(da, db, r());
       // groups 1 and 3, by a 9 m world cell along and across, so neighbours mostly differ
       const g = 1 + 2 * ((Math.floor((tx + ctx.x0) / 9) + Math.floor(td / 9)) & 1);
-      yield* broadleaf(ctx, withMove(out, grove(g)), tx, td, { height: 10 + 8 * r(), rng: r, color: [0.12, 0.19, 0.1] });
+      yield* broadleaf(ctx, withMove(out, grove(g)), tx, td, { height: (big ? 7 : 10) + 8 * r(), rng: r, color: [0.12, 0.19, 0.1] });
     }
     for (let t = 0; t < 4; t++) yield* streetLamp(ctx, out, lerp(xa, xb, r()) - ctx.x0, lerp(da, db, r()), { h: 4, color: r() < 0.5 ? LED : [1.0, 0.85, 0.6], R: 4, chase: false });
   }
@@ -905,7 +1051,7 @@ function* streetTrees(ctx, out, L, dLo, dHi) {
     if (!q.trees) continue;
     for (const { i, wx0 } of cellsAround(ctx, 13, 8)) {
       const r = worldRng(ctx, 621, k, i);
-      if (r() < 0.25 || inRiver(L, wx0, q.D)) continue;
+      if (r() < 0.25 || inRiver(L, wx0, q.D) || (k < 2 && riverNear(L, wx0) < 200)) continue;   // none on the quay: they would hide the water
       const j = Math.round(wx0 / CW);
       if (Math.abs(wx0 - crossX(L, j)) < crossW(j) / 2 + 3) continue;
       // neighbours alternate between groups 0 and 2 (every splat of a tree, trunk and crown, in one)
@@ -1018,34 +1164,88 @@ function* billboard(ctx, out, x, d, base, w, id) {
   }
 }
 
-// The river: water in the ground fill; here the embankment lamps and their reflections, drawn as
-// thin upright streaks just in front of the near bank so they cover the water band on screen.
-function* riverLights(ctx, out, L, near) {
-  const Ls = out.L;
-  for (const { i, wx0 } of cellsAround(ctx, 26, 4)) {
-    if (!riverAt(L, wx0)) continue;
+// The river: water in the ground fill. Here: lamps along both banks; the far bank's lights lying
+// on the water as long streaks running towards the line (flat on the surface, so they sit right in
+// perspective anywhere in the frame; each band draws the pieces inside it); the avenues crossing
+// on bridges (a deck on piers; streetLights carries their lamps across); and moored boats.
+// (The streaks were upright sheets standing at the near bank.)
+function* riverLights(ctx, out, L) {
+  const Ls = out.L, zA = ctx.zNear, zB = ctx.zFar;
+  const inBand = (d) => d >= zA && d < zB;
+  for (const { i, wx0 } of cellsAround(ctx, 26, 30)) {
+    const rn = riverNear(L, wx0 + 13);
+    if (rn >= RIVER_FAR) continue;
     const r = worldRng(ctx, 631, i);
     const x = wx0 + r() * 26 - ctx.x0;
-    if (near) {
-      // near-bank lamps on the embankment
-      const d = RIVER[0] - 3;
-      if ((i & 1) === 0) yield* streetLamp(ctx, out, x, d, { color: SODIUM, pool: true, h: 7 });
-      if (!Ls.lamps && Ls.lit < 0.1) continue;
-      // streaks: what the far bank's lights look like in the water
-      const yw = groundY(ctx, x, RIVER[0] + 4);
-      const eye = 2.6 - yw;
-      const span = eye * (1 - (RIVER[0] + 4) / RIVER[1]);
-      const ns = 2 + Math.floor(r() * 3);
-      for (let s = 0; s < ns; s++) {
+    if ((i & 1) === 0) {
+      if (inBand(rn - 3)) yield* streetLamp(ctx, out, x, rn - 3, { color: SODIUM, pool: true, h: 7 });
+      if (inBand(RIVER_FAR + 4)) yield* streetLamp(ctx, out, x, RIVER_FAR + 4, { color: SODIUM, pool: false, h: 8 });
+    }
+    if (!Ls.lamps && Ls.lit < 0.1) continue;
+    // The streaks stand upright just beyond the near bank, tall enough to cover the water behind
+    // them from the eye (so they hang straight down the frame under the far bank's lights, as a
+    // reflection does, wherever they are in it; laid flat along the water they fanned out like
+    // wires, and at this grazing angle were a third of a pixel thick). Each is a column of short
+    // dashes, broken by the ripple, fading towards the near bank.
+    const ds = rn + 4;
+    if (inBand(ds)) {
+      const ns = 3 + Math.floor(r() * 3);
+      for (let t = 0; t < ns; t++) {
         const c = r() < 0.5 ? SODIUM : winColor(r());
-        const sx = x + (r() - 0.5) * 20;
-        const len = span * (0.4 + 0.6 * r());
-        light(out, sx, yw + 0.03 + len * 0.5, RIVER[0] + 4, 0.25 + 0.4 * r(), len * 0.5, 0.05, c, 0.18 + 0.3 * r());
+        const sx = x + (r() - 0.5) * 26, o0 = 0.45 + 0.4 * r(), wk = 0.7 + 0.7 * r();
+        const yw = groundY(ctx, sx, ds), span = (8.6 - 0) * (1 - ds / RIVER_FAR), len = span * (0.45 + 0.55 * r());
+        const n = Math.max(3, Math.round(len / Math.max(0.35, 0.004 * ds)));
+        for (let v = 0; v < n; v++) {
+          const hh = hashInts(i, t, v) & 255;
+          if (hh < 60) continue;
+          const f = (v + 0.5) / n;                         // 1 at the far bank's end (the top)
+          light(out, sx + (hh / 255 - 0.5) * 0.8 * wk, yw + 0.05 + span - len * (1 - f), ds, Math.max(0.3, 0.003 * ds) * wk * (0.7 + 0.6 * f), len / n * 0.5, 0.05, c, o0 * (0.25 + 0.75 * f));
+        }
       }
-    } else {
-      // far-bank lamps along the quay
-      const d = RIVER[1] + 4;
-      if ((i & 1) === 0) yield* streetLamp(ctx, out, x, d, { color: SODIUM, pool: false, h: 8 });
+    }
+    // and the sky's own glow on the water, so the river is a lighter band than its banks
+    if (Ls.night > 0.3) for (let d = rn + 12; d < RIVER_FAR - 6; d += 13) if (inBand(d)) light(out, x, groundY(ctx, x, d) + 0.05, d, 20, 0.02, 14, [0.5, 0.62, 1.0], 0.045);
+    if (out.due()) yield;
+  }
+  // bridges: every avenue that meets the water crosses it
+  for (let j = Math.floor((ctx.x0 - 20) / (3 * CW)) * 3; j * CW < ctx.x0 + ctx.length + 60; j += 3) {
+    const cx = crossX(L, j), rn = riverNear(L, cx);
+    const x = cx - ctx.x0;
+    if (rn >= RIVER_FAR || x < -12 || x > ctx.length + 12) continue;
+    const step = 5, deck = [0.5, 0.5, 0.49], pier = [0.3, 0.3, 0.3];
+    for (let d = rn - 2 + step / 2; d < RIVER_FAR + 2; d += step) {
+      if (!inBand(d)) continue;
+      const y = groundY(ctx, x, d);
+      for (const s of [-1, 1]) out(x + s * 7.2, y + 1.0, -d, 0.22, 0.55, step * 0.66, deck[0], deck[1], deck[2], 1, 0, 0, 0, 1, KIND.OTHER);   // the parapets
+      out(x, y + 0.35, -d, 7.2, 0.2, step * 0.66, 0.2, 0.2, 0.21, 1, 0, 0, 0, 1, KIND.OTHER);                                            // the deck
+      if (Math.floor(d / step) % 6 === 0) out(x, y - 0.4, -d, 6.5, 0.9, 1.2, pier[0], pier[1], pier[2], 1, 0, 0, 0, 1, KIND.OTHER);
+      if (out.due()) yield;
+    }
+  }
+  // moored boats: a dark hull, a lit cabin, a masthead lamp, their lights short on the water
+  for (const { i, wx0 } of cellsAround(ctx, 170, 30)) {
+    const r = worldRng(ctx, 633, i);
+    const wx = wx0 + 20 + r() * 130, rn = riverNear(L, wx);
+    if (r() > 0.6 || RIVER_FAR - rn < 90) continue;
+    const d = rn + 10 + r() * (RIVER_FAR - rn - 40) * 0.6;
+    if (!inBand(d)) continue;
+    const j3 = Math.round(wx / (3 * CW)) * 3;
+    if (Math.abs(wx - crossX(L, j3)) < 30 || riverNear(L, wx - 20) > d - 8 || riverNear(L, wx + 20) > d - 8) continue;     // clear of bridges and of the bank's steps
+    const x = wx - ctx.x0, y = groundY(ctx, x, d), len = 18 + 14 * r(), hull = [0.22, 0.24, 0.3];
+    const so = withMove(out, MOVE.STILL);
+    const nh = Math.max(4, Math.round(len / 3));
+    for (let t = 0; t < nh; t++) so(x - len / 2 + (t + 0.5) * len / nh, y + 0.7, -d, len / nh * 0.7, 0.6, 1.6, hull[0], hull[1], hull[2], 1, 0, 0, 0, 1, KIND.OTHER);
+    const cl = len * 0.45, cx0 = x - len * 0.18;
+    for (let t = 0; t < 4; t++) so(cx0 - cl / 2 + (t + 0.5) * cl / 4, y + 2.2, -d, cl / 4 * 0.7, 0.85, 1.3, 0.5, 0.5, 0.48, 1, 0, 0, 0, 1, KIND.OTHER);
+    if (Ls.lamps) {
+      const nw = Math.max(3, Math.round(cl / 2.4)), wc = WARM[i & 3], rr = Math.max(0.25, 0.0016 * d);
+      for (let t = 0; t < nw; t++) {
+        const lx = cx0 - cl / 2 + (t + 0.5) * cl / nw;
+        light(out, lx, y + 2.3, d - 1.4, rr * 1.3, rr, 0.05, wc, 0.95);
+        light(out, lx, y + 0.08, d - 5, rr * 1.3, 0.02, 3, wc, 0.35);
+      }
+      glowPoint(out, x + len * 0.3, y + 5.5, d, [0.95, 0.97, 1.0], rr * 0.8, 0.2, 5);
+      strut(out, x + len * 0.3, y + 1.2, -d, x + len * 0.3, y + 5.4, -d, Math.max(0.05, 0.0006 * d), [0.4, 0.4, 0.4], 2, 1, KIND.OTHER);
     }
     if (out.due()) yield;
   }
@@ -1061,7 +1261,7 @@ function* near(ctx, emit) {
   out.limit = ctx.count * 0.78;
   const pattern = Ls.night > 0.3 ? windowPattern(ctx, dz.logic || 0) : null;   // a pattern of lights needs the dark
   yield* streetLights(ctx, out, L, ctx.zNear, ctx.zFar, false);
-  yield* riverLights(ctx, out, L, true);
+  yield* riverLights(ctx, out, L);
   yield* streetCars(ctx, out, L, ctx.zNear, ctx.zFar);
   yield* trafficSignals(ctx, out, L);
   yield* repeatingShop(ctx, out, L, dz.logic || 0);
@@ -1101,8 +1301,10 @@ function* midBuildings(ctx, out, L, cap, pattern, dz) {
       if (Math.abs(cx - crossX(L, ja)) < crossW(ja) / 2 + P * 0.35) continue;     // keep the avenues open
       const dt = downtown(L, cx);
       const fd = smooth(300, 2800, q.D);
-      let storeys = 5 + 7 * fd + 6 * r() * (0.5 + fd);
-      if (r() < 0.06 + 0.25 * dt) storeys *= 1.8 + 1.6 * r() * (0.4 + dt);        // towers, mostly downtown
+      // behind a low district the city stays low out to a kilometre or so (the skyline shows over
+      // it); downtown it stands half as high again close in
+      let storeys = (5 + 7 * fd + 6 * r() * (0.5 + fd)) * lerp(lerp(0.5, 1, smooth(0, 0.4, dt)), 1, smooth(700, 1900, q.D)) * (1 + 0.5 * smooth(0.6, 1, dt) * (1 - fd));
+      if (r() < 0.03 + 0.3 * dt) storeys *= 1.8 + 1.6 * r() * (0.4 + dt);        // towers, mostly downtown
       if ((dz.scale || 0) > 0 && r() < 0.02 * dz.scale) storeys *= 6;              // impossibly tall
       const h = storeys * 3.2;
       const w = P * (0.55 + 0.4 * r()), dep = Math.min(db - da, 14 + 30 * r());
@@ -1173,7 +1375,7 @@ function* mid(ctx, emit) {
   const pattern = Ls.night > 0.3 ? windowPattern(ctx, dz.logic || 0) : null;   // a pattern of lights needs the dark
   yield* skyOver(ctx, out, dz);        // first: a few dozen splats that must never be squeezed out
   yield* streetLights(ctx, out, L, ctx.zNear, ctx.zFar, true);
-  yield* riverLights(ctx, out, L, false);
+  yield* riverLights(ctx, out, L);
   // cranes over building sites
   for (const { i, wx0 } of cellsAround(ctx, 420, 60)) {
     const r = worldRng(ctx, 711, i);
@@ -1774,7 +1976,7 @@ export const nightcityBiome = {
 
 // For scripts that look things up: pass { terrain } for a world (see scripts/pass-strip.mjs).
 export const _debug = {
-  layout, rowAt, crossX, crossIn, crossW, riverAt,
+  layout, rowAt, crossX, crossIn, crossW, riverAt, riverNear, district, downtown,
   // everything in the sky whose world x lies in [a, b): { type, x, y, d, ... } (see skyTraffic)
   sky: (ctx, a, b, dials) => skyTraffic(ctx, a, b, dials || ctx.dials),
   // tower cranes whose world x lies in [a, b): { x, d, H }
@@ -1795,9 +1997,11 @@ export const _debug = {
       for (let j = Math.floor(a / CW); j < b / CW; j++) {
         const q = L.rows[k], qn = L.rows[k + 1];
         const r = worldRng(ctx, 601, k, j), u = r();
-        const da = q.D + q.w / 2 + 3, db = qn.D - qn.w / 2 - 3, grow = smooth(40, 300, da);
-        const type = u < 0.55 - 0.4 * grow ? 'terrace' : u < 0.78 ? 'flats' : u < 0.9 ? 'shops' : u < 0.96 ? 'yard' : 'park';
-        res.push({ k, j, type, xa: crossX(L, j), xb: crossX(L, j + 1), da, db });
+        const da = q.D + q.w / 2 + 3, db = qn.D - qn.w / 2 - 3;
+        const xm = (crossX(L, j) + crossX(L, j + 1)) / 2, rn = riverNear(L, xm);
+        if (rn < da + 12) continue;
+        const type = rn < RIVER_FAR && (Math.min(db, rn - 5) - da < 24 || rn - Math.min(db, rn - 5) < 60) ? 'quay' : blockType(district(L, xm), u, da);
+        res.push({ k, j, type, xa: crossX(L, j), xb: crossX(L, j + 1), da, db: Math.min(db, rn - 5) });
       }
     }
     return res;

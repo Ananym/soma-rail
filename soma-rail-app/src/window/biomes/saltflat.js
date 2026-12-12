@@ -75,6 +75,61 @@ function vor(wsd, salt, S, wx, d) {
 function tier(d) { return d < 42 ? 0 : d < 170 ? 1 : d < 520 ? 2 : 3; }
 const TIER_S = [3.2, 12, 45, 170];
 
+// ---------------------------------------------------------------------------------------------
+// Country: the line runs through four kinds of ground, a stretch of STRETCH metres each, dealt so
+// that all four pass in any four stretches and none follows itself. The ground itself changes, not
+// only what stands on it:
+//   0 works    the grey-buff cracked pan with its pools (salt works, old industry)
+//   1 roadside a dusty steppe of straw tussocks, no crust (motels, stations, windmills, herds)
+//   2 wild     the flat under a few centimetres of water: a mirror of the sky out to the range
+//   3 record   blinding white salt in clean polygons, bare of scrub (speed camps, flags, cones)
+// country(wsd, wx, d) leaves each kind's share of a spot in CW (they sum to 1); the shares cross
+// over about BLEND metres at a border, and the border wanders with distance so it is never a
+// ruled line square to the track.
+// ---------------------------------------------------------------------------------------------
+const STRETCH = 1800, BLEND = 320;
+const CW = [1, 0, 0, 0];
+let kindWs = -1;
+const kindCache = new Map();
+function stretchKind(wsd, k) {
+  if (wsd !== kindWs) { kindCache.clear(); kindWs = wsd; }
+  let v = kindCache.get(k);
+  if (v !== undefined) return v;
+  const perm = (b) => {
+    const h = hashInts(wsd, 205, b), p = [0, 1, 2, 3];
+    for (let i = 3, q = h; i > 0; i--, q = Math.floor(q / 7)) { const j = q % (i + 1), t = p[i]; p[i] = p[j]; p[j] = t; }
+    return p;
+  };
+  const b = Math.floor(k / 4), p = perm(b);
+  if (p[0] === perm(b - 1)[3]) { const t = p[0]; p[0] = p[1]; p[1] = t; }
+  v = p[k - b * 4];
+  if (kindCache.size > 4000) kindCache.clear();
+  kindCache.set(k, v);
+  return v;
+}
+function country(wsd, wx, d) {
+  const wxe = d > 12 ? wx + (noise2(wx / 420, d / 160, wsd + 221) - 0.5) * 300 * smooth(12, 150, d) : wx;
+  const k = Math.floor(wxe / STRETCH), t = wxe - k * STRETCH;
+  CW[0] = CW[1] = CW[2] = CW[3] = 0;
+  const a = stretchKind(wsd, k);
+  if (t < BLEND / 2) { const m = 0.5 * (1 - smooth(0, BLEND / 2, t)); CW[a] += 1 - m; CW[stretchKind(wsd, k - 1)] += m; }
+  else if (t > STRETCH - BLEND / 2) { const m = 0.5 * (1 - smooth(0, BLEND / 2, STRETCH - t)); CW[a] += 1 - m; CW[stretchKind(wsd, k + 1)] += m; }
+  else CW[a] = 1;
+  return CW;
+}
+// How much of a spot lies under the wild country's sheet of water (0..1). It begins a little way
+// from the line, with a broken shore, and bars of crust stand out of it here and there.
+function floodAmount(wsd, wx, d) {
+  if (d < 15) return 0;
+  const w = country(wsd, wx, d)[2];
+  if (w <= 0.02) return 0;
+  const n = noise2(wx / (90 + 0.4 * d), d / (14 + 0.12 * d), wsd + 223);
+  // the shore swings in and out along the line, 17 to 60 m off
+  const shore = 17 + 43 * smooth(0.3, 0.8, noise1(wx / 190, wsd + 225));
+  return smooth(0.36, 0.5, w * (0.5 + 1.1 * n) * smooth(shore, shore + 14, d + 16 * n));
+}
+const WATER_NEAR = [0.56, 0.67, 0.8], WHITE = [0.79, 0.79, 0.77], STEPPE = [0.6, 0.52, 0.4], STEPPE2 = [0.7, 0.63, 0.47];
+
 function poolNoise(wsd, wx, d) {
   // pools are long in x and shallow in depth near the line, so they read as patches, not a band
   const sd = 30 + 0.25 * d;
@@ -86,6 +141,8 @@ function poolAmount(wsd, wx, d) {
   const m = poolNoise(wsd, wx, d);
   return gate * smooth(0.6, 0.67, m);
 }
+// Any standing water at a spot: a pool, or the flooded country.
+const waterAmount = (wsd, wx, d) => Math.max(poolAmount(wsd, wx, d), floodAmount(wsd, wx, d));
 
 // Wet crust around the pools, a darker rim. 0..1
 function poolRim(wsd, wx, d) {
@@ -104,18 +161,38 @@ function flatColor(ctx, wx, d, rng, o = {}) {
   const st = noise2(wx / (60 + 0.2 * d), d / (2.5 + 0.02 * d), wsd + 8);
   let c = mix3(SALT, DUST, smooth(0.45, 0.8, pa) * 0.6);
   let k = (0.9 + 0.2 * pb) * (0.94 + 0.12 * st);
-  // crust polygons: tone per cell, a pale raised rim, a dark crack
-  if (!o.noCells) {
+  // the country: white salt in the record stretches, straw-and-dust steppe by the road
+  const cw = country(wsd, wx, d), wSteppe = cw[1], wWhite = cw[3], wFlood = cw[2];
+  if (wWhite > 0) { c = mix3(c, WHITE, wWhite); k = lerp(k, 0.955 + 0.045 * pb + 0.03 * (st - 0.5), wWhite); }
+  if (wSteppe > 0) {
+    const tus = noise2(wx / (9 + 0.05 * d), d / (5 + 0.04 * d), wsd + 224);
+    c = mix3(c, mix3(STEPPE, STEPPE2, smooth(0.3, 0.75, 0.6 * pa + 0.4 * tus)), wSteppe);
+    // stony patches and worn grass: small dark and pale flecks, so the dust is not one smooth sheet
+    const fl = noise2(wx / (1.6 + 0.03 * d), d / (1.1 + 0.02 * d), wsd + 226);
+    k *= 1 + wSteppe * (0.3 * (fl - 0.5) - 0.12 * smooth(0.62, 0.8, tus));
+  }
+  // crust polygons: tone per cell, a pale raised rim, a dark crack (none under the steppe's dust)
+  if (!o.noCells && wSteppe < 0.6) {
     const v = vor(wsd, 900 + t, S, wx, d);
     const e = v[0] / S, cellTone = ((v[1] >>> 20) & 255) / 255 - 0.5;
-    const amp = t === 0 ? 0.2 : t === 1 ? 0.16 : 0.12;
+    const amp = (t === 0 ? 0.2 : t === 1 ? 0.16 : 0.12) * (1 - 0.6 * wWhite) * (1 - wSteppe / 0.6);
     k *= 1 + amp * cellTone;
-    if (e < 0.02) k *= 0.7; else if (e < 0.05) k *= 0.85; else if (e < 0.1) k *= 1.04;
+    if (wSteppe < 0.3) { if (e < 0.02) k *= 0.7; else if (e < 0.05) k *= 0.85; else if (e < 0.1) k *= 1.04; }
   }
   c = mul3(c, k);
+  // the flooded country: a skin of water that carries the low sky, darker and bluer close by,
+  // with long pale ripples; the crust shows through at its shore
+  if (wFlood > 0.02) {
+    const fl = floodAmount(wsd, wx, d);
+    if (fl > 0) {
+      const wc = mul3(mix3(WATER_NEAR, SKY_LOW, smooth(25, 700, d)), 0.97 + 0.06 * st);
+      c = mix3(mix3(c, [0.5, 0.48, 0.44], 0.5 * smooth(0, 0.3, fl)), wc, smooth(0.15, 0.9, fl) * 0.96);
+    }
+  }
   // pools
-  const pool = poolAmount(wsd, wx, d);
-  const rim = poolRim(wsd, wx, d);
+  const dry = 1 - Math.max(wSteppe, wWhite);
+  const pool = dry > 0 ? poolAmount(wsd, wx, d) * dry : 0;
+  const rim = dry > 0 ? poolRim(wsd, wx, d) * dry : 0;
   if (rim > 0) c = mix3(c, [0.5, 0.47, 0.42], 0.55 * rim);
   if (pool > 0) c = mix3(c, mix3(POOL, SKY_LOW, smooth(100, 1500, d) * 0.6), pool * 0.92);
   // dry washes: darker thin lines winding across the mid ground
@@ -190,10 +267,12 @@ function* cracks(ctx, out, o) {
             }
           }
           if (!ok) continue;
-          // pools hide the cracks
-          if (poolAmount(wsd, px, pd) > 0.3) continue;
+          // water hides the cracks and the steppe has none; on the white salt they are pale seams
+          const cw = country(wsd, px, pd), wWhite = cw[3], wSteppe = cw[1];
           const h = hashInts(wsd, salt, Math.floor(px * 3), Math.floor(pd * 3)) / 4294967296;
-          const c = mul3(CRACK, 0.85 + 0.3 * h);
+          if (wSteppe > 0.25 + 0.4 * h) continue;
+          if ((wSteppe < 0.99 && wWhite < 0.99 && poolAmount(wsd, px, pd) * (1 - Math.max(wSteppe, wWhite)) > 0.3) || floodAmount(wsd, px, pd) > 0.3) continue;
+          const c = mul3(mix3(CRACK, [0.6, 0.57, 0.52], wWhite), 0.85 + 0.3 * h);
           const x = px - ctx.x0;
           out(x, groundY(ctx, x, pd) + lift(pd), -pd, ds * 0.8, 0.006, wid * 0.5, c[0], c[1], c[2], 0.9, q[0], q[1], q[2], q[3], KIND.GROUND);
         }
@@ -406,6 +485,7 @@ function shadowDisc(ctx, out, x, d, rx, rz, rng, k = 0.62, ang = 0) {
 // ---------------------------------------------------------------------------------------------
 // Small props
 // ---------------------------------------------------------------------------------------------
+const STRAW = [[0.68, 0.6, 0.36], [0.62, 0.52, 0.3], [0.72, 0.66, 0.44]];   // the steppe's bunch grass
 const SHRUBS = [[0.4, 0.4, 0.28], [0.5, 0.49, 0.39], [0.52, 0.46, 0.34], [0.36, 0.37, 0.26], [0.58, 0.55, 0.46], [0.46, 0.4, 0.3]];
 
 // A low dry bush with a shadow on the ground (shadows fall away from the sun: +x and back).
@@ -2377,12 +2457,12 @@ const NEAR_KINDS = [
   ['windmill',     0.5,  1.5, 1,   0,       48,  130,   12],
   ['walkers',      0,    1,   0.5, 1.5,     50,   85,   10],
   ['vultures',     0,    1,   2,   0,       60,  105,   50],
-  ['herd',         0,    0.5, 3,   1,       52,   95,   30],
+  ['herd',         0,    2.5, 1,   1,       52,   95,   30],
   ['flamingos',    0.6,  0,   2.5, 0,       55,  100,   45],
-  ['cactus',       0,    0,   2.5, 0,      120,  230,   45],
+  ['cactus',       0,    0,   3,   0,      120,  230,   45],
   ['tufa',         0,    0,   2,   0.5,     90,  200,  130],
-  ['boat',         0,    0,   1.5, 1,       50,  120,   12],
-  ['dustdevil',    0,    0,   1.2, 1,      130,  250,   20],
+  ['boat',         0,    0,   2.5, 0.5,       50,  120,   12],
+  ['dustdevil',    0,    1,   0,   1,      130,  250,   20],
   ['rock',         0,    0.5, 1,   0,       50,  230,    6],
   ['speedcamp',    0,    0,   0,   3,       70,  120,  300],
   ['airstrip',     0,    0.5, 0,   2.5,     60,   90,  350],
@@ -2400,7 +2480,7 @@ const MID_KINDS = [
   ['cactus',       0.5,  0.6, 2.5, 1,      360, 1000,   90],
   ['tufa',         0,    0,   1.5, 0.6,    350,  700,  240],
   ['geysers',      1,    0,   1,   0,      380,  800,  110],
-  ['dustdevil',    0,    0.3, 0.8, 1,      400,  900,   40],
+  ['dustdevil',    0,    0.8, 0,   1,      400,  900,   40],
 ];
 const NEAR_EXT = 360, MID_EXT = 400;
 
@@ -2415,10 +2495,9 @@ function world(ctx) {
   return W;
 }
 // Which country a world x is in: 0 works, 1 roadside, 2 wild, 3 record.
-function themeAt(ws, wx) {
-  const v = noise1(wx / 9000, ws + 201) * 2.6 + noise1(wx / 2300, ws + 202) * 0.4;
-  return Math.floor((v - Math.floor(v)) * 4) % 4;
-}
+// (It was a slow noise once, and a stretch ran anywhere from 550 m to 8.8 km; now it is the
+// stretch of country() above, 1800 m, a little over a minute at line speed.)
+function themeAt(ws, wx) { return stretchKind(ws, Math.floor(wx / STRETCH)); }
 function pick(list, th, u, avoid) {
   let tot = 0;
   for (const k of list) if (k[0] !== avoid) tot += k[1 + th];
@@ -2468,10 +2547,11 @@ function nearPlacesIn(W, i) {
     P.push({ kind: K[0], x, d, seed: hashInts(ws, 1203, i), band: 'near', ext: K[7] });
     // now and then a small thing as well, in the other half of the cell
     if (r() < 0.3) {
-      const mk = MINOR.filter((k) => k !== K[0]), mn = mk[Math.floor(r() * mk.length)], m = NEAR_KINDS.find((k) => k[0] === mn);
+      // (only a kind that belongs in this country: flamingos stood in the dry grass otherwise)
+      const mk = MINOR.filter((k) => k !== K[0] && NEAR_KINDS.find((q) => q[0] === k)[1 + th] > 0), mn = mk[Math.floor(r() * mk.length)], m = NEAR_KINDS.find((k) => k[0] === mn) || NEAR_KINDS.find((k) => k[0] === 'rock');
       const mx = xf < 0.5 ? wx0 + PC * (0.62 + 0.3 * r()) : wx0 + PC * (0.08 + 0.3 * r());
       const md = m[5] + r() * (m[6] - m[5]);
-      if (roadNear(W, mx, md, 20) == null) P.push({ kind: m[0], x: mx, d: md, seed: hashInts(ws, 1204, i), band: 'near', ext: m[7] });
+      if (mk.length && roadNear(W, mx, md, 20) == null) P.push({ kind: m[0], x: mx, d: md, seed: hashInts(ws, 1204, i), band: 'near', ext: m[7] });
     }
   }
   // a field of harvested cones and a line of cairns, wherever they keep clear of what is there
@@ -2506,7 +2586,7 @@ function midPlacesIn(W, i) {
     if (K) P.push({ kind: K[0], x, d: K[5] + df * (K[6] - K[5]), seed: hashInts(ws, 1304, i), band: 'mid', ext: K[7] });
   }
   // a dust devil far out on the salt now and then: a pale column a hundred metres and more tall
-  if (r() < 0.4) P.push({ kind: 'dustdevil', x: wx0 + r() * MC, d: 900 + 1700 * r(), seed: hashInts(ws, 1305, i), band: 'mid', ext: 60, big: 1.8, salt: true });
+  if (r() < 0.4 && themeAt(ws, wx0 + r() * MC) !== 2) P.push({ kind: 'dustdevil', x: wx0 + r() * MC, d: 900 + 1700 * r(), seed: hashInts(ws, 1305, i), band: 'mid', ext: 60, big: 1.8, salt: true });
   if (W.mid.size > 2000) W.mid.clear();
   W.mid.set(i, P);
   return P;
@@ -2661,10 +2741,24 @@ function* trackside(ctx, emit) {
   for (const { i, wx0 } of cellsAround(ctx, 8, 4)) {
     const dens = smooth(0.35, 0.75, noise1(wx0 / 320, wsd + 43));
     const r = worldRng(ctx, 17, i);
-    if (r() > 0.1 + 0.6 * dens) continue;
+    // by country: tussocks crowd the steppe, the white salt is bare, nothing grows in the water
+    const cw = country(wsd, wx0, 0), wSt = cw[1], wWh = cw[3];
+    // the steppe's bunch grass comes right up to the line: two or three more tussocks a cell
+    if (wSt > 0.1) {
+      const r2 = worldRng(ctx, 18, i);
+      for (let q = 0; q < 3; q++) {
+        const d = 7.5 + 22 * r2(), wx = wx0 + r2() * 8, w = 0.5 + 0.7 * r2(), h = 0.45 + 0.6 * r2(), ci = Math.floor(r2() * 3);
+        if (r2() < wSt * 0.85) yield* shrub(ctx, out, wx - ctx.x0, d, w, h, r2, 4, STRAW[ci], gPair(ci, i + q));
+      }
+    }
+    if (r() > (0.1 + 0.6 * dens) * (1 - 0.95 * wWh) + 0.6 * wSt) continue;
     const d = 8 + 22 * Math.pow(r(), 1.4), wx = wx0 + r() * 8;
+    if (floodAmount(wsd, wx, d) > 0.3) continue;
     if (r() < 0.12) yield* tumbleweed(ctx, out, wx - ctx.x0, d, 0.4 + 0.3 * r(), r);
-    else { const w = 0.9 + 1.3 * r(), h = 0.5 + 0.6 * r(), ci = Math.floor(r() * SHRUBS.length); yield* shrub(ctx, out, wx - ctx.x0, d, w, h, r, 6, SHRUBS[ci], gPair(ci, i)); }
+    else {
+      const w = 0.9 + 1.3 * r(), h = 0.5 + 0.6 * r(), ci = Math.floor(r() * SHRUBS.length), straw = r() < 0.75 * wSt;
+      yield* shrub(ctx, out, wx - ctx.x0, d, straw ? w * 0.8 : w, straw ? h * 1.5 : h, r, 6, straw ? STRAW[ci % STRAW.length] : SHRUBS[ci], gPair(ci, i));
+    }
   }
   // crust cracks
   out.limit = N * 0.75;
@@ -2730,13 +2824,23 @@ function* near(ctx, emit) {
   const rng = ctx.rng;
   out.limit = N * 0.88;
   const A = Math.pow(ctx.zNear, 0.4), B = Math.pow(ctx.zFar, 0.4);
-  for (let k = 0; k < nS; k++) {
+  // (by country: the steppe is thick with bunch grass, the white salt bare, the water empty)
+  const steppeHere = Math.max(country(wsd, ctx.x0, 0)[1], country(wsd, ctx.x0 + ctx.length, 0)[1]);
+  for (let k = 0, nK = Math.round(nS * (1 + 1.6 * steppeHere)); k < nK; k++) {
     const d = Math.pow(A + rng() * (B - A), 1 / 0.4);
     const x = rng() * ctx.length, wx = ctx.x0 + x;
     const cl = noise2(wx / 150, d / 150, wsd + 61);
-    if (rng() > 0.25 + 1.5 * cl * cl) continue;
+    const cw = country(wsd, wx, d), wSt = cw[1], wWh = cw[3];
+    if (rng() > (0.25 + 1.5 * cl * cl) * (1 - 0.96 * wWh) + 0.7 * wSt) continue;
     if (zones.length && cleared(zones, wx, d, rng)) continue;
-    const sz = 0.7 + 1.5 * rng(), sh = 0.35 + 0.5 * rng(), ci = Math.floor(rng() * SHRUBS.length);
+    if (waterAmount(wsd, wx, d) > 0.3) continue;
+    const ci = Math.floor(rng() * SHRUBS.length);
+    if (rng() < 0.75 * wSt) {
+      const sz = 0.6 + 1.0 * rng(), sh = 0.6 + 0.7 * rng();
+      yield* shrub(ctx, out, x, d, sz, sh, rng, d < 90 ? 6 : d < 170 ? 3 : 1, STRAW[ci % STRAW.length], gPair(ci, hw(wx, d, 61)));
+      continue;
+    }
+    const sz = 0.7 + 1.5 * rng(), sh = 0.35 + 0.5 * rng();
     // each colour of bush a pair of groves (even colours one pair, odd the other), each bush one of
     // its pair from its place: the bushes of a patch answer half at a time, neighbours in turn
     yield* shrub(ctx, out, x, d, sz, sh, rng, d < 90 ? 6 : d < 170 ? 3 : 1, SHRUBS[ci], gPair(ci, hw(wx, d, 61)));
@@ -2824,7 +2928,9 @@ function* mid(ctx, emit) {
   for (let k = 0; k < N * 0.06; k++) {
     const d = 320 + 2400 * Math.pow(rng(), 1.8), x = rng() * ctx.length;
     const cl = noise2((ctx.x0 + x) / 400, d / 400, wsd + 66);
-    if (rng() > 0.2 + 1.3 * cl * cl) continue;
+    const cw = country(wsd, ctx.x0 + x, d), wSt = cw[1], wWh = cw[3];
+    if (rng() > (0.2 + 1.3 * cl * cl) * (1 - 0.96 * wWh) + 0.6 * wSt) continue;
+    if (waterAmount(wsd, ctx.x0 + x, d) > 0.3) continue;
     const s = 0.003 * d * (0.6 + 0.8 * rng());
     const c = mul3(flatColor(ctx, ctx.x0 + x, d, rng, { noCells: true }), 0.62 + 0.15 * rng());
     // distant bushes, so a chorus: a third of them lift on each beat, a shimmer across the flat

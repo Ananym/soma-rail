@@ -11,7 +11,8 @@
 //
 // Structure (as karst.js and himalaya.js): one pure layout of WORLD x and distance, cached per world
 // seed and read by every band, so nothing jumps at a chunk seam or band border:
-//   - coastT(wx): 0 inland .. 1 coast, from slow world noise; the shore lies 40-100 m out on the
+//   - coastT(wx): 0 inland .. 1 coast, from slow world noise (a stretch of either runs 1.5 to 4 km,
+//     so both pass in one song); the shore lies 40-100 m out on the
 //     coast and recedes smoothly to 5 km inland, so the coast curves away like a bay between them;
 //   - the reef, headland points, islets and volcanic cones, all from world hashes;
 //   - inland: the forest edge, fields, villages, the river, waterfall cliffs;
@@ -252,7 +253,9 @@ function cache(W, type, i, make) {
 
 // --- stretches along the line ---
 // 1 where the sea is on the window's side, 0 inland; the change takes the best part of a kilometre.
-function coastT(W, wx) { return smooth(0.4, 0.6, noise1(wx / 5200, W.ws + 11)); }
+// (2600 m a lattice step: a stretch of coast or of jungle runs 1.5 to 4 km, a minute or two at the
+// train's pace; at 5200 the sea stayed in the window for up to 16 km, several songs long)
+function coastT(W, wx) { return smooth(0.4, 0.6, noise1(wx / 2600, W.ws + 11)); }
 // Showers: 0 dry .. 1 heavy rain.
 function rainAt(W, wx) { return smooth(0.72, 0.86, noise1(wx / 2700, W.ws + 15)); }
 // Headland points jutting out to sea, one chance per 2400 m: a lighthouse stands on most.
@@ -287,7 +290,7 @@ function xinfo(W, wx, o = {}) {
   o.reef = o.shore + 250 + 260 * noise1(wx / 800, W.ws + 16);
   o.rain = rainAt(W, wx);
   // inland: the forest edge comes and goes; open fields, villages and the river lie in front of it
-  let edge = 26 + 170 * smooth(0.42, 0.78, noise1(wx / 560, W.ws + 17)) + 14 * noise1(wx / 80, W.ws + 18);
+  let edge = 26 + 135 * smooth(0.42, 0.78, noise1(wx / 560, W.ws + 17)) + 14 * noise1(wx / 80, W.ws + 18);
   // a village clears the forest back round itself; a meadow opens up to the foot of a waterfall
   edge = Math.max(edge, clearingAt(W, wx), fallsOpening(W, wx));
   const rv = inl * smooth(0.48, 0.6, noise1(wx / 2900, W.ws + 19));
@@ -619,10 +622,24 @@ function landColor(W, X, s, wx, d, rng) {
     }
     case T.BANK: c = mix3(C.bank, C.grass, noise2(wx / 5, d / 3, W.ws + 58) * 0.6); break;
     case T.FOREST: c = C.floor; break;
-    case T.FIELD: c = fieldColor(W, s.f, wx, d); break;
-    default: c = mul3(mix3(C.grass, C.grassDry, noise2(wx / 13, d / 9, W.ws + 59) * 0.7), 0.85 + 0.25 * noise2(wx / 2.5, d / 2, W.ws + 60));
+    case T.FIELD: c = fieldColor(W, s.f, wx, d); if (s.f === 0 || s.f === 3) c = vergeTone(W, c, wx, d); break;
+    default: c = vergeTone(W, mul3(mix3(C.grass, C.grassDry, noise2(wx / 13, d / 9, W.ws + 59) * 0.7), 0.85 + 0.25 * noise2(wx / 2.5, d / 2, W.ws + 60)), wx, d);
   }
   return jitter(mul3(c, cloudShade(W, wx, d, 0.16)), rng, 0.06);
+}
+// Open grass near the line: drifts of dry and of lush grass lying along the track, and in stretches
+// a red-earth footpath beside it. Lines along x keep their shape under the train's blur; the even
+// green there was passed the window as a flat slab over the bottom third of the frame.
+function vergeTone(W, c, wx, d) {
+  if (d > 48) return c;
+  const k = smooth(48, 30, d), st = noise2(wx / 50, d / 1.5, W.ws + 68);
+  if (st > 0.6) c = mix3(c, [0.5, 0.52, 0.24], smooth(0.6, 0.72, st) * 0.7 * k);
+  else if (st < 0.38) c = mix3(c, [0.17, 0.33, 0.09], smooth(0.38, 0.26, st) * 0.7 * k);
+  if (noise1(wx / 700, W.ws + 69) > 0.35) {
+    const a = Math.abs(d - 12.5 - 6 * noise1(wx / 140, W.ws + 70));
+    if (a < 1.1) c = mix3(c, C.soil, smooth(1.1, 0.6, a) * 0.85);
+  }
+  return c;
 }
 function fieldColor(W, f, wx, d) {
   if (f === 2) {
@@ -2616,6 +2633,46 @@ function* fields(ctx, out, W, X, dLo, dHi) {
     } else if (f === 2 && r() < 0.6) yield* person(out, x, W.H(wx, d), d, r, { hat: true, arms: 'carry' });
   }
 }
+function* meadow(ctx, out, W, X, dLo, dHi) {
+  // The open grass between the line and the forest (pasture and rough grass): clumps of tall
+  // plumed grass, flowering shrubs, tree ferns and fallen logs scattered over it. Bare, it passed
+  // the window as a flat green slab from the cess to the trees, half the frame deep. (Drawn before
+  // the forest edge, which takes what is left of the band's prop allowance.)
+  const MG = 11;
+  for (const { i, wx0 } of cellsAround(ctx, MG, 4)) {
+    const cw = Math.min(ctx.x0 + ctx.length, Math.max(ctx.x0, wx0 + MG / 2));
+    // (also where the coast turns away and the grass runs on to the palm belt behind the beach)
+    const f = Math.round(xv(X, 'field', cw)), co = xv(X, 'coast', cw);
+    if (co > 0.75 || (co <= 0.5 && (f === 1 || f === 2))) continue;
+    const edge = xv(X, 'edge', cw), rn = xv(X, 'river', cw), fEnd = xv(X, 'fEnd', cw);
+    const dMax = Math.min(dHi, rn > 0 ? rn - 6 : fEnd > edge ? edge - 6 : Math.min(fEnd - 6, 220));
+    for (let j = Math.ceil(Math.max(dLo, 30) / MG); j * MG < dMax; j++) {
+      const r = makeRng(hashInts(W.ws, 436, i, j)), u = r();
+      if (u > 0.56) continue;
+      const wx = wx0 + MG * r(), d = j * MG + MG * r(), x = wx - ctx.x0;
+      if (!(x >= 0 && x < ctx.length) || d < dLo || d >= dMax || villageAt(W, wx, d)) continue;
+      const y = W.H(wx, d) - 0.05;
+      if (u < 0.28) {
+        // a tussock of tall grass: a mound of arching leaves (a body wide enough to outlast the
+        // train's blur at 40 m, where single blades smear to nothing), upright blades over it and
+        // pale plumes on the tallest
+        const nb = 6 + Math.floor(r() * 5), th = Math.max(0.09, 0.0015 * d), R = 0.8 + 0.5 * r();
+        for (let k = 0; k < 4; k++) {
+          const c = jitter(mix3([0.3, 0.46, 0.14], [0.5, 0.54, 0.24], r()), r, 0.08), a = (k / 4) * Math.PI * 2;
+          out(x + Math.cos(a) * R * 0.45, y + R * 0.5, -(d + Math.sin(a) * R * 0.35), R * 0.55, R * 0.55, R * 0.45, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.HEDGE);
+        }
+        for (let k = 0; k < nb; k++) {
+          const h = R * (1.5 + 1.3 * r()), bx = x + (r() - 0.5) * R * 1.6, bd = d + (r() - 0.5) * R, c = jitter(mix3([0.34, 0.5, 0.16], [0.52, 0.56, 0.26], r()), r, 0.1);
+          out(bx, y + h * 0.5, -bd, th * (1 + r()), h * 0.5, th, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.HEDGE);
+          if (k < 3) out(bx + 0.05, y + h * 1.02, -bd, Math.max(th * 2.2, 0.16), 0.34, th * 1.5, 0.72, 0.68, 0.5, 1, 0, 0, 0, 1, KIND.HEDGE);
+        }
+      } else if (u < 0.44) yield* floweringShrub(ctx, out, x, y, d, r, r() < 0.3 ? 'bougain' : 'hibiscus');
+      else if (u < 0.5) yield* treeFern(ctx, gOut(out, PAIR.UNDER, i + j), x, y, d, r);
+      else yield* fallenLog(ctx, out, x, y, d, r);
+      if (out.due()) yield;
+    }
+  }
+}
 function villageAt(W, wx, d) {
   const i = Math.floor(wx / HCELL);
   for (let k = i - 1; k <= i + 1; k++) {
@@ -3335,6 +3392,7 @@ function* near(ctx0, emit) {
   yield* wildlife(ctx, out, W, X, lo, hi);
   yield* rareAnimals(ctx, out, W, X, lo, hi);
   yield* riverSide(ctx, out, W, X, lo, hi);
+  yield* meadow(ctx, out, W, X, 30, hi);
   yield* forestEdge(ctx, out, W, X, 29, hi);
   yield* coastFlowers(ctx, out, W, X, 29, hi);
   yield* fields(ctx, out, W, X, 29, hi);

@@ -12,7 +12,7 @@
 // water), except in pockets (nearPocket, about a fifth of the line) where it swings out 60 to 150 m
 // and leaves a strip of paddies, a lane and a village between the line and the water (the old paddy
 // grid, lanes, streams, villages and their people live on there). Its width swings between narrows
-// (60 m: the towers' feet 100 m from the window) and reaches of 250 m, with gravel bars along the far
+// (90 m: the towers' feet 110 m from the window) and reaches of 250 m, with gravel bars along the far
 // edge. Across it, now and then, a side valley opens (farPocket, pocketDepth): a terrace of paddies
 // with a fishing village before the towers start, the near ranks thinned so the view runs deep.
 // This file stands everything on its own ground (heightAt, through local()): the river's bed, a low
@@ -285,28 +285,31 @@ function panelInfo(W, k, j) {
   });
 }
 // The kind of country a stretch of the line runs through: paddies for rather more than half of
-// it, and between them, a kilometre or two at a time, pasture, ponds, orchards or woods.
+// it, and between them, half a kilometre to a kilometre and a half at a time, pasture, ponds,
+// orchards or woods. (The slow noises that lay out the line, here and in nearPocket, farPocket
+// and riverWRaw, run at 1.1 to 1.5 km a lattice step: a reach, a narrows, a pocket of fields or a
+// side valley lasts 0.5 to 2 km, so four or more kinds of stretch pass in one song.)
 const LU = { kind: 0, s: 0 };
 function landUse(W, wx) {
-  const a = noise1(wx / 2400, W.ws + 1601);
+  const a = noise1(wx / 1500, W.ws + 1601);
   LU.s = smooth(0.17, 0.27, Math.abs(a - 0.5));
-  if (LU.s > 0) { const b = noise1(wx / 1900, W.ws + 1602); LU.kind = a > 0.5 ? (b > 0.5 ? P.PASTURE : P.LOTUS) : b > 0.5 ? P.ORCHARD : P.WOOD; }
+  if (LU.s > 0) { const b = noise1(wx / 1100, W.ws + 1602); LU.kind = a > 0.5 ? (b > 0.5 ? P.PASTURE : P.LOTUS) : b > 0.5 ? P.ORCHARD : P.WOOD; }
   return LU;
 }
 
 // --- the river: the line hugs it. Its near edge runs 10 to 30 m out under the embankment, except
 // in pockets (nearPocket) where it swings out to leave a strip of fields and a village between the
-// line and the water. Its width swings between narrows (70 m, the towers crowding the far bank)
+// line and the water. Its width swings between narrows (90 m, the towers crowding the far bank)
 // and long reaches (up to about 420 m). Across it, now and then, a side valley opens (farPocket): a
 // terrace of paddies and a village before the towers start, and the ranks thinned so the view runs
 // deep. ---
-function nearPocket(W, wx) { return smooth(0.6, 0.72, noise1(wx / 2100, W.ws + 1801)); }
+function nearPocket(W, wx) { return smooth(0.6, 0.72, noise1(wx / 1300, W.ws + 1801)); }
 function riverNRaw(W, wx) {
   return 7 + 14 * noise1(wx / 240, W.ws + 602) + nearPocket(W, wx) * (55 + 80 * noise1(wx / 700, W.ws + 1802));
 }
 function riverWRaw(W, wx) {
-  const a = noise1(wx / 1700, W.ws + 603), b = noise1(wx / 380, W.ws + 604);
-  return 60 + 180 * smooth(0.3, 0.85, a) + 40 * b;
+  const a = noise1(wx / 1100, W.ws + 603), b = noise1(wx / 380, W.ws + 604);
+  return 88 + 160 * smooth(0.3, 0.85, a) + 40 * b;
 }
 // (both tabulated per metre of world x in blocks: they are asked for by every splat of a reflection)
 const RB = 256;
@@ -328,7 +331,7 @@ function riverAt(W, wx, k) {
 }
 function riverN(W, wx) { return riverAt(W, wx, 0); }
 function riverW(W, wx) { return riverAt(W, wx, 1); }
-function farPocket(W, wx) { return smooth(0.6, 0.7, noise1(wx / 2600, W.ws + 1811)); }
+function farPocket(W, wx) { return smooth(0.6, 0.7, noise1(wx / 1500, W.ws + 1811)); }
 // How deep the far pocket's terrace runs behind the water (0 where there is none).
 function pocketDepth(W, wx) { const p = farPocket(W, wx); return p > 0 ? p * (160 + 360 * noise1(wx / 900, W.ws + 1812)) : 0; }
 // The front of the land across the river: where the first rank of towers stands.
@@ -3065,7 +3068,9 @@ function* riverProps(ctx, out, W, dLo, dHi, sites = []) {
     }
     // reeds along the water's edge, in stretches: tall pale stems with tan plumes
     const reed = noise1(wx / 420, W.ws + 1621);
-    if (reed > 0.5 && rn - 1 >= dLo && rn + 3 < dHi && !sites.some((s) => (s.kind === 'bridge' ? wx > Math.min(s.wx, s.far) - 18 && wx < Math.max(s.wx, s.far) + 18 : s.kind === 'bank' && Math.abs(wx - s.wx) < 14))) {
+    // (only where a pocket holds the water 26 m or more off the line: nearer than that the train's
+    // speed smeared the stems into an olive fog over the bottom third of the window)
+    if (reed > 0.5 && rn >= 26 && rn - 1 >= dLo && rn + 3 < dHi && !sites.some((s) => (s.kind === 'bridge' ? wx > Math.min(s.wx, s.far) - 18 && wx < Math.max(s.wx, s.far) + 18 : s.kind === 'bank' && Math.abs(wx - s.wx) < 14))) {
       const rr = worldRng(ctx, 1622, i), nr = 5 + Math.floor(5 * smooth(0.5, 0.8, reed));
       for (let k = 0; k < nr; k++) {
         const bx = wx0 + Pc * (0.5 + (rr() - 0.5) * rr() * 1.6), bd = riverN(W, bx) + (rr() - 0.45) * 3.6, hgt = 1.6 + 1.8 * rr(), y = Math.max(W.H(bx, bd), LV) - 0.3;
@@ -3546,7 +3551,9 @@ function* trackside(ctx0, emit) {
   for (let x = fStep / 2; x < ctx.length; x += fStep) {
     const wx = ctx.x0 + x, rn = riverN(W, wx);
     if (rn > 40) continue;
-    const d0 = 5.75, d1 = Math.max(rn, 7.5) + 0.3, ns = 4;
+    // (segments no deeper than 1.7 m: with four however wide the face, the last one's soft edge lay
+    // metres out over the water and the foot of the bank read as an olive fog)
+    const d0 = 5.75, d1 = Math.max(rn, 7.5) + 0.3, ns = Math.max(4, Math.ceil((d1 - d0) / 1.7));
     for (let k = 0; k < ns; k++) {
       const da = d0 + (d1 - d0) * k / ns, db = d0 + (d1 - d0) * (k + 1) / ns, ya = W.H(wx, da), yb = Math.max(W.H(wx, db), LV - 0.2);
       const dm = (da + db) / 2, st = noise2(wx / 1.3, dm / 0.8, W.ws + 610);
@@ -3561,10 +3568,12 @@ function* trackside(ctx0, emit) {
   // stay strokes under the motion blur
   for (const { i, wx0 } of cellsAround(ctx, 2, 1)) {
     const wx = wx0 + 1, rn = riverN(W, wx);
-    if (rn > 40 || noise1(wx / 140, W.ws + 1009) < 0.42) continue;
+    // (in shorter stretches and lower than they were: with the face below them drawn crisply, a
+    // row of 2 m tufts the length of the view stood along the bottom of the window like a comb)
+    if (rn > 40 || noise1(wx / 140, W.ws + 1009) < 0.6) continue;
     const r = worldRng(ctx, 1010, i), n = 3 + Math.floor(r() * 4);
     for (let k = 0; k < n; k++) {
-      const bx = wx0 + r() * 2, bd = rn - 0.4 - r() * 1.4, h = 0.7 + 1.3 * r(), y = W.H(bx, bd);
+      const bx = wx0 + r() * 2, bd = rn - 0.4 - r() * 1.4, h = 0.5 + 0.9 * r(), y = W.H(bx, bd);
       const c = jitter(mix3([0.2, 0.28, 0.12], [0.36, 0.38, 0.2], r()), r, 0.1), lean = (r() - 0.5) * 0.5;
       const q = quatXTo(lean, 1, 0);
       out(bx - ctx.x0 + lean * h * 0.5, y + h * 0.5, -bd, h * 0.5, 0.06, 0.06, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.HEDGE);

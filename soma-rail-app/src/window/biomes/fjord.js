@@ -382,7 +382,9 @@ function wallAt(W, k, wx, P = WP) {
     foot = 1550 + 1300 * noise1(wx / 4600, ws + 21) + 180 * (noise1(wx / 850, ws + 22) - 0.5);
     H = 280 + 1300 * rr * rr;
     kr = 0.5 + 0.4 * noise1(wx / 3300, ws + 27);
-    gap = smooth(0.84, 0.94, noise1(wx / 2600, ws + 23));
+    // (the front wall opens every four to six kilometres, for a kilometre or so, on the ranges
+    // behind: at 0.84 over wx / 2600 it stood unbroken for fifteen to thirty kilometres at a time)
+    gap = smooth(0.64, 0.88, Math.max(noise1(wx / 1900, ws + 23), noise1(wx / 1500, ws + 30)));
     emax = 0.25;
   } else if (k === 1) {
     foot = 4700 + 2300 * noise1(wx / 7300, ws + 21);
@@ -1138,6 +1140,15 @@ function* slopeHouse(ctx, out, W, wx, d, rng, Ls) {
 }
 
 const GCELL = 400, NBCELL = 420, RCELL = 150, KCELL = 260, DCELL = 1000, SKCELL = 1500, TCELL = 90, QCELL = 110, CCELL = 2900;
+// How wooded the near slope is at world x: 0 open snow with a clump here and there, 1 a wood.
+function woodAt(W, wx) { return smooth(0.6, 0.72, noise1(wx / 650, W.ws + 345)); }
+// Wind-drifted snow: long low drifts lying along the shore, lit on their backs and blue-grey in
+// their lee, and broad swells; a multiplier for the snow's tone (0.7 to 1). Without it a wide
+// snowfield was half the window in one flat tone.
+function driftTone(W, wx, d) {
+  const a = noise2(wx / 46, d / 6.5, W.ws + 31), b = noise2(wx / 170, d / 34, W.ws + 32);
+  return 0.7 + 0.22 * smooth(0.3, 0.62, a) + 0.08 * b;
+}
 function* nearPieces(ctx, out, W, Ls) {
   const x0 = ctx.x0, dz = ctx.dials || {};
   const S = {};
@@ -1211,10 +1222,15 @@ function* nearPieces(ctx, out, W, Ls) {
   }
   // trees: spruce and birch in clumps of two to nine round a centre, sizes from saplings to tall
   // trees, each kind on a pair of grove groups two apart (neighbours of a kind alternate)
-  for (const { i } of cellsAround(ctx, TCELL, 30)) {
-    const r = worldRng(ctx, 340, i);
-    if (r() > 0.42) continue;
-    const cx = (i + 0.2 + 0.6 * r()) * TCELL, n = 2 + Math.floor(r() * r() * 8), spread = 4 + 9 * r();
+  // WOODS: in stretches of the line (woodAt, about one kilometre in three) the slope is wooded:
+  // every cell has its clump and two more beside it, each larger and wider, so the line runs
+  // through snow-laden spruce and birch with the fjord seen between the trunks.
+  for (const { i } of cellsAround(ctx, TCELL, 30)) for (let m = 0; m < 3; m++) {
+    const r = m ? worldRng(ctx, 346 + m, i) : worldRng(ctx, 340, i);
+    const wood = woodAt(W, (i + 0.5) * TCELL);
+    if (m === 2 && (out.density || 1) < 0.75) continue;      // (a low budget keeps two clumps of the three)
+    if (m ? r() > wood : r() > 0.42 + 0.58 * wood) continue;
+    const cx = (i + 0.2 + 0.6 * r()) * TCELL, n = 2 + Math.floor(r() * r() * 8) + Math.round(4 * wood), spread = Math.min(27, (4 + 9 * r()) * (1 + wood));
     const spMix = r() < 0.7 ? 0.85 : 0.35;                          // a spruce clump, or a birch clump
     const u0 = r();
     for (let k = 0; k < n; k++) {
@@ -1228,8 +1244,8 @@ function* nearPieces(ctx, out, W, Ls) {
       const h = sp ? 2.5 + 11 * big * big + 2 * salt : 5 + 6 * big;
       const odd = (Math.floor(wx / 7) + Math.floor(d / 7)) & 1;
       census(ctx, sp ? 'spruce' : 'birch', wx - x0);
-      if (sp) yield* spruce(ctx, out, wx - x0, y, d, h, 1 + 2 * odd, makeRng(hashInts(W.ws, 341, i, k)));
-      else yield* birch(ctx, out, wx - x0, y, d, h, 2 * odd, makeRng(hashInts(W.ws, 342, i, k)));
+      if (sp) yield* spruce(ctx, out, wx - x0, y, d, h, 1 + 2 * odd, makeRng(hashInts(W.ws, 341, i, k + 32 * m)));
+      else yield* birch(ctx, out, wx - x0, y, d, h, 2 * odd, makeRng(hashInts(W.ws, 342, i, k + 32 * m)));
     }
   }
   // reindeer, grazing on the open snow
@@ -1440,7 +1456,7 @@ function* nearFill(ctx, out, W, Sx, dn0, df0, n, p = 1.5, cover = 2.8) {
         c = mix3(c, mul3(C.quay, 0.7), Math.max(0.65 * tr, 0.85 * wet));
       }
       else if (d > dn - 2.6 && noise1(wx / 40, ws + 18) > 0.5) c = jitter(C.stones, rng, 0.25);
-      else c = mul3(C.snow, (0.6 + 0.4 * nn[1]) * tex);
+      else c = mul3(C.snow, (0.6 + 0.4 * nn[1]) * tex * driftTone(W, wx, d));
       out(x, y + lift, -d, r * ax, r * 0.1, r * (1.8 - ax), c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.GROUND);
     } else {
       // the shore ice: a shelf along the shore, ragged at its edge, and loose floes beyond
@@ -1789,7 +1805,7 @@ function* trackside(ctx, emit) {
     if (d < 3.7) { c = jitter(C.ballast, rng, 0.2); y = -0.3 + 0.05 * rng(); }
     else if (d < 4.2) { c = mul3(C.snow, 0.7); y = -0.25; }
     else if (d < 6.5) { const t = (d - 4.2) / 2.3; c = mul3(C.snow, 0.88 + 0.1 * rng()); y = -0.3 + 0.3 * Math.sin(t * Math.PI) + (groundAt(W, wx, 6.5, Sx(x)) + 0.3) * t * t; }
-    else { const S = Sx(x); y = groundAt(W, wx, d, S); c = mul3(C.snow, 0.8 + 0.14 * noise2(wx / 5, d / 4, W.ws + 16) + 0.04 * rng()); }
+    else { const S = Sx(x); y = groundAt(W, wx, d, S); c = mul3(C.snow, (0.8 + 0.14 * noise2(wx / 5, d / 4, W.ws + 16) + 0.04 * rng()) * driftTone(W, wx, d)); }
     out(x, y, -d, r * (0.8 + 0.5 * rng()), r * 0.12, r * 0.8, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
     if (out.due()) yield;
   }

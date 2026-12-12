@@ -93,6 +93,7 @@ let intervalId = null;
 // Update current time every second to check fade state
 onMounted(() => {
   intervalId = setInterval(() => {
+    if (document.hidden) return;
     currentTime.value = Date.now();
   }, 100);
 });
@@ -125,7 +126,10 @@ function selectChannel(channelId) {
   border-radius: 12px;
   padding: 20px;
   color: #fff;
-  overflow-y: auto;
+  /* the heading and the support message stay put; only the list of channels scrolls */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   z-index: 100;
   transition: opacity 0.5s ease;
   opacity: 1;
@@ -137,6 +141,7 @@ function selectChannel(channelId) {
 }
 
 .selector-header {
+  flex: none;
   margin-bottom: 20px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.2);
   padding-bottom: 15px;
@@ -185,6 +190,11 @@ function selectChannel(channelId) {
   display: grid;
   grid-template-columns: 1fr;
   gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
 }
 
 .channel-item {
@@ -235,7 +245,8 @@ function selectChannel(channelId) {
 }
 
 /* touch: tighter, so more channels fit between the other two panels */
-.channel-selector.touch { padding: 12px; -webkit-overflow-scrolling: touch; }
+.channel-selector.touch { padding: 12px; }
+.channel-selector.touch .channels-grid { -webkit-overflow-scrolling: touch; }
 .channel-selector.touch .selector-header { margin-bottom: 10px; padding-bottom: 10px; }
 .channel-selector.touch .selector-header h2 { font-size: 18px; margin-bottom: 6px; }
 .channel-selector.touch .support-message { margin-top: 6px; padding: 8px; font-size: 13px; }
@@ -245,7 +256,7 @@ function selectChannel(channelId) {
 .channel-selector.touch .channel-info h3 { font-size: 15px; margin-bottom: 2px; }
 
 /* as a dialog (touch screens): placed and sized by App.vue's .channel-modal */
-.channel-selector.modal { position: static; width: 100%; max-width: 560px; max-height: 100%; overscroll-behavior: contain; }
+.channel-selector.modal { position: static; width: 100%; max-width: 560px; max-height: 100%; }
 .channel-selector.modal .selector-header { position: relative; }
 .close {
   position: absolute;
@@ -263,21 +274,21 @@ function selectChannel(channelId) {
 .close:focus-visible { outline: 2px solid #66d9ef; outline-offset: 2px; }
 
 /* Scrollbar styling */
-.channel-selector::-webkit-scrollbar {
+.channels-grid::-webkit-scrollbar {
   width: 8px;
 }
 
-.channel-selector::-webkit-scrollbar-track {
+.channels-grid::-webkit-scrollbar-track {
   background: rgba(255, 255, 255, 0.05);
   border-radius: 4px;
 }
 
-.channel-selector::-webkit-scrollbar-thumb {
+.channels-grid::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.2);
   border-radius: 4px;
 }
 
-.channel-selector::-webkit-scrollbar-thumb:hover {
+.channels-grid::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.3);
 }
 </style>

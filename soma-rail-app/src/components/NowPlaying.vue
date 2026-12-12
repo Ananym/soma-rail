@@ -102,6 +102,7 @@ let intervalId = null;
 // Update current time every 100ms to check fade state
 onMounted(() => {
   intervalId = setInterval(() => {
+    if (document.hidden) return;
     currentTime.value = Date.now();
   }, 100);
 });

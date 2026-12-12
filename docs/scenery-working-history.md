@@ -397,3 +397,40 @@ of everyone else, also in the air. What it was:
   shader's RIDE class (the scenery's own mopeds and cyclists) now rides up to twice as fast as the
   music grows loud (`uRide`, the director's slow loudness) and bumps on each kick.
 - Autumn is mostly lake and a show cannot tell water from land, so nothing that walks is listed there.
+
+## 12 December 2026: a polish round by six agents, and variety along the line
+
+The owner: within a song the view often stays in one kind of scene too long. Six Fable agents
+(five over the existing sceneries, one building the savannah draft that replaces the red-rock
+"mesa") worked from CPU stills only. What is worth keeping from it:
+
+- **What decides a scenery's stretches** is always distance along the line: slow noise or hashed
+  cells of world x. Nothing musical. A song covers 5 to 9 km, and many of those noises turned every
+  3 to 9 km. They now turn every 1 to 2 km, or are dealt as shuffled hands of the kinds (bayou,
+  salt flat, Fuji, savannah) so every kind passes and none follows itself. Slow noise gives runs
+  with a long tail (17 km estuary mouths, 13 km of bayou without land); a dealt hand does not.
+- New kinds of stretch: orchards and parkland (downs); grazing country and lakes (alps); steppe,
+  shallow water and white salt as ground (salt flat); sand in three tones (dunes); deep woods and
+  stubble (winter); a river reach and palm gardens (monsoon); districts and river reaches (night
+  city); a depot (motorway); wooded slopes and more openings in the wall (fjord).
+- Recurring causes of things that looked wrong:
+  - Large ground-fill discs hide small things lying on the surface (Fuji's tea rows, the monsoon's
+    boats). Put the pattern in the fill's colour, or lift the thing a little.
+  - An animal or a crown drawn as one or two splats its own size is a glow, not a thing (atlantic
+    cattle and sheep, alps broadleaves, Tuscan olives). A dozen small splats, lit above and dark
+    below, read. Kit `broadleaf` on about 100 splats is a soft ball at 60 to 200 m.
+  - One light splat a metre across close to the line is a white ball a third of the frame high
+    (the night city's platform advert).
+  - Where two lakes at different levels overlap, taking the first found leaves a wall with no face
+    (pinewood): the higher water must win.
+  - Kit `house()` clamps its windows to 0.8, so a village is black at night unless the biome adds
+    lights itself (downs now does).
+- Not done, known: no reflections on the salt flat's water (needs the engine); the night city's
+  river is a thin band because the eye is low; the savannah's burnt stretch is flat and too green;
+  `check-biomes.mjs` samples four chunks and mostly noon, so long runs between yields elsewhere
+  (port, estuary) escaped it until the layouts moved.
+- Git Bash `sed -i` strips CRLF line endings: use a Node script on files that have them.
+
+The same day, outside the sceneries: a change of track now waits about seven seconds to hear the
+song and then chooses among the sceneries not seen lately by fit to the channel and to the sound
+(director.js `VIBE`, `vibeNow`, `chooseBiome`); the engine draws nothing while the page is hidden.

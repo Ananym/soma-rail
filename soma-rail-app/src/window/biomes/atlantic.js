@@ -1268,8 +1268,11 @@ function sheep(out, x, y0, d, r, o = {}) {
   const lie = r() < 0.25;
   const by = y0 + (lie ? 0.32 : 0.62) * S;
   if (!lie) for (const [lx, lz] of [[0.28, 0.12], [-0.25, 0.12], [0.28, -0.12], [-0.25, -0.12]]) strutM(out, x + dir * lx * S, y0 + 0.42 * S, z + lz * S, x + dir * lx * S, y0 + 0.02, z + lz * S, limb(0.045 * S, d), [0.12, 0.11, 0.1], 1, K, F);
-  ell(out, x, by, z, 0.44 * S, 0.27 * S, 0.24 * S, dir, 0.05, 0, shade(fl, 0, 0.5, 0.85, 0.65, 0.4), K, F);
-  ell(out, x - dir * 0.05 * S, by + 0.12 * S, z + 0.05 * S, 0.32 * S, 0.14 * S, 0.17 * S, dir, 0, 0, mul3(fl, 1.05), K, F);
+  // (the fleece was two splats the size of the sheep: a white puff with a halo and no edge. Ten
+  // small ones in two rows, the lower in shade, fill the same outline and give it one.)
+  const flTop = mul3(fl, 1.03), flLow = shade(fl, 0, 0.2, 0.85, 0.62, 0.3);
+  for (let k = 0; k < 5; k++) for (const up of [1, -1])
+    out(x + dir * (k - 2) * 0.21 * S, by + 0.03 * S + up * 0.15 * S, z, 0.145 * S, 0.145 * S, 0.2 * S, (up > 0 ? flTop : flLow)[0], (up > 0 ? flTop : flLow)[1], (up > 0 ? flTop : flLow)[2], 1, 0, 0, 0, 1, K, F);
   const graze = !lie && r() < 0.6;
   const hx = x + dir * 0.52 * S, hy = graze ? y0 + 0.22 * S : by + 0.18 * S;
   ell(out, hx, hy, z, 0.13 * S, 0.09 * S, 0.08 * S, dir, graze ? -0.8 : -0.2, 0, face, K, F);
@@ -1318,7 +1321,10 @@ function cow(out, x, y0, d, r) {
   const K = KIND.OTHER, S = 1.6, z = -d, dir = r() < 0.5 ? -1 : 1;
   const c = jitter(r() < 0.7 ? [0.58, 0.32, 0.14] : [0.2, 0.15, 0.12], r, 0.08);
   for (const [lx, lz] of [[0.6, 0.25], [-0.55, 0.25], [0.6, -0.25], [-0.55, -0.25]]) strutM(out, x + dir * lx * S, y0 + 0.7 * S, z + lz * S, x + dir * lx * S, y0 + 0.02, z + lz * S, limb(0.08 * S, d), mul3(c, 0.6), 1, K, F);
-  ell(out, x, y0 + 0.95 * S, z, 0.95 * S, 0.45 * S, 0.42 * S, dir, 0, 0, shade(c, 0, 0.6, 0.8, 0.65, 0.4), K, F);
+  // (the body was one splat the size of the cow: an orange glow. Twelve in two rows, as the sheep.)
+  const cTop = shade(c, 0, 0.6, 0.8, 0.7, 0.4), cLow = mul3(c, 0.62);
+  for (let k = 0; k < 6; k++) for (const up of [1, -1])
+    out(x + dir * (k - 2.5) * 0.4 * S, y0 + 0.95 * S + up * 0.28 * S, z, 0.26 * S, 0.25 * S, 0.3 * S, (up > 0 ? cTop : cLow)[0], (up > 0 ? cTop : cLow)[1], (up > 0 ? cTop : cLow)[2], 1, 0, 0, 0, 1, K, F);
   ell(out, x + dir * 1.05 * S, y0 + 0.9 * S, z, 0.3 * S, 0.24 * S, 0.24 * S, dir, -0.3, 0, mul3(c, 1.1), K, F);
   for (const sg of [-1, 1]) strutM(out, x + dir * 1.1 * S, y0 + 1.08 * S, z + sg * 0.15 * S, x + dir * 1.2 * S, y0 + 1.35 * S, z + sg * 0.6 * S, limb(0.04 * S, d), [0.75, 0.7, 0.58], 2, K, F);
 }
@@ -1697,15 +1703,18 @@ function* shrubs(ctx, out, W, X, dLo, dHi) {
     const s = Math.max(0.1, detail(out, d, 1.2));
     if (xi.harb > 0.5) {
       if (u > 0.5 || d < xi.e + xi.drop) continue;
-      // fuchsia: a long low hedge, dark leaves and red bells
+      // fuchsia: a long hedge, dark leaves and red bells. (It was 4 to 8 m long and 1.5 m high with
+      // a third of it red: from the line, nine metres up, a flat red-dotted patch on the lawn. Now
+      // head-high and twice as long, dark at the foot and lit along the top, the bells a sprinkle.)
       const g = 2 * (Math.floor(wx / 30) & 1), o = tagOut(out, grove(g));
-      const L = 4 + 4 * r();
-      const n = clamp(Math.round(L * 1.6 * 3 / (s * s)), 10, 260);
+      const L = 8 + 7 * r(), Hh = 2.1 + 0.5 * r();
+      const n = clamp(Math.round(L * (Hh + 1) * 3 / (s * s)), 16, 420);
       for (let k = 0; k < n; k++) {
-        const fx = x + (r() - 0.5) * L, fy = y0 + 0.2 + 1.3 * Math.sqrt(r()), fd = d + (r() - 0.5) * 1.2;
-        const red = r() < 0.3;
-        const c = red ? [0.72, 0.1, 0.16] : jitter([0.14, 0.24, 0.1], r, 0.15);
-        o(fx, fy, -fd, s * (red ? 0.6 : 1), s * 0.8, s, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE);
+        const v = Math.sqrt(r());
+        const fx = x + (r() - 0.5) * L, fy = y0 + 0.15 + Hh * v * (0.85 + 0.15 * noise1((wx + fx - x) / 2.3, W.ws + 97)), fd = d + (r() - 0.5) * 1.3 * (1.15 - 0.5 * v);
+        const red = r() < 0.13 && v > 0.3;
+        const c = red ? [0.74, 0.1, 0.18] : jitter(mul3([0.15, 0.26, 0.1], 0.6 + 0.6 * v), r, 0.14);
+        o(fx, fy, -fd, s * (red ? 0.55 : 1), s * (red ? 0.7 : 0.8), s, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE);
       }
     } else if (u < 0.75 * smooth(0.25, 0.55, patch) * (xi.cliff + xi.rock * 0.8 + xi.croft * 0.5)) {
       // gorse

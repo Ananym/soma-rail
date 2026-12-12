@@ -128,8 +128,8 @@ function mirror(out, x, y, z, sx, sy, sz, r, g, b, a, qx, qy, qz, qw, kind, m) {
 
 // ---------------------------------------------------------------------------------------------
 // World layout: pure functions of world x (and distance), cached per world seed.
-// The line runs through four kinds of country in sections of SECLEN metres, each kind chosen by a
-// world hash (no kind twice running but the swamp):
+// The line runs through four kinds of country in sections of SECLEN metres, dealt four at a time
+// in a hashed order (every kind once in 4 km, none twice running):
 //   SWAMP  open black water, cypress and tupelo standing in it in islands, clumps and lines from 45
 //          to 480 m, the swamp forest's ragged flat-topped edge 380 to 760 m out
 //   BAYOU  a channel: the far bank 95 to 150 m out, its front rank of mossy cypress seen whole,
@@ -142,9 +142,12 @@ function mirror(out, x, y, z, sx, sy, sz, r, g, b, a, qx, qy, qz, qw, kind, m) {
 // The far shore's distance (shore) blends between kinds over TRANS metres either side of a border,
 // so a shore swings in or out on a long diagonal and never steps.
 // ---------------------------------------------------------------------------------------------
-const SECLEN = 1500, TRANS = 220;
+// (Sections were 1500 m with the kind drawn by weight, swamp allowed to repeat: runs of 8 to 13 km of
+// water with no land were common, a whole song or two. They are 1000 m now (36 s at 100 km/h) and
+// dealt in hands of four, each hand all four kinds in a hashed order, so every 4 km of line passes
+// swamp, bayou, higher ground and river, and no kind comes twice running.)
+const SECLEN = 1000, TRANS = 200;
 const SECT = { SWAMP: 0, BAYOU: 1, HIGH: 2, RIVER: 3 };
-const SECT_W = [0.36, 0.26, 0.21, 0.17];
 const worlds = new Map();
 function world(ctx) {
   const ws = worldSeed(ctx);
@@ -162,18 +165,18 @@ function cache(W, type, i, make) {
   if (v === undefined) { v = make(); if (W.misc.size > 60000) W.misc.clear(); W.misc.set(key, v); }
   return v;
 }
-function rawSect(W, i) {
-  const u = hashInts(W.ws, 501, i) / 4294967296;
-  let t = 0, acc = 0;
-  for (; t < 3; t++) { acc += SECT_W[t]; if (u < acc) break; }
-  return t;
+function handOf(W, b) {
+  const p = [0, 1, 2, 3];
+  for (let k = 3; k > 0; k--) { const j = hashInts(W.ws, 501, b, k) % (k + 1), t = p[k]; p[k] = p[j]; p[j] = t; }
+  return p;
 }
 function sectOf(W, i) {
   return cache(W, 1, i, () => {
-    let t = rawSect(W, i);
-    const p = rawSect(W, i - 1);
-    if (t === p && t !== SECT.SWAMP) t = (t + 1 + (hashInts(W.ws, 502, i) % 3)) % 4;
-    return t;
+    const b = Math.floor(i / 4), p = handOf(W, b);
+    // (a hand that would open on the kind the last one closed on swaps its first two; the swap
+    // never moves a hand's last card, so this needs no look further back)
+    if (p[0] === handOf(W, b - 1)[3]) { const t = p[0]; p[0] = p[1]; p[1] = t; }
+    return p[i - b * 4];
   });
 }
 function shoreOf(W, t, wx) {
@@ -702,7 +705,11 @@ function* fillSurface(ctx, out, W, opts = {}) {
     } else {
       const y = W.H(wx, d);
       const hi = xi.w[SECT.HIGH], m = noise2(wx / 5, d / 4, W.ws + 31);
-      let c = mix3(mix3(C.floor, C.mud, smooth(xi.shore + 4, xi.shore, d) * 0.7), mix3(C.grass, [0.34, 0.36, 0.17], m), hi);
+      // (the higher ground's grass in broad patches as well: rough dark pasture, mown pale lawn and
+      // dry straw-coloured ground, tens of metres across, or half the frame is one olive slab)
+      const br = noise2(wx / 48, d / 26, W.ws + 35), dry = noise2(wx / 130, d / 60, W.ws + 36);
+      const gr = mix3(mix3(mix3(C.grass, [0.34, 0.36, 0.17], m), [0.11, 0.2, 0.07], smooth(0.52, 0.2, br) * 0.75), [0.46, 0.42, 0.22], smooth(0.6, 0.85, dry) * 0.7);
+      let c = mix3(mix3(C.floor, C.mud, smooth(xi.shore + 4, xi.shore, d) * 0.7), gr, hi);
       const k = 0.9 + 0.2 * rng();
       // (bigger than the water's: opaque ground seen at a graze leaves holes between round splats)
       const rl = r * 1.4, sy = Math.min(rl * 0.25, 0.3 + 0.002 * d);
@@ -1217,7 +1224,7 @@ function* forestEdge(ctx, out, W, dLo, dHi) {
       // (as tall as the crowns' undersides, so no sky shows under the back rows)
       const h = 13 + 5 * noise1(wx / 31, W.ws + 41), k = 0.8 + 0.4 * noise1(wx / 7, W.ws + 42);
       put(o, wx - x0, LV + h * 0.3, -d, st * 0.8, h * 0.3, st, 0.03 * k, 0.033 * k, 0.024 * k, 1, 0, 0, 0, 1, KIND.TREE);
-      put(o, wx - x0, LV + h * 0.72, -(d + 3), st * 0.8, h * 0.28, st, 0.045 * k, 0.06 * k, 0.035 * k, 1, 0, 0, 0, 1, KIND.TREE);
+      put(o, wx - x0, LV + h * 0.62, -(d + 3), st * 0.8, h * 0.2, st, 0.045 * k, 0.06 * k, 0.035 * k, 1, 0, 0, 0, 1, KIND.TREE);
       if (noise1(wx / 5.3, W.ws + 43) > 0.72) {
         // a pale trunk in the gloom
         put(o, wx - x0, LV + h * 0.3, -(d - 2), Math.max(0.25, d * 0.0012), h * 0.17, 0.25, C.bark[0] * 0.6, C.bark[1] * 0.6, C.bark[2] * 0.6, 1, 0, 0, 0, 1, KIND.TREE);
@@ -1945,13 +1952,13 @@ function* hiSites(ctx, out, W, dLo, dHi, night) {
 // night strings of deck lights along each deck that chase at the music's tempo; all of it mirrored
 // in the water. And the river's working boats: towboats pushing strings of barges, channel buoys.
 // ---------------------------------------------------------------------------------------------
-const STCELL = 1500, TOWCELL = 700;
+const STCELL = SECLEN, TOWCELL = 700;
 function steamerOf(W, i) {
   return cache(W, 80, i, () => {
     const r = makeRng(hashInts(W.ws, 401, i));
     const wx = (i + 0.3 + 0.4 * r()) * STCELL;
     const x = xAt(W, wx, XH2);
-    if (x.w[SECT.RIVER] < 0.9 || r() > 0.6) return null;
+    if (x.w[SECT.RIVER] < 0.9 || r() > 0.45) return null;
     const near = r() < 0.4;
     return { wx, d: near ? 250 + 35 * r() : 320 + 240 * r(), dir: r() < 0.5 ? 1 : -1, seed: hashInts(W.ws, 402, i) };
   });

@@ -78,7 +78,7 @@ const NAMES = {
   karst: 'Karst', dunes: 'Desert', himalaya: 'Himalaya', motorway: 'Night motorway', winter: 'Winter',
   fuji: 'Japan', tropics: 'Tropics', alps: 'Alps', monsoon: 'Monsoon', tuscany: 'Tuscany', autumn: 'Autumn lake',
   atlantic: 'Atlantic coast', estuary: 'Estuary', bayou: 'Bayou', placeholder: 'Test ground',
-  mesa: 'Red rock', port: 'Port', fjord: 'Fjord',
+  savannah: 'Savannah', port: 'Port', fjord: 'Fjord',
 };
 const nameOf = (b) => NAMES[b] || b || '';
 
@@ -97,7 +97,7 @@ const dreamText = computed(() => { const v = props.view; return v && v.next && v
 
 const currentTime = ref(Date.now());
 let intervalId = null;
-onMounted(() => { intervalId = setInterval(() => { currentTime.value = Date.now(); }, 100); });
+onMounted(() => { intervalId = setInterval(() => { if (document.hidden) return; currentTime.value = Date.now(); }, 100); });
 onUnmounted(() => { if (intervalId) clearInterval(intervalId); });
 const shouldFade = computed(() => currentTime.value - props.lastMouseMoveTime > CONFIG.UI_FADE_DELAY);
 </script>

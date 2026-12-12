@@ -23,8 +23,19 @@ const NEIGHBOURS = {
   dunes: ['saltflat'], himalaya: ['pinewood', 'winter'], winter: ['pinewood', 'himalaya'],
   fuji: ['karst', 'downs', 'monsoon'], tropics: ['karst', 'fuji', 'monsoon', 'bayou'], alps: ['pinewood', 'downs', 'tuscany'],
   monsoon: ['karst', 'fuji', 'bayou'], tuscany: ['downs', 'alps'], autumn: ['pinewood', 'alps'],
+  savannah: ['dunes', 'saltflat', 'tuscany'],
   atlantic: ['downs', 'pinewood', 'autumn'], estuary: ['nightcity', 'motorway', 'atlantic'], bayou: ['tropics', 'monsoon', 'autumn'],
 };
+// What each kind of scenery is like, for matching it to a song (see chooseBiome): [energy, bright].
+// energy 0 (still, spacious) .. 1 (driving); bright 0 (dark, cold, heavy) .. 1 (bright, warm, airy).
+const VIBE = {
+  downs: [0.5, 0.7], pinewood: [0.3, 0.35], saltflat: [0.5, 0.8], nightcity: [0.9, 0.2], karst: [0.25, 0.5], dunes: [0.55, 0.85],
+  himalaya: [0.15, 0.6], motorway: [0.8, 0.15], winter: [0.2, 0.5], fuji: [0.3, 0.65], tropics: [0.7, 0.8], alps: [0.55, 0.75],
+  monsoon: [0.45, 0.3], tuscany: [0.45, 0.9], autumn: [0.35, 0.55], atlantic: [0.4, 0.4], estuary: [0.55, 0.2], bayou: [0.4, 0.3],
+  port: [0.65, 0.25], fjord: [0.1, 0.15], savannah: [0.65, 0.85],
+};
+const LISTEN = 7, LISTEN_MAX = 12;   // seconds of a new track heard before its scenery is chosen, and the longest wait for them
+const TILT_MID = -24, TILT_SPAN = 16;   // treble over bass, dB: pink noise measures -18, brown -29 (scratch test, Dec 2026)
 const TUNNEL_LEAD = 70;        // metres ahead that a tunnel mouth appears
 const TUNNEL_MIN_SECONDS = 5;  // shortest time spent inside one
 
@@ -86,6 +97,10 @@ export function createDirector({ params, reducedMotion = false }) {
   const listeners = { swap: [] };
   const recent = [];   // the kinds of scenery shown lately, newest last (see chooseBiome)
   const seen = (b) => { if (recent[recent.length - 1] !== b) { recent.push(b); if (recent.length > 6) recent.shift(); } };
+  // The sound of the track now playing, gathered since it began (see vibeNow), a change of track
+  // that is waiting to hear it, and the balance of every track heard so far (what is bright here).
+  const vibeAcc = { t: 0, on: 0, tilt: 0, n: 0 };
+  let pendingTrack = null, tiltSum = 0, tiltN = 0;
   let hourDir = 1;   // which way the clock runs for a biome that holds it inside its hours
 
   // Music signals. setAudio only latches the frame's features (it has no dt, and it is not called
@@ -135,13 +150,15 @@ export function createDirector({ params, reducedMotion = false }) {
   // Which scenery next.
   // Where a channel starts: its profile lists the kinds that suit its music, best fit first
   // (weights 3, 2, 1, 1), and kinds close in character to those (NEIGHBOURS) join at weight 1.
-  // A change of track (`fresh`) is different: every kind of scenery is as likely as any other, on
-  // every channel, so the whole list can be explored wherever you listen. Only what was seen lately
-  // is held back: the last three kinds are left out altogether (as far as the list allows: else
-  // two, else one), and the three before those come back gradually, at a quarter, a half and three
-  // quarters of their weight. So the same country does not return for at least three changes and
-  // is unlikely for six.
-  function chooseBiome(seed, fresh = false) {
+  // A change of track (`fresh`) may bring any kind of scenery, on every channel. First, what was
+  // seen lately is held back: the last three kinds are left out altogether (as far as the list
+  // allows: else two, else one), and the three before those come back gradually, at a quarter, a
+  // half and three quarters of their weight. So the same country does not return for at least three
+  // changes and is unlikely for six. Among what is left, a kind is the likelier the better it fits:
+  // the channel (its profile's kinds count 2.5, 2, 1.5; their neighbours 1; the rest a half), and
+  // the song, where its first seconds were heard (`vibe`: { energy, bright }, see vibeNow; a kind
+  // whose VIBE is the same counts double, one far off a quarter). Nothing is ever ruled out by fit.
+  function chooseBiome(seed, fresh = false, vibe = null) {
     if (params.biome && BIOMES[params.biome]) return params.biome;
     const all = Object.keys(BIOMES).filter((b) => b !== 'placeholder' || Object.keys(BIOMES).length === 1);
     const pool = (state.profile && state.profile.biomes && state.profile.biomes.filter((b) => BIOMES[b])) || [];
@@ -158,7 +175,15 @@ export function createDirector({ params, reducedMotion = false }) {
       for (let i = 0; i < names.length; i++) { if (pick < weights[i]) return names[i]; pick -= weights[i]; }
       return names[0];
     }
-    names = [...all]; weights = names.map(() => 1);
+    const near = new Set(); for (const b of pool) for (const n of NEIGHBOURS[b] || []) near.add(n);
+    names = [...all];
+    weights = names.map((n) => {
+      const i = pool.indexOf(n), chan = i >= 0 ? 1 + 0.5 * Math.max(1, 3 - i) : near.has(n) ? 1 : 0.5;
+      const v = VIBE[n];
+      if (!vibe || !v) return chan;
+      const d2 = (v[0] - vibe.energy) ** 2 + (v[1] - vibe.bright) ** 2;
+      return chan * (0.25 + 1.75 * Math.exp(-d2 / 0.18));
+    });
     let w = weights;
     for (let out = Math.min(3, recent.length); out >= 0; out--) {
       w = names.map((n, i) => {
@@ -237,8 +262,22 @@ export function createDirector({ params, reducedMotion = false }) {
   // back to full, no event may follow for a while, and the event schedule starts again.
   function newMusic(seed) {
     trackAt = state.time; guardAt = state.time;
+    vibeAcc.t = 0; vibeAcc.on = 0; vibeAcc.tilt = 0; vibeAcc.n = 0;
     dynamics.relearn(EVENT_QUIET);
     startTrack(seed);
+  }
+
+  // What the track sounds like so far, or null before three seconds of it have been heard.
+  // energy: how busy it is, from the onsets a second (0.5 or fewer: 0; 4 or more: 1) and, where the
+  // tempo is trusted, the tempo (70 bpm: 0; 150: 1). bright: the treble over the bass, against the
+  // middle of what music measures and of what this session has played.
+  function vibeNow() {
+    if (vibeAcc.t < 3 || vibeAcc.n < 60) return null;
+    const c01 = (x) => Math.min(1, Math.max(0, x));
+    let energy = c01((vibeAcc.on / vibeAcc.t - 0.5) / 3.5);
+    if (heard.confidence > 0.5 && heard.bpm > 0) energy = 0.6 * energy + 0.4 * c01((heard.bpm - 70) / 80);
+    const tilt = vibeAcc.tilt / vibeAcc.n, mid = 0.5 * TILT_MID + 0.5 * (TILT_MID * 3 + tiltSum) / (3 + tiltN);
+    return { energy, bright: c01(0.5 + (tilt - mid) / TILT_SPAN), tilt };
   }
 
   // May an automatic event fire now? (Not in a tunnel, nor with the train stopped, nor under
@@ -288,7 +327,7 @@ export function createDirector({ params, reducedMotion = false }) {
     const listening = heard.fresh && heard.active;
     heard.fresh = false;
     if (listening && !listenedEver) { listenedEver = true; startTrack(trackSeed); }   // the clock starts with the listening
-    if (listening) { listenedFor += dt; deafFor = 0; } else {
+    if (listening) { listenedFor += dt; vibeAcc.t += dt; deafFor = 0; } else {
       deafFor += dt;
       if (deafFor > 3 && listenedFor > 0) { listenedFor = 0; dynamics.reset(); midLift.reset(); }   // analysis stopped: start afresh when it returns
     }
@@ -380,6 +419,7 @@ export function createDirector({ params, reducedMotion = false }) {
       const seed = hashInts(baseSeed, hashString(JSON.stringify(profile || {})));
       newMusic(seed);
       const next = { seed, biome: chooseBiome(seed, !immediate), level: params.levelFixed ? pendingLevel() : (profile && profile.level != null ? profile.level : state.level) };
+      pendingTrack = null;
       if (immediate) { state.seed = next.seed; state.biome = next.biome; state.level = next.level; state.dials = { ...LEVELS[next.level] }; placeHour(); recent.length = 0; seen(state.biome); } else queueTransition(next);
     },
 
@@ -391,7 +431,9 @@ export function createDirector({ params, reducedMotion = false }) {
       newMusic(seed);
       // (the level that is on its way, if the listener has just asked for one: a new track must
       // not undo a press of Dreamlike that has not yet reached its tunnel)
-      queueTransition({ seed, biome: chooseBiome(seed, true), level: pendingLevel() });
+      // With the music being heard, the choice waits for the track's first seconds (see update).
+      if (deafFor < 1 && listenedFor > 0 && !(params.biome && BIOMES[params.biome])) pendingTrack = { seed, at: state.time };
+      else queueTransition({ seed, biome: chooseBiome(seed, true), level: pendingLevel() });
     },
 
     // Per-frame audio features, or null when there is no signal. See audio.js.
@@ -403,6 +445,7 @@ export function createDirector({ params, reducedMotion = false }) {
       heard.onset = !!f.onset; heard.onsetLow = !!f.onsetLow;
       heard.loudDb = f.loudDb; heard.bassDb = f.bassDb; heard.voiceDb = f.voiceDb;
       heard.bpm = f.bpm; heard.confidence = f.confidence;
+      if (f.loudDb > -45 && f.trebleDb != null) { vibeAcc.tilt += f.trebleDb - f.bassDb; vibeAcc.n++; if (f.onset) vibeAcc.on++; }
       if (!reducedMotion) {
         // the band pulses: the same shape as the beat, from the low (kick) and high (hats, snares) onsets
         if (f.onsetLow) lowPulse = Math.max(lowPulse, (0.55 + 0.45 * Math.min(1, f.fluxLow * 2.5)) * params.beat);
@@ -465,6 +508,12 @@ export function createDirector({ params, reducedMotion = false }) {
       const wantDissolve = reducedMotion ? 0 : state.dials.matter * Math.max(0, state.energy - 0.35) * 0.9;
       state.dissolve += (wantDissolve - state.dissolve) * Math.min(1, dt * 0.5);
       music(dt, still);
+      if (pendingTrack && (vibeAcc.t >= LISTEN || state.time - pendingTrack.at >= LISTEN_MAX || deafFor > 2)) {
+        const p = pendingTrack, v = vibeNow();
+        pendingTrack = null;
+        if (v) { state.vibe = v; tiltSum += v.tilt; tiltN++; }
+        queueTransition({ seed: p.seed, biome: chooseBiome(p.seed, true, v), level: pendingLevel() });
+      }
       if (still) { state.beat = 0; state.beatBig = 0; state.beatSmall = 0; state.mid = 0; state.sparkle = 0; state.breath = 0; }
 
       const t = state.tunnel;
@@ -485,7 +534,9 @@ export function createDirector({ params, reducedMotion = false }) {
         }
       }
     },
-    queueTransition,
+    // (a change asked for by hand replaces a change of track still waiting to hear its song)
+    queueTransition(next) { pendingTrack = null; queueTransition(next); },
+    chooseBiome, vibeNow,
     rng: (salt = 0) => makeRng(hashInts(state.seed, salt)),
   };
 }

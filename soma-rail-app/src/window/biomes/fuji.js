@@ -1,7 +1,7 @@
 // "Fuji": Japan from a local line, with one great snow-capped cone holding its place behind it all
 // for many kilometres while the near country races past.
 //
-// The line runs through stretches of four kinds, each 1.4 to 4 km long, one into the next over a
+// The line runs through stretches of four kinds, each 1.2 to 2.8 km long, one into the next over a
 // few hundred metres (bnd(), kindOf(), secAt()), every kind coming round once in each run of four:
 //   VALLEY   a steep cedar valley: wooded hillsides rising from 60-160 m out to 100-300 m, dark sugi
 //            in tiers of separate spires with broadleaves and the season's maples or cherries among
@@ -276,12 +276,13 @@ function site(W, type, i, make) {
 }
 
 // --- sections: the line runs through stretches of four kinds -------------------------------------
-// Boundaries every SECL metres or so (each moved by up to SECJ / 2), so a section is 1.4 to 4 km.
+// Boundaries every SECL metres or so (each moved by up to SECJ / 2), so a section is 1.2 to 2.8 km
+// (43 to 100 s at the train's pace: three or four kinds of country pass in one song).
 // The kinds are dealt in runs of four, a shuffled hand of all four each time (and the first of a
-// hand never repeats the last of the one before), so every kind comes round within about 11 km.
+// hand never repeats the last of the one before), so every kind comes round within about 8 km.
 // The land blends from one kind into the next over 2 * TW metres.
 const K = { VALLEY: 0, TERRACE: 1, COAST: 2, TOWN: 3 };
-const SECL = 2700, SECJ = 1300, TW = 220;
+const SECL = 2000, SECJ = 800, TW = 220;
 function hand(W, b) {
   return site(W, 'hand', b, () => {
     const r = makeRng(hashInts(W.ws, 701, b)), p = [0, 1, 2, 3];
@@ -457,7 +458,7 @@ function harbourOf(W, s) {
     const r = makeRng(hashInts(W.ws, 711, s));
     if (r() < 0.15) return null;
     const a = bnd(W, s), b = bnd(W, s + 1);
-    const hx = a + (b - a) * (0.3 + 0.4 * r());
+    const hx = a + (b - a) * (0.38 + 0.24 * r());   // (the quay and its boats clear of the blends at both ends)
     return { s, hx, qd: 42 + 6 * r(), db: 130 + 40 * r(), len: 200 + 80 * r(), seed: hashInts(W.ws, 712, s) };
   });
 }
@@ -617,7 +618,9 @@ function surfColor(W, S, wx, d, rng) {
     case T.SHORE: return jitter(noise2(wx / 6, d / 4, W.ws + 543) > 0.55 ? C.pebble : C.shoreRock, rng, 0.15);
     case T.QUAY: return jitter(Math.abs(d - LANE_D - 6) < 3 ? C.street : C.concreteSea, rng, 0.06);
     case T.WOOD: return jitter(mix3(C.floor, C.woodFloor, noise2(wx / 9, d / 9, W.ws + 614)), rng, 0.15);
-    case T.TEA: return jitter(C.teaPath, rng, 0.1);
+    // (under the clipped rows: the fill's big discs hide half of them from in front, so the ground
+    // carries the corduroy itself, a dark and a lit green by turns up the hill's contours)
+    case T.TEA: return jitter(S.hill && (Math.floor(S.hh / 2.4) & 1) ? mix3(C.teaRow, C.teaLit, 0.3) : mul3(C.teaRow, 0.62), rng, 0.07);
     case T.STEPS: return jitter(Math.floor(d / 0.8) % 2 ? mul3(C.stone, 1.3) : mul3(C.stone, 0.75), rng, 0.05);
     case T.TOWN: {
       // the cross street at the start of each block, running back from the line; yards, gravel and
@@ -646,8 +649,10 @@ function surfColor(W, S, wx, d, rng) {
     case T.FLOOR: if (S.k === K.VALLEY || S.k === K.TERRACE) return floorField(W, wx, d, rng);
       if (S.k === K.COAST) {
         // the coast's bank: rough grass, dry patches, dark scrub and bare sand
-        const n = noise2(wx / 14, d / 9, W.ws + 545), m = noise2(wx / 4, d / 3, W.ws + 546);
-        return jitter(n > 0.62 ? mix3([0.14, 0.22, 0.1], [0.2, 0.28, 0.12], m) : n < 0.3 ? mix3(C.sand, C.grassDry, m) : mix3(C.grass, C.grassDry, m), rng, 0.1);
+        // (in drifts lying along the line, which keep their shape under the train's speed; round
+        // patches 14 m across, near black, passed the window as dark blots on a lawn)
+        const n = noise2(wx / 30, d / 4.5, W.ws + 545), m = noise2(wx / 4, d / 3, W.ws + 546);
+        return jitter(n > 0.64 ? mix3([0.19, 0.29, 0.12], [0.25, 0.34, 0.14], m) : n < 0.32 ? mix3(C.sand, C.grassDry, m) : mix3(C.grass, C.grassDry, m), rng, 0.1);
       }
     // falls through
     default: {

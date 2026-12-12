@@ -183,6 +183,14 @@ function lightState(ctx) {
 // ---------------------------------------------------------------------------------------------
 // The world: edges of marsh and channel along world x, and the cells of everything placed.
 // ---------------------------------------------------------------------------------------------
+// The mouth: 0 where the far shore is near, 1 where the estuary opens to the sea.
+const MOUTH = 6000;
+function mouthAt(ws, wx) {
+  const c = Math.floor(wx / MOUTH), h = hashInts(ws, 14, c) >>> 0;
+  if ((h & 255) > 112) return 0;
+  const mid = (c + 0.3 + 0.4 * ((h >>> 8) & 255) / 255) * MOUTH, half = 600 + 500 * ((h >>> 16) & 255) / 255;
+  return 1 - smooth(half - 380, half, Math.abs(wx - mid));
+}
 const worlds = new Map();
 function world(ctx) {
   const ws = worldSeed(ctx);
@@ -194,8 +202,11 @@ function world(ctx) {
     marsh: (wx) => 32 + 220 * Math.pow(noise1(wx / 1150, ws + 11), 2),
     // the channel's near edge, beyond the flats
     chN: (wx) => 32 + 220 * Math.pow(noise1(wx / 1150, ws + 11), 2) + 170 + 480 * noise1(wx / 2700, ws + 12),
-    // the channel's width: 0.45..1.2 km, and in wide stretches (the mouth) the far shore far off
-    chW: (wx) => 450 + 750 * noise1(wx / 3300, ws + 13) + 6500 * smooth(0.66, 0.86, noise1(wx / 9000, ws + 14)),
+    // the channel's width: 0.45..1.2 km, and in wide stretches (the mouth) the far shore far off.
+    // A mouth is 1.2 to 2.2 km of line, in under half of the MOUTH cells (it was a slow noise at
+    // 9 km: mouths of 3 to 17 km, a whole song or three of open water with the works as specks
+    // beyond it).
+    chW: (wx) => 450 + 750 * noise1(wx / 3300, ws + 13) + 6500 * mouthAt(ws, wx),
     wind: (ws & 1) ? 1 : -1,       // the way the plumes lean (along x)
     pieces: new Map(),
   };
@@ -798,7 +809,7 @@ function* port(ctx, out, W, Ls, P) {
   const sr = steelR(out, dq), s = shellS(out, dq);
   yield* pad(ctx, out, cx, dq, Lq + 60, 380, y0 - 0.15);
   // the quay's edge: a pale concrete line with lamps
-  for (let x = cx - Lq / 2; x < cx + Lq / 2; x += s * 2) if (x > -2 && x < ctx.length + 2) out(x, y0 - 1, -dq, s * 1.3, 1.1, 0.6, 0.26, 0.26, 0.27, 1, 0, 0, 0, 1, KIND.BUILDING);
+  for (let x = cx - Lq / 2; x < cx + Lq / 2; x += s * 2) { if (x > -2 && x < ctx.length + 2) out(x, y0 - 1, -dq, s * 1.3, 1.1, 0.6, 0.26, 0.26, 0.27, 1, 0, 0, 0, 1, KIND.BUILDING); if (out.due()) yield; }
   // high masts with floodlights, in a row
   if (Ls.on) {
     const step = 90;
@@ -829,6 +840,7 @@ function* port(ctx, out, W, Ls, P) {
           if (Ls.on && rw === 0) L(out, x, y, dd - 1.3, 5.6, 1.1, 0.3, BOXLIT[ci], 0.16 + 0.1 * r());
         }
       }
+      if (out.due()) yield;      // (a yard of stacks after the pad and the quay's edge ran past a thousand splats in one slice)
     }
     // a yard gantry straddling the block's rows: legs at the front and back of the block, a girder
     // across them, the trolley's cab with its lamps
@@ -1188,8 +1200,9 @@ function* tankFarm(ctx, out, cx, d0, w, dep, y0, Ls, seed, s, sr) {
   const base = tone < 0.45 ? C.tankPale : tone < 0.75 ? C.tankGreen : mix3(C.tankPale, C.rust, 0.25);
   // the bund: front and both ends (the back is never seen), 1.8 m of dark grassed earth
   const bs = Math.max(s, 0.8), bh = 1.8;
-  for (let x = cx - w / 2; x < cx + w / 2; x += bs * 1.4) if (x > -bs && x < ctx.length + bs) out(x, y0 + bh * 0.5, -d0, bs, bh * 0.5, bs * 0.8, C.bund[0], C.bund[1], C.bund[2], 1, 0, 0, 0, 1, KIND.GROUND);
-  for (const e of [-1, 1]) { const x = cx + e * w / 2; if (near(ctx, x, 2)) for (let dd = d0; dd < d0 + dep; dd += bs * 1.4) out(x, y0 + bh * 0.5, -dd, bs * 0.8, bh * 0.5, bs, C.bund[0] * 0.85, C.bund[1] * 0.85, C.bund[2] * 0.85, 1, 0, 0, 0, 1, KIND.GROUND); }
+  // (a yield inside each run: a long bund after a wide pad was over a thousand splats in one slice)
+  for (let x = cx - w / 2; x < cx + w / 2; x += bs * 1.4) { if (x > -bs && x < ctx.length + bs) out(x, y0 + bh * 0.5, -d0, bs, bh * 0.5, bs * 0.8, C.bund[0], C.bund[1], C.bund[2], 1, 0, 0, 0, 1, KIND.GROUND); if (out.due()) yield; }
+  for (const e of [-1, 1]) { const x = cx + e * w / 2; if (near(ctx, x, 2)) for (let dd = d0; dd < d0 + dep; dd += bs * 1.4) { out(x, y0 + bh * 0.5, -dd, bs * 0.8, bh * 0.5, bs, C.bund[0] * 0.85, C.bund[1] * 0.85, C.bund[2] * 0.85, 1, 0, 0, 0, 1, KIND.GROUND); if (out.due()) yield; } }
   if (out.due()) yield;
   for (let j = 0; j < rows; j++) for (let i = 0; i < per; i++) {
     const e = makeRng(hashInts(seed, 7, j, i));

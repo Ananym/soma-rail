@@ -175,19 +175,32 @@ function lakesNear(W, wx) {
   }
   return res;
 }
-// The lake at a point (water there), or null.
-function waterAt(W, wx, d, h = W.H(wx, d)) {
+// The lake whose water lies at a point, or null; LAKE_Y is left at the ground's height there with
+// any lake's shore raised to its water at the rim. Where two lakes overlap the higher water wins,
+// and a lower lake inside a higher one's raised shore is filled in by it. (The first lake found
+// used to win: a near lake 7 m below a mid lake that reached over it left a wall of that height
+// between the two waters, facing the window, with no face: a pale hole in the land the shape of a
+// pond, the backdrop showing through.)
+let LAKE_Y = 0;
+function lakeAt(W, wx, d, h) {
+  let wl = null, y = h;
   for (const lk of lakesNear(W, wx)) {
-    if (h < lk.level && Math.abs(d - lk.dc) < lk.rd * 1.6 && lakeR(lk, wx, d) < 1) return lk;
+    if (Math.abs(d - lk.dc) > lk.rd * 1.6 || h > lk.level + 0.4) continue;
+    const rr = lakeR(lk, wx, d);
+    if (rr < 1) { if (h < lk.level && (!wl || lk.level > wl.level)) wl = lk; }
+    else if (rr < 1.3) y = Math.max(y, lerp(lk.level + 0.3, h, (rr - 1) / 0.3));
   }
-  return null;
+  LAKE_Y = y;
+  return wl && wl.level >= y ? wl : null;
 }
+// The lake at a point (water there), or null.
+function waterAt(W, wx, d, h = W.H(wx, d)) { return lakeAt(W, wx, d, h); }
 
 // The forest field: 0..1, forest where it is above 0.5. Open stretches clear the foreground so the
 // view opens across bogs, clearings and lakes; the far ground is forest almost everywhere.
 function forestVal(W, wx, d) {
   const base = fbm2(wx / 560, d / 430, W.ws + 401, 3);
-  const open = noise1(wx / 1300, W.ws + 402);
+  const open = noise1(wx / 900, W.ws + 402);   // (900 m: it was 1300, and the longest open or shut-in runs lasted 2.5 to 3 km)
   const clear = smooth(0.3, 0.62, open) * smooth(420, 60, d);
   // the railway's own cleared strip: forest starts 16..26 m out
   return base + 0.16 - 0.42 * clear + 0.08 * smooth(600, 2500, d) - 0.6 * smooth(34, 18, d + 10 * noise1(wx / 60, W.ws + 400));
@@ -270,17 +283,12 @@ function surface(W, wx, d, h = W.H(wx, d)) {
   const s = SURF;
   s.h = h; s.y = h; s.lake = null; s.f = 0;
   // water, or the shore raised to the water at the rim
-  for (const lk of lakesNear(W, wx)) {
-    if (Math.abs(d - lk.dc) > lk.rd * 1.6 || h > lk.level + 0.4) continue;
-    const rr = lakeR(lk, wx, d);
-    if (rr < 1) {
-      if (h < lk.level) {
-        // the railway's embankment holds the water back: a stone bank up to 10 m from the track
-        if (d < 10) { s.t = T.RIPRAP; s.y = lerp(h, lk.level + 0.3, smooth(5.4, 8.5, d)); return s; }
-        s.t = T.WATER; s.y = lk.level; s.lake = lk; return s;
-      }
-    }
-    else if (rr < 1.3) s.y = Math.max(s.y, lerp(lk.level + 0.3, h, (rr - 1) / 0.3));
+  const lk = lakeAt(W, wx, d, h);
+  s.y = LAKE_Y;
+  if (lk) {
+    // the railway's embankment holds the water back: a stone bank up to 10 m from the track
+    if (d < 10) { s.t = T.RIPRAP; s.y = lerp(h, lk.level + 0.3, smooth(5.4, 8.5, d)); return s; }
+    s.t = T.WATER; s.y = lk.level; s.lake = lk; return s;
   }
   if (d < 8.5) s.y = lerp(h, s.y, smooth(5.4, 8.5, d));      // meet the railway's own cess
   if (d < 7) { s.t = T.GROUND; return s; }
@@ -321,9 +329,13 @@ function waterColor(W, lk, wx, d, rng) {
   const graze = smooth(0.12, 0.01, hc / d);
   let c = mix3(C.waterDeep, C.waterSky, graze);
   c = mix3(c, C.waterRefl, refl * 0.85);
-  // a few pale horizontal streaks: wind lanes, constant along d, long in x
-  const st = noise2(wx / 90, d / (1.2 + 0.012 * d), lk.salt + 7);
-  c = mix3(c, C.waterStreak, smooth(0.8, 0.92, st) * (1 - 0.6 * refl) * 0.7);
+  // a few pale horizontal streaks: wind lanes, long in x. (One lane ran 90 m unbroken, and a near
+  // lake's water is seen 15 to 60 m out: a pale line as straight as a wire the width of the frame.
+  // Lanes are 35 m now and broken along their length, and fade in toward the line.)
+  const st = noise2(wx / 35, d / (1.2 + 0.012 * d), lk.salt + 7) * (0.72 + 0.28 * noise1(wx / 6, lk.salt + 8));
+  c = mix3(c, C.waterStreak, smooth(0.62, 0.78, st) * (1 - 0.6 * refl) * 0.7 * smooth(9, 30, d));
+  // ripple: short flecks of lighter and darker water within 400 m, so a lake is not a flat slab
+  if (d < 400) c = mul3(c, 1 + (0.2 * noise2(wx / 4.5, d / (0.5 + 0.01 * d), lk.salt + 9) - 0.1) * smooth(400, 150, d));
   return jitter(c, rng, 0.025);
 }
 

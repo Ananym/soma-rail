@@ -237,11 +237,12 @@ function cache(W, type, i, make) {
   if (v === undefined) { v = make(); if (W.misc.size > 60000) W.misc.clear(); W.misc.set(key, v); }
   return v;
 }
-const ST = { LAKE: 1, POND: 2, SLED: 3, SKI: 4, VILLAGE: 5, FARM: 6, BROOK: 7, HALT: 8, DEER: 9, SLEIGH: 10, SNOWMAN: 11, HEDGE: 12, MISC: 13, HERD: 14 };
+const ST = { WOOD: 15, LAKE: 1, POND: 2, SLED: 3, SKI: 4, VILLAGE: 5, FARM: 6, BROOK: 7, HALT: 8, DEER: 9, SLEIGH: 10, SNOWMAN: 11, HEDGE: 12, MISC: 13, HERD: 14 };
 
 // --- the frozen river: a broad band in stretches; elsewhere it swings far off ---
 function riverN(W, wx) {
-  const off = smooth(0.5, 0.32, noise1(wx / 5200, W.ws + 601));
+  // (5200 m to a step of this noise once: the river came by the line for 5 km and stayed away for 8)
+  const off = smooth(0.5, 0.32, noise1(wx / 2700, W.ws + 601));
   return 95 + 120 * noise1(wx / 1500, W.ws + 602) + 2600 * off * off;
 }
 function riverW(W, wx) { return 20 + 22 * noise1(wx / 900, W.ws + 603); }
@@ -515,6 +516,60 @@ function halt(W, i) {
 function forestVal(W, wx, d) {
   return 0.72 * noise2(wx / 520, d / 380, W.ws + 401) + 0.28 * noise2(wx / 140, d / 110, W.ws + 402);
 }
+// --- deep woods: stretches where the forest comes down to the line ---------------------------------
+// Most of the line runs through open snowfields with the forest standing back 100 m and more. In
+// about one cell of WOODC metres in three the trees close in to 35 to 65 m: a wall of snow-laden
+// firs streaming past, for half a minute and more. No wood stands where a village, pond, near
+// lake, sledging or ski hill or halt would be shut in behind the trees;
+// a farm in a wood keeps a glade open to the line (see surface()).
+const WOODC = 1400;
+function wood(W, k) {
+  return cache(W, ST.WOOD, k, () => {
+    const r = makeRng(hashInts(W.ws, 561, k));
+    if (r() > 0.75) return null;
+    let xa = k * WOODC + 30 + 100 * r(), xb = (k + 1) * WOODC - 30 - 100 * r();
+    // the sights it must not shut in, as spans of the line; the wood takes the longest clear run
+    const m = 100, blocks = [];
+    const hit = (cell, fn, half) => { for (let i = Math.floor((xa - 700) / cell); i <= Math.floor((xb + 700) / cell); i++) { const o = fn(W, i); if (o) { const h = half(o) + m; if (o.cx + h > xa && o.cx - h < xb) blocks.push([o.cx - h, o.cx + h]); } } };
+    hit(VCELL, village, (v) => v.R); hit(PCELL, pond, (p) => p.rx); hit(SHCELL, sledHill, (s) => s.rx * 1.7); hit(KCELL, skiHill, (s) => s.rx * 1.3);
+    hit(LCELL, (W2, i) => { const lk = lake(W2, i); return lk && lk.dc - lk.rd < 260 ? lk : null; }, (l) => l.rx);
+    for (let i = Math.floor((xa - 200) / HCELL); i <= Math.floor(xb / HCELL); i++) { const h = halt(W, i); if (h && h.x0 + h.len + 80 > xa && h.x0 - 80 < xb) blocks.push([h.x0 - 80, h.x0 + h.len + 80]); }
+    if (blocks.length) {
+      blocks.sort((a, b) => a[0] - b[0]);
+      let best = 0, ba = xa, bb = xa, at = xa;
+      for (const [lo, hi] of blocks) { if (lo - at > best) { best = lo - at; ba = at; bb = lo; } if (hi > at) at = hi; }
+      if (xb - at > best) { best = xb - at; ba = at; bb = xb; }
+      if (best < 620) return null;
+      xa = ba; xb = bb;
+    }
+    return { k, xa, xb, salt: hashInts(W.ws, 562, k) & 0xffff };
+  });
+}
+// How far into a wood a world x is: 0 outside, 1 in its depth, rising over 220 m at each end.
+function woodAt(W, wx) {
+  const wd = wood(W, Math.floor(wx / WOODC));
+  if (!wd || wx <= wd.xa || wx >= wd.xb) return 0;
+  return smooth(0, 220, Math.min(wx - wd.xa, wd.xb - wx));
+}
+// The forest value a wood gives a point (to be taken with the field's own, whichever is greater):
+// nothing before its front, which stands 35 to 65 m off and falls back toward the wood's ends.
+function woodF(W, wx, d, g) {
+  if (d < 30 || d > 800) return -1;
+  const front = 35 + 30 * noise1(wx / 170, W.ws + 563) + (1 - g) * 130;
+  // (toward its ends the wood also thins to a point, or its end would stand as a wall side-on)
+  const back = Math.min(800, front + 20 + 900 * g * g);
+  const f = 0.3 * smooth(front - 4, front + 8, d) * (1 - smooth(back * 0.75, back, d)) - 0.01;
+  if (f <= 0) return f;
+  // a farm keeps its glade, widening toward the line (so its sides are seen as forest edge, trees
+  // and all, and not as two walls end-on)
+  for (let i = Math.floor(wx / FCELL) - 1; i <= Math.floor(wx / FCELL) + 1; i++) {
+    const fm = farm(W, i);
+    if (!fm || d > fm.dc + 36) continue;
+    const hw = 34 + 0.9 * Math.max(0, fm.dc + 15 - d) + 10 * noise1(d / 23, fm.seed & 0xffff), ax = Math.abs(wx - fm.cx);
+    if (ax < hw + 8) return -0.3 * smooth(hw + 8, hw, ax);
+  }
+  return f;
+}
 function forestThr(d) { return 0.55 - 0.12 * smooth(250, 1600, d) + 0.35 * smooth(110, 35, d); }
 function canopyH(W, wx, d) { return 14 + 8 * noise2(wx / 240, d / 240, W.ws + 403); }
 
@@ -654,7 +709,8 @@ function surface(W, wx, d) {
     const sh = B.sled;
     if (sh && d > 30 && d < 300 && Math.abs(wx - sh.cx) < sh.rx * 0.9 && d < sh.dc + 10) { S.t = T.SNOW; S.f = -1; return S; }
   }
-  const f = forestVal(W, wx, d) - forestThr(d);
+  let f = forestVal(W, wx, d) - forestThr(d);
+  if (d > 30 && d < 800) { const g = woodAt(W, wx); if (g > 0) { const fw = woodF(W, wx, d, g); if (fw > f) f = fw; else if (fw < -0.02 && fw > -0.9) f = Math.min(f, fw); } }
   S.f = f;
   S.t = f > 0 ? T.FOREST : T.SNOW;
   return S;
@@ -690,6 +746,22 @@ function snowColor(W, wx, d, nn, rng) {
   const k = (0.95 + 0.07 * noise2(wx / 25, d / 9, W.ws + 471)) * (1 + 0.025 * (rng() * 2 - 1));
   c[0] *= k; c[1] *= k; c[2] *= k;
   return c;
+}
+
+// Stubble fields: in stretches of the open country the snow lies thin over last year's corn, and the
+// rows of straw-coloured stubble show through it, running along the line (so they stay sharp at
+// speed) and close enough to count for forty metres; further out they merge into a field a shade
+// warmer than the snow around it. Changes c in place.
+const STUBBLE = [0.6, 0.52, 0.36];
+function stubble(W, wx, d, c) {
+  const g = smooth(0.54, 0.62, noise1(wx / 800, W.ws + 472)) * smooth(260, 140, d) * smooth(9.5, 13, d);
+  if (g <= 0) return;
+  // the field's far edge is ragged, and bare drifts lie across it
+  const patch = smooth(0.25, 0.45, noise2(wx / 70, d / 45, W.ws + 474));
+  const row = 0.5 + 0.5 * Math.cos(6.2832 * (d / 2.6 + 0.3 * noise1(wx / 260, W.ws + 473)));
+  const w = g * patch * (0.14 + 0.5 * smooth(0.55, 0.95, row) * smooth(80, 22, d));
+  const l = (c[0] + c[1] + c[2]) / 2.2;
+  c[0] += (STUBBLE[0] * l - c[0]) * w; c[1] += (STUBBLE[1] * l - c[1]) * w; c[2] += (STUBBLE[2] * l - c[2]) * w;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -749,7 +821,7 @@ function* fillSurface(ctx, out, W, opts = {}) {
       else if (s.t === T.YARD) c = mul3(snowColor(W, wx, d, nn, rng), 0.88 + 0.08 * noise2(wx / 4, d / 3, W.ws + 481));
       else if (s.t === T.PISTE) c = mul3(snowColor(W, wx, d, nn, rng), 0.97 + 0.05 * Math.sin(wx * 0.9));
       else if (s.t === T.BROOK) c = mix3(C.iceMid, C.snowShade, 0.5 + 0.5 * noise2(wx / 3, d / 6, W.ws + 482));
-      else c = snowColor(W, wx, d, nn, rng);
+      else { c = snowColor(W, wx, d, nn, rng); if (s.t === T.SNOW && s.f !== -1 && d > 9.5 && d < 260) stubble(W, wx, d, c); }
       // the snow at the foot of a forest (and under its thin edge) lies in its shade
       if ((s.t === T.SNOW || s.t === T.FOREST) && s.f > -0.07 && d > 40) c = mix3(c, C.snowShade, 0.55 * smooth(-0.07, 0.05, s.f));
       if (opts.hook) c = opts.hook(s, wx, d, c);

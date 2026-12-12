@@ -234,15 +234,25 @@ function junctionNear(W, wx, within) {
   for (let k = i - 1; k <= i + 1; k++) { const j = junction(W, k); if (j && Math.abs(wx - j.jx) < within) return j; }
   return null;
 }
-// Service areas: rare, beyond the far carriageway, away from junctions.
-const SCELL = 11000;
+// Service areas, beyond the far carriageway, away from junctions; and, sharing their cells and their
+// place beside the road, distribution depots: one long shed with lit loading docks and a floodlit
+// yard of trailers, standing by an unlit motorway (no slip roads: its gate is on some lane behind).
+// (Services were one per 11 km cell at best and never within 2.5 km of a junction: on seed 7 one in
+// 60 km. With the depots, something stands in most of the long dark gaps between junctions.)
+const SCELL = 5600;
 function service(W, i) {
   return cache(W.s, i, () => {
     const r = makeRng(hashInts(W.ws, 31, i));
-    if (r() > 0.5) return null;
-    const sx = (i + 0.2 + 0.6 * r()) * SCELL;
-    if (junctionNear(W, sx, 2500)) return null;
-    return { i, sx, D: 98, lit0: sx - 600, lit1: sx + 600, central: r() < 0.5, led: r() < 0.7, brand: Math.floor(r() * BRAND.length), seed: hashInts(W.ws, 32, i) };
+    if (r() > 0.8) return null;
+    // somewhere in the cell that is clear of the junctions (four tries: junctions take most of the line)
+    let sx = 0, ok = false;
+    for (let t = 0; t < 4 && !ok; t++) { sx = (i + 0.15 + 0.7 * r()) * SCELL; ok = !junctionNear(W, sx, 1700); }
+    if (!ok) return null;
+    const depot = r() < 0.55;
+    return {
+      i, sx, D: 98, depot, half: depot ? 200 : 175, lit0: depot ? sx : sx - 600, lit1: depot ? sx : sx + 600, central: r() < 0.5, led: r() < 0.7,
+      brand: Math.floor(r() * BRAND.length), seed: hashInts(W.ws, 32, i),
+    };
   });
 }
 function serviceNear(W, wx, within) {
@@ -255,7 +265,7 @@ const LCELL = 4300;
 function oldLit(W, i) {
   return cache(W.ls, i, () => {
     const r = makeRng(hashInts(W.ws, 41, i));
-    if (r() > 0.3) return null;
+    if (r() > 0.42) return null;
     const c = (i + 0.2 + 0.6 * r()) * LCELL, half = 280 + 380 * r();
     return { lit0: c - half, lit1: c + half, central: r() < 0.5, led: r() < 0.3, key: hashInts(W.ws, 42, i) };
   });
@@ -269,7 +279,7 @@ function stretchesNear(W, xa, xb) {
   }
   for (let i = Math.floor((xa - 700) / SCELL); i <= Math.floor((xb + 700) / SCELL); i++) {
     const s = service(W, i);
-    if (s && s.lit1 > xa && s.lit0 < xb) res.push({ lit0: s.lit0, lit1: s.lit1, central: s.central, led: s.led, key: s.seed });
+    if (s && !s.depot && s.lit1 > xa && s.lit0 < xb) res.push({ lit0: s.lit0, lit1: s.lit1, central: s.central, led: s.led, key: s.seed });
   }
   for (let i = Math.floor((xa - 700) / LCELL); i <= Math.floor((xb + 700) / LCELL); i++) {
     const o = oldLit(W, i);
@@ -284,7 +294,7 @@ const OCELL = 2300;
 function overbridge(W, i) {
   return cache(W.ob, i, () => {
     const r = makeRng(hashInts(W.ws, 51, i));
-    if (r() > 0.38) return null;
+    if (r() > 0.55) return null;
     const bx = (i + 0.2 + 0.6 * r()) * OCELL;
     if (junctionNear(W, bx, 1100) || serviceNear(W, bx, 1100)) return null;
     return { bx, lamps: r() < 0.5, w: 7 };
@@ -395,8 +405,8 @@ function surf(W, R, wx, d, T) {
   if (j && d > j.D + J_OUT && Math.abs(wx - outX(j, d)) < 4.5) { ST = S.OUT; SY = T; }
   const s = R.s;
   if (s && o > 0) {
-    if (Math.abs(wx - s.sx) < 175 && o > 30 && o < 190) { ST = S.PARK; SY = s.Tp; return; }
-    const u = slipU(s.sx, wx, 170, 360);
+    if (Math.abs(wx - s.sx) < s.half && o > 30 && o < 190) { ST = S.PARK; SY = s.Tp; return; }
+    const u = s.depot ? 0 : slipU(s.sx, wx, 170, 360);
     if (u > 0 && u <= 1) {
       const os = slipO(1, u, 40);
       if (Math.abs(o - os) < 4.2 && a > SHOULDER - 0.5) { SY = lerp(RY, s.Tp, smooth(0.1, 0.9, u)); ST = S.SLIP; }
@@ -1142,6 +1152,7 @@ function* serviceArea(ctx, out, W, R, Ls, dz) {
   if (!s) return;
   const x = s.sx - ctx.x0;
   if (x < -600 || x > ctx.length + 600) return;
+  if (s.depot) { yield* depot(ctx, out, W, R, Ls, s); return; }
   const r = makeRng(s.seed);
   const D = s.D, Tp = s.Tp;
   const brand = BRAND[s.brand];
@@ -1262,6 +1273,73 @@ function* serviceArea(ctx, out, W, R, Ls, dz) {
     const lx = x + 95 + (k % 4) * 18, ld = D + 70 + Math.floor(k / 4) * 30;
     if (r() < 0.25 || !inBand(ctx, ld)) continue;
     yield* lorry(ctx, out, lx, Tp, ld, r, Ls, r() < 0.5 ? 'parked' : 'markers');
+  }
+}
+
+// A distribution depot beyond the far carriageway: a shed 300 m long and 15 m high, its cladding
+// washed by the yard's floodlights, a row of dock doors along its foot (most open and lit, a
+// trailer backed up to some), the company's name in light on the wall, masts with white floods over
+// a yard of parked trailers, a gatehouse. All of it stands still. By day the same, unlit.
+function* depot(ctx, out, W, R, Ls, s) {
+  const x = s.sx - ctx.x0, D = s.D, Tp = s.Tp;
+  const r = makeRng(s.seed);
+  const brand = BRAND[s.brand];
+  const bw = 300, bdp = 54, bh = 15, bd = D + 158, df = bd - bdp / 2;      // the front wall stands at D + 131
+  if (inBand(ctx, df)) {
+    const sb = Math.max(0.7, detail(out, df, 1.3));
+    const clad = [0.6, 0.62, 0.65], nDoor = 30;
+    const doorOn = []; for (let k = 0; k < nDoor; k++) doorOn.push(r() < 0.62);
+    yield* frontFace(out, x - bw / 2, Tp - 0.2, df, bw, bh, sb, (a, b) => {
+      if (b > 0.86) return mul3(brand, 0.5);                                       // a band of the company's colour under the eaves
+      if (b < 0.3 && b > 0.07) {                                                   // the dock doors, 4.4 m high, one in every 10 m
+        const u = a * nDoor, k = Math.floor(u), f = u - k;
+        if (f > 0.3 && f < 0.7) return Ls.on && doorOn[k] ? { c: k % 5 === 0 ? WARM[2] : CANOPY, o: 0.85 } : [0.14, 0.15, 0.17];
+      }
+      return mul3(clad, 0.9 + 0.1 * b);
+    });
+    yield* sideFace(out, x - bw / 2, Tp - 0.2, df, bdp, bh, sb * 1.5, () => mul3(clad, 1.05));
+    yield* sideFace(out, x + bw / 2, Tp - 0.2, df, bdp, bh, sb * 1.5, () => mul3(clad, 0.65));
+    if (Ls.on) {
+      // the floods' light on the cladding (strongest low down), and the name on the wall
+      for (let a = -bw / 2 + 12; a < bw / 2; a += 24) { L(out, x + a, Tp + 4.5, df - 0.2, 15, 4.5, 0.1, LED, 0.13); L(out, x + a, Tp + 8, df - 0.15, 15, 2.6, 0.1, LED, 0.06); }
+      for (let a = 0; a < 14; a++) if (a !== 5 && a !== 9) L(out, x - 60 + a * 2.6, Tp + bh * 0.66, df - 0.3, 0.95, 1.3, 0.08, brand, 0.95);
+      pool(out, x, Tp, df - 7, bw * 0.5, 7, CANOPY, 0.1);
+    }
+    if (out.due()) yield;
+    // trailers backed up to some of the docks: the rear doors face the wall, so the eye sees a box end on
+    for (let k = 0; k < nDoor; k++) {
+      if (r() > 0.4) continue;
+      const tx = x - bw / 2 + (k + 0.5) * bw / nDoor, tc = r() < 0.6 ? [0.7, 0.7, 0.68] : r() < 0.5 ? [0.3, 0.34, 0.42] : [0.5, 0.2, 0.15];
+      vbox(out, tx, Tp + 1.2, df - 8.5, 2.6, 2.9, 13.6, tc, 0.8, MOVE.STILL);
+      natS(out, tx, Tp + 0.6, df - 15, 1.2, 0.5, 0.3, [0.07, 0.07, 0.07]);
+      if (out.due()) yield;
+    }
+  }
+  // the yard: masts with floods, their pools, lorries standing along the fence
+  for (let k = 0; k < 9; k++) {
+    const fx = x - 180 + k * 45, fd = D + 78 + (k & 1) * 6;
+    if (!inBand(ctx, fd)) continue;
+    bar(out, fx, Tp - 0.2, fd, fx, Tp + 18, fd, thin(fd, 1.8), C.column, 4);
+    if (Ls.on) {
+      for (const o of [-0.7, 0, 0.7]) L(out, fx + o, Tp + 18, fd - 0.3, 0.3, 0.17, 0.12, LED, 1);
+      L(out, fx, Tp + 18, fd - 0.2, 1.2, 0.7, 0.4, LED, 0.1);
+      pool(out, fx, Tp, fd + 10, 22, 16, LED, 0.1);
+      pool(out, fx, Tp, fd + 6, 10, 7, LED, 0.13);
+    }
+    if (out.due()) yield;
+  }
+  for (let k = 0; k < 9; k++) {
+    const lx = x - 170 + k * 38 + r() * 8, ld = D + 62 + (k % 3) * 9;
+    if (r() < 0.35 || !inBand(ctx, ld)) continue;
+    yield* lorry(ctx, out, lx, Tp, ld, r, Ls, r() < 0.5 ? 'parked' : 'markers');
+  }
+  // the gatehouse at one end, a lit window and a barrier lamp
+  {
+    const gx = x + (s.central ? -1 : 1) * 188, gd = D + 52;
+    if (inBand(ctx, gd)) {
+      vbox(out, gx, Tp, gd, 5, 2.8, 4, [0.5, 0.5, 0.48], 0.6);
+      if (Ls.on) { L(out, gx, Tp + 1.7, gd - 2.06, 1.4, 0.55, 0.05, WARM[2], 0.9); point(out, gx + 4, Tp + 1.1, gd - 2, RED, 0.12, 0.2, 3); pool(out, gx, Tp, gd - 4, 6, 4, WARM[2], 0.12); }
+    }
   }
 }
 
@@ -2309,7 +2387,8 @@ export const _debug = {
       W,
       road(wx) { roadDe(W, wx); return { D: RD, level: RE, y: W.H(wx, RD) + RE }; },
       junctions: (a, b) => range(JCELL, junction, a, b).map((j) => ({ x: j.jx, D: j.D, lit: [j.lit0, j.lit1], led: j.led, central: j.central })),
-      services: (a, b) => range(SCELL, service, a, b).map((s) => ({ x: s.sx, lit: [s.lit0, s.lit1] })),
+      services: (a, b) => range(SCELL, service, a, b).filter((s) => !s.depot).map((s) => ({ x: s.sx, lit: [s.lit0, s.lit1] })),
+      depots: (a, b) => range(SCELL, service, a, b).filter((s) => s.depot).map((s) => ({ x: s.sx, d: s.D + 131 })),
       litStretches: (a, b) => stretchesNear(W, a, b).map((s) => ({ from: s.lit0, to: s.lit1, led: s.led, central: s.central })).sort((p, q) => p.from - q.from),
       gantries(a, b) {
         const res = [], ctx = { terrain };

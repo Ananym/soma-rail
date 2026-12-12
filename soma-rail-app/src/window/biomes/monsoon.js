@@ -1,7 +1,10 @@
 // "Monsoon": northern Vietnam in the rains, seen from a train. The one scenery whose whole
 // character is the weather: it is always raining, harder and softer by turns, under a low grey sky.
 //
-// Two kinds of country take turns along the line (slow world noise, `v` below):
+// Two kinds of country take turns along the line (slow world noise, `v` below), a kilometre and a
+// half to three at a time, and the plain has stretches of its own within it: villages along the
+// road, palm gardens closing in behind it (groveAmt), reaches where the river runs wide and near
+// (`reach` in rawX), lotus ponds (paddyAt):
 //   the plain   the line runs on an embankment some six to eight metres above a delta of flooded
 //               paddies cut by dykes (lotus ponds in some stretches, family tombs out in the
 //               fields), the road on its own dyke beside it, villages of narrow pastel tube houses
@@ -13,7 +16,7 @@
 //               curved terraces (Mu Cang Chai, Sa Pa) to forest, then mountains lost in cloud,
 //               white threads of water running down them. Stilt houses stand among the terraces.
 // The road keeps the same distance from the line all the way, so the mopeds on it can ride
-// (MOVE.RIDE); its level eases down into the valley stretches over a kilometre or so.
+// (MOVE.RIDE); its level eases down into the valley stretches over half a kilometre or so.
 //
 // What makes it read as rain (more than any one thing):
 //   - rain falling everywhere in the trackside and near bands (MOVE.FALL streaks), emitted first so
@@ -270,7 +273,7 @@ function makeTable(fn, row0, rowStep, colK, colMax) {
     return h00 + (h01 - h00) * fb + (h10 - h00) * fa + (h00 - h01 - h10 + h11) * fa * fb;
   };
 }
-const ST = { VILLAGE: 1, PADDY: 2, MISC: 3, STILT: 4, PAGODA: 5, STATION: 6, MARKET: 7, LIFE: 8, BOAT: 9, FERRY: 10, STREAM: 11, POLE: 12, RIDER: 13, CLUMP: 14, VEIL: 15, LOTUS: 16, LANTERN: 17, STAIR: 18, HERD: 19, DUCKS: 20, WALK: 21, TREE: 22 };
+const ST = { GROVE: 23, VILLAGE: 1, PADDY: 2, MISC: 3, STILT: 4, PAGODA: 5, STATION: 6, MARKET: 7, LIFE: 8, BOAT: 9, FERRY: 10, STREAM: 11, POLE: 12, RIDER: 13, CLUMP: 14, VEIL: 15, LOTUS: 16, LANTERN: 17, STAIR: 18, HERD: 19, DUCKS: 20, WALK: 21, TREE: 22 };
 
 // --- everything that depends on world x alone, tabulated per metre in blocks of 256 m ---
 //   v    0..1: plain (0) or valley (1)             fy   the level of the plain (and of the shelf)
@@ -280,10 +283,16 @@ const ST = { VILLAGE: 1, PADDY: 2, MISC: 3, STILT: 4, PAGODA: 5, STATION: 6, MAR
 //   rc   the river's centre line                   rw   its width (along d)
 //   wl   the river's surface level                 rain 0..1: how hard it is raining here
 //   fl   the floor's level beyond the shelf (plain: fy, valley: vf, between: between)
-const XB = 256, XF = 14;
+//   rch  0..1: a reach, where the plain's river runs wide and nearer the line
+const XB = 256, XF = 15;
 function rawX(W, wx, a, o) {
   const ws = W.ws;
-  const v = smooth(0.4, 0.6, noise1(wx / 3400, ws + 11));
+  // (1900 m a lattice step: a stretch of plain or of valley runs 1.5 to 3 km, about a minute or
+  // two at the train's pace; at 3400 a whole song could pass in one of them)
+  const v = smooth(0.4, 0.6, noise1(wx / 1900, ws + 11));
+  // a reach: a stretch of the plain where the river swings in toward the line and spreads to two or
+  // three times its width, a sheet of brown water with the sampans on it
+  const reach = smooth(0.6, 0.72, noise1(wx / 1300, ws + 31)) * (1 - v);
   // (in the valley the road's shelf lies further below the line, so the eye looks down into it)
   const rdY = -5.4 - 4.4 * v + 0.9 * (noise1(wx / 2600, ws + 12) - 0.5);
   const fy = rdY - 0.9;
@@ -295,17 +304,19 @@ function rawX(W, wx, a, o) {
   const ftV = Math.max(dB + 160, 300) + 110 * noise1(wx / 1700, ws + 16);
   const ftP = 520 + 760 * noise1(wx / 2900, ws + 17) + 150 * noise1(wx / 700, ws + 18);
   const ft = lerp(ftP, ftV, v);
-  const rcP = 190 + 170 * noise1(wx / 1900, ws + 19) + 50 * noise1(wx / 450, ws + 20);
-  const rwP = 52 + 34 * noise1(wx / 800, ws + 21), rwV = Math.min(70, (ft - dB) * 0.4);
+  const rcP = lerp(190 + 170 * noise1(wx / 1900, ws + 19) + 50 * noise1(wx / 450, ws + 20), 150, reach);
+  const rwP = lerp(52 + 34 * noise1(wx / 800, ws + 21), 125 + 45 * noise1(wx / 500, ws + 32), reach), rwV = Math.min(70, (ft - dB) * 0.4);
   const rcV = ft - 18 - rwV / 2 - 12 * noise1(wx / 600, ws + 23);
   const rw = lerp(rwP, rwV, v);
   let rc = lerp(rcP, rcV, v);
-  rc = clamp(rc, dA + 30 + rw / 2 + (1 - v) * 40, ft - 20 - rw / 2);
+  // (on a reach the near bank comes to within 75 m of the line, 30 m behind the road)
+  rc = clamp(rc, dA + 30 + rw / 2 + (1 - v) * (1 - reach) * 40, ft - 20 - rw / 2);
   a[o] = v; a[o + 1] = fy; a[o + 2] = rd; a[o + 3] = rdY; a[o + 4] = dA; a[o + 5] = dB; a[o + 6] = vf;
   a[o + 7] = ft; a[o + 8] = rc; a[o + 9] = rw; a[o + 10] = fl - 1.6;
   a[o + 11] = 0.34 + 0.66 * smooth(0.22, 0.78, noise1(wx / 1150, ws + 22));
   a[o + 12] = fl;
   a[o + 13] = stationAmt(W, wx);
+  a[o + 14] = reach;
 }
 // How far a station's shelf reaches here (0..1): it is cut into the top of the bank.
 function stationAmt(W, wx) {
@@ -314,7 +325,7 @@ function stationAmt(W, wx) {
   for (const j of [i - 1, i, i + 1]) { const s = station(W, j); if (s) m = Math.max(m, smooth(s.x0 - 60, s.x0 - 10, wx) * smooth(s.x0 + s.len + 60, s.x0 + s.len + 10, wx)); }
   return m;
 }
-const X = { v: 0, fy: 0, rd: 0, rdY: 0, dA: 0, dB: 0, vf: 0, ft: 0, rc: 0, rw: 0, wl: 0, rain: 0, fl: 0, hs: 0 };
+const X = { v: 0, fy: 0, rd: 0, rdY: 0, dA: 0, dB: 0, vf: 0, ft: 0, rc: 0, rw: 0, wl: 0, rain: 0, fl: 0, hs: 0, rch: 0 };
 let XW = null, XWX = NaN;
 function xAt(W, wx) {
   if (wx === XWX && W === XW) return X;
@@ -346,6 +357,7 @@ function xAt(W, wx) {
   X.rain = a[o + 11] + (a[p + 11] - a[o + 11]) * t;
   X.fl = a[o + 12] + (a[p + 12] - a[o + 12]) * t;
   X.hs = a[o + 13] + (a[p + 13] - a[o + 13]) * t;
+  X.rch = a[o + 14] + (a[p + 14] - a[o + 14]) * t;
   return X;
 }
 // The values of xAt() at a world x, copied (xAt returns a reused object).
@@ -501,7 +513,7 @@ function paint(W, wx, d, y, nx, ny, nz, rng) {
     return PA;
   }
   if (ad < 6) { PA.t = T.VERGE; mixc(c, C.verge, C.grassWet, smooth(3.6, 6, ad) * (0.5 + rng() * 0.5)); return PA; }
-  if (yd) { PA.t = T.YARD; mixc(c, C.yard, C.earth, rng() * 0.5); if (yd > 1) setc(c, C.grassWet); return PA; }
+  if (yd) { PA.t = T.YARD; mixc(c, C.yard, C.earth, rng() * 0.5); if (yd === 2) setc(c, C.grassWet); else if (yd === 3) mixc(c, C.bankDark, C.grassWet, rng() * 0.7); return PA; }
   // terraces
   if (TA.m > 0.25 && d > 230) {
     // (far off the contour lines carry the steps: under them the fill is one even, dark green, so
@@ -1507,6 +1519,7 @@ function hamlet(W, i) {
     const lo = x.rd + 40, hi = Math.min(x.ft - 60, x.rc - x.rw / 2 - 40 > lo + 40 && r() < 0.6 ? x.rc - x.rw / 2 - 40 : x.ft - 60);
     if (hi < lo + 20) return null;
     const dc = lo + (hi - lo) * r(), R = 30 + 45 * r() + dc * 0.06;
+    if (Math.abs(dc - x.rc) < x.rw / 2 + R * 0.8 + 6) return null;   // (never astride the river)
     const houses = [], plants = [];
     const nh = 2 + Math.floor(r() * 6);
     for (let j = 0; j < nh; j++) {
@@ -1540,7 +1553,42 @@ function villageYard(W, wx, d) {
   if (d > rd + 30 && d < 1500 && v < 0.5) {
     for (const h of hamletsNear(W, wx)) { const dx = (wx - h.cx) / h.R, dz = (d - h.dc) / (h.R * 0.75); if (dx * dx + dz * dz < 1.1) return dx * dx + dz * dz < 0.35 ? 1 : 2; }
   }
+  // a palm garden's floor (3): dark wet earth and grass under the trees
+  if (v < 0.3 && d > rd + 7 && d < rd + 12 + GROVE_DEPTH && groveAmt(W, wx) > 0.5 && d < rd + 12 + groveDepth(W, wx)) return 3;
   return 0;
+}
+// --- palm gardens: stretches of the plain, half a kilometre to a kilometre long, where gardens of
+// areca and coconut palms, bananas, fruit trees and bamboo stand behind the road in place of the
+// open paddies (as round any delta village), closing the view to a wall of trunks and fronds ---
+const GVCELL = 7, GROVE_DEPTH = 95;
+function groveAmt(W, wx) { return smooth(0.6, 0.68, noise1(wx / 1100, W.ws + 171)); }
+function groveDepth(W, wx) { return 45 + (GROVE_DEPTH - 45) * noise1(wx / 260, W.ws + 172); }
+function grovePlants(W, i) {
+  return cache(W, ST.GROVE, i, () => {
+    const wx0 = i * GVCELL, g = groveAmt(W, wx0 + GVCELL / 2);
+    if (g <= 0) return null;
+    const x = xCopy(W, wx0 + GVCELL / 2);
+    if (x.v > 0.3 || villagesNear(W, wx0 + GVCELL / 2, 12).length) return null;
+    const r = makeRng(hashInts(W.ws, 173, i)), dep = groveDepth(W, wx0 + GVCELL / 2), list = [];
+    const n = r() < g ? 5 + Math.floor(r() * 3) : 1;
+    for (let k = 0; k < n; k++) {
+      // (the front rank low and leafy, so the trunks behind show over it; `keep` thins the garden
+      // at small budgets, the same plants going in every band)
+      const u = r(), d = x.rd + 9 + dep * u, wx = wx0 + r() * GVCELL, keep = r();
+      const kd = u < 0.18 ? pick(['banana', 'banana', 'areca', 'bamboo'], r) : pick(['areca', 'areca', 'areca', 'coconut', 'coconut', 'tree', 'banana', 'bamboo'], r);
+      if (Math.abs(d - x.rc) < x.rw / 2 + 6) continue;
+      list.push({ wx, d, k: kd, keep, seed: hashInts(W.ws, 174, i, k) });
+    }
+    return list;
+  });
+}
+function* groves(ctx, out, W, dLo, dHi) {
+  const share = clamp(out.density * 1.3, 0.4, 1);
+  for (const { i } of cellsAround(ctx, GVCELL, 8)) {
+    const list = grovePlants(W, i);
+    if (!list) continue;
+    for (const p of list) if (p.keep <= share && p.d >= dLo && p.d < dHi && inX(ctx, p.wx, 8)) yield* drawPlant(ctx, out, p, W);
+  }
 }
 // --- family tombs out in the paddies: pastel and grey, on a low mound ---
 const TOMBCELL = 280;
@@ -1625,6 +1673,9 @@ function* drawHouse(ctx, out, h, night) {
   yield* built(out, h.type, h.wx, h.d, g);
 }
 function* drawPlant(ctx, out, p, W) {
+  // (none standing in the river: a reach brings it in under the gardens behind a village)
+  const x = xAt(W, p.wx);
+  if (Math.abs(p.d - x.rc) < x.rw / 2 + 2) return;
   const r = makeRng(p.seed);
   yield* plant(ctx, out, p.k, p.wx - ctx.x0, p.d, W.H(p.wx, p.d) - 0.1, r, p.d < 70 ? 0.7 : 1);   // (smaller by the road: the view goes past them)
 }
@@ -2239,12 +2290,15 @@ function* riverLife(ctx, out, W, dLo, dHi, night) {
       out(hx - ctx.x0, x.wl + 0.15, -hd, s * 1.4, 0.25, s * 0.7, 0.2, 0.4, 0.12, 1, 0, 0, 0, 1, KIND.GROUND);
       if (r() < 0.3) out(hx - ctx.x0, x.wl + 0.35, -hd, 0.25, 0.15, 0.25, 0.5, 0.4, 0.66, 1, 0, 0, 0, 1, KIND.GROUND);
     }
-    if (r() > 0.55) continue;
+    if (r() > 0.55 + 0.4 * x.rch) continue;   // (a reach is busy: nearly every cell has its boat)
     const d = x.rc + (r() - 0.5) * x.rw * 0.6;
     if (d < dLo || d >= dHi || !inX(ctx, wx, 10)) continue;
     note('sampan', wx, d);
-    const f = frame(wx - ctx.x0, x.wl, d, (r() < 0.5 ? 0 : Math.PI) + (r() - 0.5) * 0.4, PK * farK(d) * 1.4, STL);
-    ripple(out, wx - ctx.x0, x.wl, d, 6 * f.k, 0.8 * f.k);
+    // (riding a quarter of its scale high: the water's fill discs are metres across and, seen at
+    // three or four degrees, the ones in front of a boat stood up over its hull and hid it)
+    const bk = PK * farK(d) * (1.4 + 0.4 * x.rch);
+    const f = frame(wx - ctx.x0, x.wl + 0.25 * bk, d, (r() < 0.5 ? 0 : Math.PI) + (r() - 0.5) * 0.4, bk, STL);
+    ripple(out, wx - ctx.x0, x.wl + 0.2 * bk, d, 6 * f.k, 0.8 * f.k);
     sampan(out, f, r, night);
     if (out.due()) yield;
   }
@@ -2254,13 +2308,24 @@ function* riverLife(ctx, out, W, dLo, dHi, night) {
     const wx = wx0 + FERRYCELL * (0.3 + 0.4 * r()), x = xAt(W, wx), d = x.rc - x.rw * 0.12;
     if (d < dLo || d >= dHi || !inX(ctx, wx, 25)) continue;
     note('ferry', wx, d);
-    const f = frame(wx - ctx.x0, x.wl, d, r() < 0.5 ? 0 : Math.PI, 2.25 * farK(d), STL);
-    ripple(out, wx - ctx.x0, x.wl, d, 14 * f.k, 2.5 * f.k);
+    const f = frame(wx - ctx.x0, x.wl + 0.5 * farK(d), d, r() < 0.5 ? 0 : Math.PI, 2.25 * farK(d), STL);
+    ripple(out, wx - ctx.x0, x.wl + 0.4 * farK(d), d, 14 * f.k, 2.5 * f.k);
     ferry(out, f, r, night);
     // the landing on the near bank: a ramp of concrete down to the water
     const bd = x.rc - x.rw / 2;
     for (let k = 0; k < 6; k++) { const dd = bd - 3 + k * 1.5; if (dd >= dLo && dd < dHi) out(wx - ctx.x0, W.H(wx, dd) + 0.1, -dd, 3, 0.15, 0.9, 0.5, 0.49, 0.46, 1, 0, 0, 0, 1, KIND.GROUND); }
     if (out.due()) yield;
+  }
+  // on a reach, bamboo, bananas, palms and trees line both banks: a dark fringe that bounds the
+  // sheet of water (without it the far half of the river was a pale band running into the mist)
+  for (const { i, wx0 } of cellsAround(ctx, 10, 8)) {
+    const r = worldRng(ctx, 251, i);
+    const wx = wx0 + 10 * r(), x = xAt(W, wx), rch = x.rch, rc = x.rc, hw = x.rw / 2;
+    if (rch < 0.5 || r() > 0.85) continue;
+    const d = r() < 0.7 ? rc + hw + 5 + 10 * r() : rc - hw - 5 - 8 * r();
+    const k = pick(['bamboo', 'bamboo', 'tree', 'tree', 'banana', 'coconut', 'areca'], r);
+    if (d < dLo || d >= dHi || !inX(ctx, wx, 8)) continue;
+    yield* drawPlant(ctx, out, { wx, d, k, seed: hashInts(W.ws, 252, i) }, W);
   }
 }
 // Life on the terraces of the valley's far side: a few figures bent at the planting on a tread,
@@ -2542,7 +2607,7 @@ function* lowMist(ctx, out, W, dLo, dHi, cell, frac, op0 = 0.4) {
       if (d < dLo || d >= dHi) continue;
       const x = xAt(W, wx);
       const onRiver = Math.abs(d - x.rc) < x.rw;
-      const amt = (smooth(0.5, 0.75, noise1(wx / 700, W.ws + 92)) * 0.4 + 0.12 * x.v) * (d > 150 && !onRiver ? x.v : 1) + (onRiver ? 0.22 : 0);
+      const amt = (smooth(0.5, 0.75, noise1(wx / 700, W.ws + 92)) * 0.4 + 0.12 * x.v) * (d > 150 && !onRiver ? x.v : 1) + (onRiver ? 0.22 * (1 - 0.85 * x.rch) : 0);   // (little on a reach: twice the water's width in mist whited the whole sheet out, boats and far bank with it)
       if (r() > amt) continue;
       const h = W.H(wx, d);
       const sx = cell * (0.7 + 0.8 * r()), sy = Math.max(1.5, sx * (0.07 + 0.06 * r()));
@@ -2623,6 +2688,7 @@ function* near(ctx0, emit) {
   yield* kilns(ctx, out, W, lo, hi);
   yield* lotusPonds(ctx, out, W, lo, 200);
   yield* polesDraw(ctx, out, W, lo, hi, night);
+  yield* groves(ctx, out, W, lo, hi);
   yield* roadPlants(ctx, out, W, lo, hi);
   yield* valleyTrees(ctx, out, W, lo, hi);
   yield* streams(ctx, out, W, lo, hi);
@@ -2704,4 +2770,12 @@ function layout(seedStr, x0, x1, step = 250) {
   for (let wx = x0; wx <= x1; wx += step) { const x = xCopy(W, wx); res.push({ wx, v: +x.v.toFixed(2), rc: Math.round(x.rc), rw: Math.round(x.rw), ft: Math.round(x.ft), vf: Math.round(x.vf), rain: +x.rain.toFixed(2) }); }
   return res;
 }
-export const _debug = { world, at, layout, xAt, heightAt, paint, kilnAt, hamlet, village, station };
+// the kind of stretch at a world x: V valley, R river reach, G palm garden, v village, p open plain, - between
+function kindAt(W, wx) {
+  const x = xCopy(W, wx);
+  if (x.v > 0.8) return 'V';
+  if (villagesNear(W, wx).length) return 'v';
+  if (x.v > 0.2) return '-';
+  return groveAmt(W, wx) > 0.5 ? 'G' : x.rch > 0.5 ? 'R' : 'p';
+}
+export const _debug = { world, at, layout, xAt, heightAt, paint, kilnAt, hamlet, village, station, kindAt, groveAmt };

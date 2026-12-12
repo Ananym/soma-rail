@@ -1,7 +1,9 @@
 // "Downs": rolling English farmland seen from a southern main line. Fields in greens and straw
 // behind hedgerows with oaks, copses, farmsteads and the odd village with a church tower, a lane or
 // two, and the railway's own edge: ballast, cable trough, a fenced verge and overhead-line masts.
-// Far off, the chalk downs and a line of low blue hills.
+// Far off, the chalk downs and a line of low blue hills. In stretches of their own, orchards (rows
+// of small apple trees in fruit) and parkland (a pasture of great oaks with cattle). After dark the
+// houses of the villages and farms have lit windows (windowLights).
 //
 // Everything that has to line up between chunks or bands (field boundaries, hedges, lanes,
 // villages, masts) comes from one pure layout of WORLD x and distance, `fieldAt()` and friends,
@@ -153,15 +155,19 @@ function colAt(L, k, wx, d) {
   while (colEdge(L, k, j + 1, d) <= wx) j++;
   return j;
 }
-// What a field is. Arable or pasture follows a slow stretch value, woods cluster.
+// What a field is. Arable or pasture follows a slow stretch value, woods cluster. The stretch
+// values turn over in 1.2 to 1.5 km (they were 1.9 and 2.6 km, and the season in pickCrop 7 km:
+// a song's 5 to 9 km of line often saw one kind of country in one season), so a song passes three
+// to five of them. Orchards (rows of small apple trees) and parkland (a pasture of many great
+// oaks with cattle under them) come in stretches of their own.
 function fieldInfo(L, k, j) {
   const key = k * 4194304 + j;
   let f = L.info.get(key);
   if (f) return f;
   const r = makeRng(hashInts(L.ws, 71, k, j));
   const cx = (j + 0.5) * L.rows[k].W;
-  const arable = noise1(cx / 2600, L.ws + 77);
-  const woody = noise1(cx / 1900, L.ws + 91);
+  const arable = noise1(cx / 1500, L.ws + 77);
+  const woody = noise1(cx / 1200, L.ws + 91);
   const pWood = k === 0 ? 0 : 0.03 + 0.22 * smooth(0.5, 0.85, woody);
   const u = r();
   f = { k, j, wood: false, stripe: 0, dir: r() < 0.5, period: 6 + 10 * r(), oaks: 0, farm: false, flock: 0 };
@@ -178,6 +184,17 @@ function fieldInfo(L, k, j) {
     f.flock = r() < 0.3 ? (r() < 0.75 ? 1 : 2) : 0;      // 1 sheep, 2 cattle
   }
   f.farm = !f.wood && k >= 1 && r() < 0.06;
+  // orchard and parkland, from a stream of their own so that woods, flocks and farms stay put
+  if (!f.wood && !f.farm && k >= 1 && L.rows[k].D < 330) {
+    const r2 = makeRng(hashInts(L.ws, 73, k, j)), u2 = r2();
+    if (u2 < 0.7 * smooth(0.72, 0.86, noise1(cx / 1100, L.ws + 133))) {
+      f.orchard = 1 + Math.floor(r2() * 3);          // 1 red apples, 2 yellow, 3 russet
+      f.arable = false; f.stripe = 0.05; f.dir = false; f.period = 6.5; f.oaks = 0; f.flock = r2() < 0.25 ? 1 : 0;
+      f.color = jitter([0.29, 0.42, 0.18], r2, 0.05);
+    } else if (!f.arable && u2 < 0.7 * smooth(0.7, 0.84, noise1(cx / 1300, L.ws + 141))) {
+      f.park = true; f.oaks = 4 + Math.floor(r2() * 4); f.flock = r2() < 0.7 ? 2 : 1; f.stripe = 0;
+    }
+  }
   if (f.arable) pickCrop(L, f, k, j, cx, arable);
   L.info.set(key, f);
   if (L.info.size > 20000) L.info.clear();
@@ -203,7 +220,7 @@ const CROP = {
 };
 function pickCrop(L, f, k, j, cx, arable) {
   const r = makeRng(hashInts(L.ws, 72, k, j));      // its own stream: woods, flocks and farms stay put
-  const summer = smooth(0.3, 0.7, noise1(cx / 7000, L.ws + 303));
+  const summer = smooth(0.3, 0.7, noise1(cx / 3200, L.ws + 303));
   const tall = 0.3 + 0.45 * smooth(0.35, 0.75, arable);    // standing crops gather in the arable stretches
   const u = r(), sum = r() < 0.15 + 0.7 * summer;
   if (u < tall) f.crop = sum ? (r() < 0.65 ? C.WHEAT : C.BARLEY) : (r() < 0.55 ? C.RAPE : C.GREEN);
@@ -267,7 +284,10 @@ function cropSurface(L, f, wx, d, rng) {
   return c;
 }
 
-// Villages: at most one per 1600 m world cell, centred on a church, in a slow "settled" stretch.
+// Villages: at most one per 1600 m world cell, centred on a church: about two cells in five have
+// one, by a hash of the cell leaning on a "settled" value. (It was that value alone, slow, over a
+// threshold: villages came in clusters with 10 to 30 km of line between them.) Six in ten stand
+// within 300 m of the line.
 const VCELL = 1600;
 function villageIn(L, i) {
   if (L.villages.has(i)) return L.villages.get(i);
@@ -279,9 +299,9 @@ function villageIn(L, i) {
 function makeVillage(L, i) {
   const h = hashInts(L.ws, 81, i);
   const cx = (i + 0.25 + 0.5 * ((h & 4095) / 4095)) * VCELL;
-  if (noise1(cx / 3000, L.ws + 55) < 0.62) return null;
+  if (((h >>> 12) & 1023) / 1023 > 0.2 + 0.45 * noise1(cx / 1700, L.ws + 55)) return null;
   const r = makeRng(h);
-  const dc = 90 * Math.pow(18, r());                // 90 m .. 1.6 km from the line
+  const dc = 90 * Math.pow(18, Math.pow(r(), 1.35));   // 90 m .. 1.6 km from the line, mostly near
   return { i, cx, dc, R: 70 + 0.08 * dc + 60 * r(), spire: r() < 0.3, seed: h };
 }
 // Inside the built-up part of a village (tighter than nearVillage, which also tints the gardens).
@@ -591,7 +611,41 @@ function* fieldTree(ctx, out, x, d, rng, size = 1, flip) {
   else yield* broadleaf(ctx, groveOut(ctx, out, 0, wx, d, flip), x, d, { height: H, crown: H * (0.7 + 0.3 * rng()), rng, color: TREE_GREENS[Math.floor(rng() * TREE_GREENS.length)] });
 }
 
-// Per-field contents: woods, field oaks, farmsteads, flocks. Anchors decide the band.
+// An orchard: small round apple trees in rows that run away from the line, 6.5 m between rows and
+// 5.5 m along them, on a world grid (so a field cut by a chunk or band border lines up), kept off
+// the headland. Rows take the two broadleaf groups in turn. Within 150 m the fruit shows.
+const APPLES = [null, [0.72, 0.12, 0.08], [0.78, 0.66, 0.16], [0.62, 0.3, 0.12]];
+function* orchard(ctx, out, L, f, k, j, xl, xr, dLo, dHi, margin) {
+  const SX = 6.5, SD = 5.5, q = L.rows[k];
+  const gx0 = Math.floor(Math.max(xl - 40, ctx.x0 - margin) / SX), gx1 = Math.floor(Math.min(xr + 40, ctx.x0 + ctx.length + margin) / SX);
+  const gd0 = Math.floor(Math.max(q.D - q.amp, dLo) / SD), gd1 = Math.floor(Math.min(L.rows[k + 1].D + L.rows[k + 1].amp, dHi) / SD);
+  const fruit = APPLES[f.orchard], thin = Math.min(1, Math.sqrt(out.density));
+  for (let gx = gx0; gx <= gx1; gx++) {
+    for (let gd = gd0; gd <= gd1; gd++) {
+      const tr = worldRng(ctx, 14, gx, gd);
+      const wx = (gx + 0.5 + (tr() - 0.5) * 0.12) * SX, d = (gd + 0.5 + (tr() - 0.5) * 0.2) * SD;
+      if (d < dLo || d >= dHi) continue;
+      if (rowAt(L, wx, d) !== k || d - edgeD(L, k, wx) < 5 || edgeD(L, k + 1, wx) - d < 4) continue;
+      if (colAt(L, k, wx, d) !== j || wx - colEdge(L, k, j, d) < 4 || colEdge(L, k, j + 1, d) - wx < 4) continue;
+      if (tr() < 0.06) continue;                       // a gap where a tree has gone
+      const H = 4.2 + 1.0 * tr(), Wc = 3.5 + 0.7 * tr(), x = wx - ctx.x0;
+      const o = groveOut(ctx, out, 0, 0, 0, gx & 1);
+      const col = jitter([0.2, 0.34, 0.13], tr, 0.12);
+      yield* broadleaf(ctx, o, x, d, { height: H, crown: Wc, rng: tr, color: col, squash: 0.8, n: Math.max(4, Math.round(treeSplats(out, d, Wc) * 0.7)) });
+      if (d < 150) {
+        // apples on the side the window sees, no smaller than a pixel and a half
+        const y0 = groundY(ctx, x, d), ar = Math.max(0.11, 0.0013 * d), nA = Math.round((d < 70 ? 9 : 5) * thin);
+        for (let a = 0; a < nA; a++) {
+          const th = (tr() - 0.5) * 2.4, ph = (tr() - 0.35) * 1.3, R = Wc * 0.47;
+          o(x + Math.sin(th) * Math.cos(ph) * R, y0 + H - Wc * 0.42 + Math.sin(ph) * R * 0.8, -(d - Math.cos(th) * Math.cos(ph) * R), ar, ar, ar, fruit[0], fruit[1], fruit[2], 1, 0, 0, 0, 1, KIND.TREE);
+        }
+      }
+      if (out.due()) yield;
+    }
+  }
+}
+
+// Per-field contents: woods, orchards, field oaks, farmsteads, flocks. Anchors decide the band.
 function* fieldContents(ctx, out, L, dLo, dHi, margin, opts = {}) {
   const spacing = opts.woodSpacing || 8;
   for (let k = 0; k + 1 < L.rows.length; k++) {
@@ -631,9 +685,10 @@ function* fieldContents(ctx, out, L, dLo, dHi, margin, opts = {}) {
         continue;
       }
       if (dMid < 1800 && inVillage(L, (xl + xr) / 2, dMid)) continue;   // village plots: no oaks, farms or flocks
-      // isolated field oaks
+      if (f.orchard) yield* orchard(ctx, out, L, f, k, j, xl, xr, dLo, dHi, margin);
+      // isolated field oaks (parkland has many, and they stand anywhere in the field)
       for (let t = 0; t < f.oaks; t++) {
-        const d = lerp(q.D, L.rows[k + 1].D, 0.25 + 0.5 * rng()), wx = lerp(xl, xr, 0.15 + 0.7 * rng());
+        const d = lerp(q.D, L.rows[k + 1].D, f.park ? 0.12 + 0.76 * rng() : 0.25 + 0.5 * rng()), wx = lerp(xl, xr, f.park ? 0.06 + 0.88 * rng() : 0.15 + 0.7 * rng());
         if (d < dLo || d >= dHi || k === 0) continue;
         yield* broadleaf(ctx, groveOut(ctx, out, 0, wx, d, (t + j + k) & 1), wx - ctx.x0, d, { height: 12 + 8 * rng(), crown: 13 + 6 * rng(), rng, color: TREE_GREENS[t % TREE_GREENS.length], squash: 0.75 });
       }
@@ -1188,6 +1243,27 @@ function* fieldBales(ctx, out, L, dLo, dHi) {
   }
 }
 
+// After dark the houses have lights on. (Nothing was lit: by night the villages and farms were
+// black shapes, or nothing.) A lit window is a light (KIND.LIGHT) standing just proud of the dark
+// pane kit house() draws, at the same place (its windowAt), on the front wall only. Lights do not
+// hop with a grove, so a house with its lights on keeps still (MOVE.STILL) and the lights answer
+// the beat instead.
+function lightsOn(ctx) { const h = ctx.hour != null ? ((ctx.hour % 24) + 24) % 24 : 12; return h > 18.8 || h < 6.6; }
+function windowLights(ctx, out, x, d, o, seed) {
+  const w = o.w, dep = o.depth, h = o.h, yaw = o.yaw || 0, cy = Math.cos(yaw), sy = Math.sin(yaw);
+  if (cy < 0.5) return;                              // gable-on to the line: its front is not seen
+  let base = Infinity;
+  for (const [cx, cd] of [[-w / 2, -dep / 2], [w / 2, -dep / 2], [-w / 2, dep / 2], [w / 2, dep / 2]]) base = Math.min(base, groundY(ctx, x + cy * cx + sy * cd, d - (-sy * cx + cy * cd)));
+  const rows = Math.max(1, Math.floor(h / 2.7)), cols = Math.max(1, Math.floor(w / 2.6)), r = makeRng(seed);
+  const q = quatYaw(yaw), sx = Math.max(0.3 * (w / cols) / 2.6, 0.0011 * d), sv = Math.max(0.32 * ((h - 0.6) / rows) / 2.7, 0.0011 * d);
+  for (let ri = 0; ri < rows; ri++) for (let ci = 0; ci < cols; ci++) {
+    if (r() > 0.55) continue;
+    const lx = -w / 2 + ((ci + 0.5) / cols) * w, ly = 0.6 + ((ri + 0.525) / rows) * (h - 0.6), lz = dep / 2 + 0.1;
+    const k = 0.75 + 0.25 * r();
+    out(x + cy * lx + sy * lz, base + ly, -d - sy * lx + cy * lz, sx, sv, 0.05, 1, 0.8 * k, 0.42 * k, 1, q[0], q[1], q[2], q[3], KIND.LIGHT);
+  }
+}
+
 // House, barn and a shed, with a tree. `wrong` > 0 nudges it for the repeating (logic) version.
 // On the beat the house and the shed take one group, the barn the other of the pair (1 and 3),
 // and the tree its own (0 or 2), so a farm never answers as one block.
@@ -1196,8 +1272,11 @@ function* farmstead(ctx, out0, x, d, rng, scale = 1, wrong = 0) {
   const wall = WALLS[Math.floor(rng() * WALLS.length)];
   const roof = ROOFS[Math.floor(rng() * ROOFS.length)];
   const wx = ctx.x0 + x, hf = worldHash(ctx, 993, Math.floor(wx), Math.floor(d)) < 0.5 ? 0 : 1;
-  const out = groveOut(ctx, out0, 1, 0, 0, hf), barnOut = groveOut(ctx, out0, 1, 0, 0, 1 - hf);
-  yield* house(ctx, out, x, d, { w: 10 * scale, depth: 7 * scale, h: 6 * scale, wall, roof: wrong ? mix3(roof, [0.2, 0.3, 0.45], wrong) : roof, yaw, rng });
+  const lit = lightsOn(ctx);
+  const out = lit ? withMove(out0, MOVE.STILL) : groveOut(ctx, out0, 1, 0, 0, hf), barnOut = groveOut(ctx, out0, 1, 0, 0, 1 - hf);
+  const ho = { w: 10 * scale, depth: 7 * scale, h: 6 * scale, wall, roof: wrong ? mix3(roof, [0.2, 0.3, 0.45], wrong) : roof, yaw, rng };
+  yield* house(ctx, out, x, d, ho);
+  if (lit) windowLights(ctx, out0, x, d, ho, hashInts(worldSeed(ctx), 995, Math.floor(wx), Math.floor(d)));
   const bx = x + (rng() < 0.5 ? -1 : 1) * (16 + 6 * rng()) * scale, bd = d + (4 + 10 * rng()) * scale;
   const barnWall = rng() < 0.6 ? [0.17, 0.15, 0.13] : [0.5, 0.48, 0.44];
   yield* house(ctx, barnOut, bx, bd, { w: 20 * scale, depth: 10 * scale, h: 5 * scale, roofH: 3 * scale, wall: barnWall, roof: rng() < 0.5 ? [0.42, 0.43, 0.42] : [0.4, 0.22, 0.16], windows: false, chimney: false, yaw: yaw + (wrong ? wrong * 0.6 : 0), rng });
@@ -1207,7 +1286,7 @@ function* farmstead(ctx, out0, x, d, rng, scale = 1, wrong = 0) {
 
 // A village: houses along a street parallel to the line and one running away from it, round a church.
 function* villages(ctx, out, L, dLo, dHi, opts = {}) {
-  const lo = Math.floor((ctx.x0 - 400) / VCELL), hi = Math.floor((ctx.x0 + ctx.length + 400) / VCELL);
+  const lo = Math.floor((ctx.x0 - 400) / VCELL), hi = Math.floor((ctx.x0 + ctx.length + 400) / VCELL), lit = lightsOn(ctx);
   for (let i = lo; i <= hi; i++) {
     const v = villageIn(L, i);
     if (!v) continue;
@@ -1236,7 +1315,9 @@ function* villages(ctx, out, L, dLo, dHi, opts = {}) {
       if (dd < dLo || dd >= dHi) continue;
       // houses on 1 and 3, next-door neighbours along the street (and front and back rows) apart
       const hg = ((si >> 1) + si) & 1;
-      yield* house(ctx, groveOut(ctx, out, 1, 0, 0, hg), wx - ctx.x0, dd, { w: 7 + 4 * hr(), depth: 6 + 2 * hr(), h: 5 + 1.8 * hr(), wall: WALLS[Math.floor(hr() * WALLS.length)], roof: ROOFS[Math.floor(hr() * ROOFS.length)], yaw: yaw + (hr() - 0.5) * 0.15, rng: hr });
+      const ho = { w: 7 + 4 * hr(), depth: 6 + 2 * hr(), h: 5 + 1.8 * hr(), wall: WALLS[Math.floor(hr() * WALLS.length)], roof: ROOFS[Math.floor(hr() * ROOFS.length)], yaw: yaw + (hr() - 0.5) * 0.15, rng: hr };
+      yield* house(ctx, lit ? withMove(out, MOVE.STILL) : groveOut(ctx, out, 1, 0, 0, hg), wx - ctx.x0, dd, ho);
+      if (lit) windowLights(ctx, out, wx - ctx.x0, dd, ho, hashInts(v.seed, 977, si));
       if (hr() < 0.35) yield* broadleaf(ctx, groveOut(ctx, out, 0, 0, 0, hg), wx - ctx.x0 + (hr() - 0.5) * 12, dd + 9, { height: 8 + 6 * hr(), rng: hr });
       if (opts.capAt && out.n > opts.capAt) return;
     }
@@ -1416,7 +1497,7 @@ function* far(ctx, emit) {
       const wx = wx0 + r() * S, dd = d + (r() - 0.5) * S;
       const sz = 50 + 70 * r();
       const y = ctx.terrain.height(wx, dd);
-      yield* blob(ctx, out, wx - ctx.x0, y + sz * 0.2, dd, sz, sz * 0.35, sz * 0.8, { n: Math.max(2, Math.round(6 * Math.sqrt(out.density))), color: [0.11, 0.18, 0.1], rng: r, kind: KIND.TREE, inner: 0.2, amb: 0.65 });
+      yield* blob(ctx, out, wx - ctx.x0, y + 7, dd, sz, Math.min(sz * 0.35, 13), sz * 0.8, { n: Math.max(2, Math.round(6 * Math.sqrt(out.density))), color: [0.11, 0.18, 0.1], rng: r, kind: KIND.TREE, inner: 0.2, amb: 0.65 });
       if (out.n > budget) break;
     }
     if (out.n > budget) break;

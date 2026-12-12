@@ -132,6 +132,9 @@ const LAMP = [1.0, 0.84, 0.56];
 // The shape numbers are unused: the valley comes from heightAt() through local().
 const TERRAIN = { cutting: 1.0 };
 const CAMY = 2.6;
+const LAKE_DEEP = [0.17, 0.5, 0.6];
+const YAW8 = [];
+for (let i = 0; i < 8; i++) YAW8.push(quatMul(quatYaw((i / 8) * Math.PI), quatRoll(((i * 3) % 8 - 3.5) * 0.14)));
 
 // ---------------------------------------------------------------------------------------------
 // The flowers. c = colour of the head, eye = its centre, form: 'disc' (a flat head on a stem),
@@ -345,7 +348,7 @@ function makeTable(fn, row0, rowStep, colK, colMax) {
     return h00 + (h01 - h00) * fb + (h10 - h00) * fa + (h00 - h01 - h10 + h11) * fa * fb;
   };
 }
-const ST = { PEAK: 1, GLACIER: 2, MIX: 3, VILLAGE: 4, FARM: 5, BARN: 6, HAIRPIN: 7, CABLE: 8, HERD: 9, FALLS: 10, BROOK: 11, HALT: 12, MISC: 13, DEER: 14, ROCKS: 15, GOAT: 16, MARMOT: 17, HAY: 18 };
+const ST = { PEAK: 1, GLACIER: 2, MIX: 3, VILLAGE: 4, FARM: 5, BARN: 6, HAIRPIN: 7, CABLE: 8, HERD: 9, FALLS: 10, BROOK: 11, HALT: 12, MISC: 13, DEER: 14, ROCKS: 15, GOAT: 16, MARMOT: 17, HAY: 18, LAKE: 19 };
 
 // --- everything that depends on world x alone, tabulated per metre in blocks of 256 m ---
 //   rc  the river's centre line (distance from the track)     rw  its width measured along d
@@ -353,17 +356,50 @@ const ST = { PEAK: 1, GLACIER: 2, MIX: 3, VILLAGE: 4, FARM: 5, BARN: 6, HAIRPIN:
 //   rd  the road's centre line                                cl  0..1: a stretch with a cliff band
 //   sl  the river's slope d(rc)/dx                            hs  0..1: at a halt (the shelf it stands on)
 //   nb  > 0 where a branch road, a cable car or a brook may lie at this x (else none does)
-const XB = 256, XF = 9;
+const XB = 256, XF = 10;
 // The road winds along the foot of the bank, 27 to 53 m out; the river lies beyond it, never closer
 // to it than a few metres of bank, and meanders in loops of a hundred to three hundred metres.
 // (Both are kept close: from the window, level ground a hundred metres off is a thin sliver.)
 function roadC0(W, wx) { return 27 + 14 * noise1(wx / 2300, W.ws + 601) + 12 * noise1(wx / 330, W.ws + 602); }
-function riverW0(W, wx) { return 22 + 16 * noise1(wx / 700, W.ws + 604); }
+function ftAt(W, wx) { return 330 + 220 * noise1(wx / 2100, W.ws + 621) + 60 * noise1(wx / 500, W.ws + 622); }
+// LAKES. In places the river widens into a small glacial lake, 600 to 1000 m long and 70 to 130 m
+// wider than the river (never more than the floor has room for), its far shore still on the
+// valley floor. Placed in world cells, clear of the villages and the branch road (their bridges
+// span the river); their places are worked out here from their own hashes, since they are laid
+// out from the river and may not be asked.
+const LKCELL = 2600;
+function lakeOf(W, i) {
+  return cache(W, ST.LAKE, i, () => {
+    const r = makeRng(hashInts(W.ws, 651, i));
+    if (r() > 0.75) return null;
+    const half = 300 + 200 * r();
+    for (let t = 0; t < 4; t++) {
+      const wx = (i + 0.15 + 0.7 * r()) * LKCELL;
+      let ok = true;
+      for (let k = -1; k <= 1 && ok; k++) {
+        const vi = Math.floor(wx / VCELL) + k, vr = makeRng(hashInts(W.ws, 801, vi)); vr();
+        if (Math.abs((vi + 0.2 + 0.6 * vr()) * VCELL - wx) < half + 420) ok = false;
+        const hi = Math.floor(wx / HPCELL) + k, hr = makeRng(hashInts(W.ws, 561, hi)); hr();
+        if (Math.abs((hi + 0.25 + 0.5 * hr()) * HPCELL - wx) < half + 480) ok = false;
+      }
+      if (ok) return { wx, half };
+    }
+    return null;
+  });
+}
+function lakeAmt(W, wx) {
+  const i = Math.floor(wx / LKCELL);
+  let a = 0;
+  for (let k = i - 1; k <= i + 1; k++) { const l = lakeOf(W, k); if (l) a = Math.max(a, smooth(l.half + 260, l.half, Math.abs(wx - l.wx))); }
+  return a;
+}
+function riverW0(W, wx) { const lk = lakeAmt(W, wx); return 22 + 16 * noise1(wx / 700, W.ws + 604) + (lk > 0 ? lk * clamp(ftAt(W, wx) * 0.3, 70, 130) : 0); }
 function riverC0(W, wx) { return roadC0(W, wx) + 12 + 0.65 * riverW0(W, wx) + 34 * noise1(wx / 260, W.ws + 605) + 20 * noise1(wx / 95, W.ws + 603); }
 function rawX(W, wx, a, o) {
   rawBase(W, wx, a, o);
   a[o + 7] = haltAmt(W, wx);
   a[o + 8] = hairpinNear(W, wx) || cableNear(W, wx) || brookNear(W, wx) ? 1 : 0;
+  a[o + 9] = lakeAmt(W, wx);
 }
 // (the part of it the sites themselves are laid out from: they must not ask the table, which asks them)
 function rawBase(W, wx, a, o) {
@@ -372,9 +408,11 @@ function rawBase(W, wx, a, o) {
   a[o] = rc;
   a[o + 1] = riverW0(W, wx) * Math.sqrt(1 + sl * sl);      // (a band in d narrows on a bend: widened by the slope)
   a[o + 2] = -(6 + 2.5 * noise1(wx / 1700, ws + 611));
-  a[o + 3] = 330 + 220 * noise1(wx / 2100, ws + 621) + 60 * noise1(wx / 500, ws + 622);
+  a[o + 3] = ftAt(W, wx);
   a[o + 4] = roadC0(W, wx);
-  a[o + 5] = smooth(0.52, 0.7, noise1(wx / 3300, ws + 631));
+  // (the cliff band comes and goes every kilometre or two: at wx / 3300 a stretch of it, or of none,
+  // ran 6 to 27 km)
+  a[o + 5] = smooth(0.5, 0.66, noise1(wx / 1500, ws + 631));
   a[o + 6] = sl;
 }
 const XRA = new Float64Array(7), XR = { rc: 0, rw: 0, fy: 0, ft: 0, rd: 0, cl: 0, sl: 0, hs: 0, nb: 0 };
@@ -383,7 +421,7 @@ function xRaw(W, wx) {
   XR.rc = XRA[0]; XR.rw = XRA[1]; XR.fy = XRA[2]; XR.ft = XRA[3]; XR.rd = XRA[4]; XR.cl = XRA[5]; XR.sl = XRA[6];
   return XR;
 }
-const X = { rc: 0, rw: 0, fy: 0, ft: 0, rd: 0, cl: 0, sl: 0, hs: 0, nb: 0 };
+const X = { rc: 0, rw: 0, fy: 0, ft: 0, rd: 0, cl: 0, sl: 0, hs: 0, nb: 0, lk: 0 };
 let XW = null, XWX = NaN;      // whose values X holds, and for which x (asked for again and again by the fill)
 function xAt(W, wx) {
   if (wx === XWX && W === XW) return X;
@@ -410,6 +448,7 @@ function xAt(W, wx) {
   X.sl = a[o + 6] + (a[o + XF + 6] - a[o + 6]) * t;
   X.hs = a[o + 7] + (a[o + XF + 7] - a[o + 7]) * t;
   X.nb = a[o + 8] + a[o + XF + 8];
+  X.lk = a[o + 9] + (a[o + XF + 9] - a[o + 9]) * t;
   return X;
 }
 const WATER_BELOW = 1.9;      // the river's surface lies this far below the floor at the bank's foot
@@ -890,13 +929,19 @@ function forestF(W, wx, d, alt, ft) {
 // The meadows: what kind of field a point lies in, and which flowers grow in its patch
 // ---------------------------------------------------------------------------------------------
 const FK = { HAY: 0, PASTURE: 1, MOWN: 2 };
+let FPS = 0;      // how far the last point asked about lies in grazing country (fieldAt)
 // Fields: warped cells about 120 m x 80 m, each hay meadow, pasture or mown.
 function fieldAt(W, wx, d, n1, n2) {
   // (n1, n2: the patch's own warp noise, 0..1, reused here to rag the field's edges)
   const u = wx / 120 + 0.22 * n1, v = d / 80 + 0.26 * n2;
   const h = hashInts(W.ws, 313, Math.floor(u), Math.floor(v)) >>> 0;
   const k = h % 100;
-  return k < 56 ? FK.HAY : k < 86 ? FK.PASTURE : FK.MOWN;
+  // STRETCHES of the journey: flower country (most fields uncut hay meadow, in bloom) and, a
+  // kilometre or so at a time, grazing and haymaking country (most fields pasture or mown in
+  // swathes, the flowers left to the field borders, the banks and the verges)
+  const ps = smooth(0.5, 0.62, noise1((wx + 90 * (n1 - 0.5)) / 800, W.ws + 341));
+  FPS = ps;
+  return k < 56 - 46 * ps ? FK.HAY : k < 86 - 16 * ps ? FK.PASTURE : FK.MOWN;
 }
 function mixOf(W, i) {
   return cache(W, ST.MIX, i, () => {
@@ -983,8 +1028,9 @@ function paint(W, wx, d, y, nx, ny, nz, rng, rel = 1) {
       if (ad < hw) {
         // gravel bars along the inner edges in places, and islands where the river braids
         const u = (d - (x.rc - hw)) / x.rw;                               // 0 near bank .. 1 far bank
-        const gn = 0.34 * smooth(0.5, 0.8, noise1(wx / 150, ws + 606)), gf = 0.3 * smooth(0.55, 0.85, noise1(wx / 130, ws + 607));
-        const isle = noise2(wx / 38, u * 3.1, ws + 608) > 0.74 && u > 0.2 && u < 0.8;
+        const lk = x.lk, calm = 1 - 0.85 * lk;
+        const gn = 0.34 * smooth(0.5, 0.8, noise1(wx / 150, ws + 606)) * (1 - 0.75 * lk), gf = 0.3 * smooth(0.55, 0.85, noise1(wx / 130, ws + 607)) * (1 - 0.75 * lk);
+        const isle = lk < 0.2 && noise2(wx / 38, u * 3.1, ws + 608) > 0.74 && u > 0.2 && u < 0.8;
         if (u < gn || 1 - u < gf || isle) {
           P.t = T.GRAVEL;
           mixc(c, C.gravel, C.gravelDark, noise2(wx / 3, d / 2, ws + 609));
@@ -996,8 +1042,10 @@ function paint(W, wx, d, y, nx, ny, nz, rng, rel = 1) {
         const e = Math.min(u - gn, 1 - gf - u);
         mixc(c, C.river, C.riverDeep, 0.6 * smooth(0.02, 0.3, e) * noise2(wx / 30, u * 2, ws + 610));
         const riff = noise2(wx / 9 - u * 2, u * 7, ws + 612);
-        mixc(c, c, C.riverPale, 0.8 * smooth(0.12, 0.0, e) + 0.5 * smooth(0.6, 0.85, riff));
-        if (riff > 0.86) mixc(c, c, C.foam, 0.7);
+        mixc(c, c, C.riverPale, 0.8 * smooth(0.12 * calm, 0.0, e) + 0.5 * calm * smooth(0.6, 0.85, riff));
+        if (riff > 0.86 && lk < 0.3) mixc(c, c, C.foam, 0.7);
+        // (a lake: still, deeper in colour away from its shores, in long bands where the wind touches it)
+        if (lk > 0) { mixc(c, c, LAKE_DEEP, 0.8 * lk * smooth(0.02, 0.2, e)); mulc(c, 1 + 0.14 * lk * (noise2(wx / 70, d / 5, ws + 613) - 0.5)); }
         mulc(c, 0.97 + 0.06 * rng());
         return P;
       }
@@ -1586,8 +1634,12 @@ function* meadow(ctx, out, W, budget, dLo, dHi, opts = {}) {
   // what the ground is beyond 95 m (wood, water, road ...), asked once per cell of the chunk (5 m)
   const G = opts.cell || 5, gd0 = Math.max(95, dLo), gn = Math.max(1, Math.ceil((dHi - gd0) / G) + 1);
   const grid = dHi > 95 ? new Int8Array((Math.ceil(L / G) + 1) * gn).fill(-1) : null;
-  for (let i = 0; i < budget * 3 && out.n < stop; i++) {
-    const x0 = rng() * L, wx0 = ctx.x0 + x0;
+  // (in grazing country a sample that grows no flower counts against the allowance as if it had
+  // grown one, so the grazed and mown fields stay bare of them and the splats go to the ground;
+  // elsewhere the allowance is spent on whatever flowers, as it always was)
+  let virt = 0, clump = 30;
+  for (let i = 0; i < budget * 3 && out.n + virt < stop; i++) {
+    const x0 = rng() * L, wx0 = ctx.x0 + x0, n0 = out.n;
     const xx = xAt(W, wx0);
     // (opts.slope: that share of the samples goes evenly up the valley side, which faces the window
     // and fills far more of it than its distance would say)
@@ -1612,20 +1664,25 @@ function* meadow(ctx, out, W, budget, dLo, dHi, opts = {}) {
       // the middle distance: drifts of bloom where the patch flowers, plain tussocks between
       const s = Math.max(0.45, (d0 > 300 ? 0.0044 : 0.0034) * d0) * spread * (0.75 + 0.5 * rng());
       const y0 = W.H(wx0, d0);
-      if (u0 < tot * 1.25) drift(out, W, wx0, x0, y0, -d0, d0, s, pt, rng, tall);
-      else if (pt.k !== FK.MOWN && rng() < grassP) {
-        const g = GC3; grassColor(W, wx0, d0, g, pt.k);
-        const ht = s * (0.35 + 0.4 * rng()) * tall;
-        ball(out, x0, y0 + ht * 0.4, -d0, s * 0.9, ht * 0.5, s * 0.65, g, 0.7 + 0.3 * rng());
+      const ps = FPS;
+      if (u0 < tot * 1.25) { drift(out, W, wx0, x0, y0, -d0, d0, s, pt, rng, tall); clump += 0.05 * (out.n - n0 - clump); }
+      else {
+        if (pt.k !== FK.MOWN && rng() < grassP) {
+          const g = GC3; grassColor(W, wx0, d0, g, pt.k);
+          const ht = s * (0.35 + 0.4 * rng()) * tall;
+          ball(out, x0, y0 + ht * 0.4, -d0, s * 0.9, ht * 0.5, s * 0.65, g, 0.7 + 0.3 * rng());
+        }
+        virt += ps * Math.max(0, clump - (out.n - n0));
       }
       if (out.due()) yield;
       continue;
     }
-    const lod = d0 < lod0 ? 0 : 1;
+    const lod = d0 < lod0 ? 0 : 1, ps = FPS;
     const K = clamp(d0 / 25, 1.5, 1.8) * big * (opts.k || 1);
     if (u0 > tot) {
       // grass between the flowers: blades with height, so the turf itself stands up
       if (pt.k !== FK.MOWN && rng() < grassP) grassTuft(out, W, wx0, x0, W.H(wx0, d0), -d0, d0, K, rng, lod, pt.k, tall);
+      virt += ps * Math.max(0, clump - (out.n - n0));
       if (out.due()) yield;
       continue;
     }
@@ -1641,6 +1698,7 @@ function* meadow(ctx, out, W, budget, dLo, dHi, opts = {}) {
       plant(out, F, x, W.H(ctx.x0 + x, d), -d, d, K, Kh, rng, lod, tall);
     }
     if (!lod && rng() < 0.3) grassTuft(out, W, wx0, x0 + (rng() - 0.5) * sp, W.H(wx0, d0), -d0, d0, K, rng, lod, pt.k, tall);
+    clump += 0.05 * (out.n - n0 - clump);
     if (out.due()) yield;
   }
 }
@@ -1732,6 +1790,29 @@ function* conifer(ctx, out, x, d, opts = {}) {
 function* leafTree(ctx, out, x, d, opts = {}) {
   const rng = opts.rng || ctx.rng;
   const H = opts.height || 10;
+  // (with enough splats the crown is drawn here: the kit's tree is three to five soft lumps, and on a
+  // hundred splats at 60 to 200 m it was an out-of-focus ball beside the sharp spruces. A crown of
+  // small leaf masses over a dark core, lit above and on the sun's side, dark beneath, ragged at
+  // its edge.)
+  if (opts.n >= 24 && opts.y != null) {
+    const n = Math.round(opts.n), kind = opts.kind != null ? opts.kind : KIND.TREE, y0 = opts.y;
+    const Wd = Math.min(H * (0.7 + 0.2 * rng()), H), R = Wd * 0.5, col = mix3(C.leaf, [0.3, 0.44, 0.14], rng());
+    const cy = y0 + H - R * 0.85, tr = Math.max(0.14, H * 0.022, 0.0006 * d);
+    bar(out, x, y0, -d, x + (rng() - 0.5) * 0.4, cy - R * 0.2, -d, tr, C.bark, 2, kind);
+    out(x, cy, -d, R * 0.42, R * 0.36, R * 0.42, col[0] * 0.32, col[1] * 0.32, col[2] * 0.32, 1, 0, 0, 0, 1, kind);
+    const nl = 4 + Math.floor(rng() * 3), lumps = [];
+    for (let i = 0; i < nl; i++) { const a = (i / nl) * Math.PI * 2 + rng(), o = R * (0.3 + 0.15 * rng()); lumps.push([Math.cos(a) * o, (rng() - 0.35) * R * 0.5, Math.sin(a) * o * 0.8, R * (0.66 + 0.16 * rng())]); }
+    const m = n - 3, s = clamp(Math.sqrt((9 * R * R) / m), 0.2, R * 0.3);
+    for (let i = 0; i < m; i++) {
+      const lp = lumps[i % nl], u = rng() * 2 - 1, a = rng() * Math.PI * 2, h = Math.sqrt(1 - u * u);
+      const nx = h * Math.cos(a), ny = u, nz = h * Math.sin(a), rr = lp[3] * (0.72 + 0.3 * rng());
+      const li = clamp(0.5 + 0.38 * (nx * SX + ny * SY + nz * SZ) + 0.22 * ny + 0.2 * (rng() - 0.5), 0, 1);
+      const k = 0.4 + 1.0 * li, yq = YAW8[i & 7];
+      out(x + lp[0] + nx * rr, cy + lp[1] + ny * rr * 0.8, -(d + lp[2] + nz * rr), s * (0.9 + 0.5 * rng()), s * 0.5, s * 0.8, Math.min(0.8, col[0] * k), Math.min(0.8, col[1] * k), Math.min(0.8, col[2] * k * 0.95), 1, yq[0], yq[1], yq[2], yq[3], kind);
+      if ((i & 255) === 255 && out.due()) yield;
+    }
+    return;
+  }
   yield* broadleaf(ctx, out, x, d, { height: H, crown: H * (0.7 + 0.2 * rng()), color: mix3(C.leaf, [0.3, 0.44, 0.14], rng()), n: opts.n, rng, y: opts.y, kind: opts.kind });
 }
 // Placing trees with a shared budget: collect them first, then give each a share of the splats in

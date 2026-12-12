@@ -43,7 +43,7 @@ onMounted(() => {
   window.addEventListener('pointerdown', onDown, { passive: true });
   window.addEventListener('pointerup', onUp, { passive: true });
   document.documentElement.addEventListener('mouseleave', onLeave);
-  timer = setInterval(() => { now.value = Date.now(); }, 100);
+  timer = setInterval(() => { if (document.hidden) return; now.value = Date.now(); }, 100);
 });
 onUnmounted(() => {
   window.removeEventListener('pointermove', onMove);

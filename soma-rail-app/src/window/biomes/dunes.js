@@ -232,7 +232,7 @@ function world(ctx) {
     }
     if (same) base = fast;
   }
-  W = { ws, T: ctx.terrain, base, fams, oases: new Map(), wadis: new Map(), stars: new Map(), places: new Map(), cacti: new Map(), wild: new Map(), mSea: memo(), mJeb: memo(), mHam: memos(2), mJ1: memos(3), mJ2: memos(2), mJ3: memos(2), mEsc: memo(), mEsc2: memo(), mEsc3: memo() };
+  W = { ws, T: ctx.terrain, base, fams, oases: new Map(), wadis: new Map(), stars: new Map(), places: new Map(), cacti: new Map(), wild: new Map(), mSea: memo(), tones: new Map(), toneK: NaN, mJeb: memo(), mHam: memos(2), mJ1: memos(3), mJ2: memos(2), mJ3: memos(2), mEsc: memo(), mEsc2: memo(), mEsc3: memo() };
   worlds.set(ws, W);
   if (worlds.size > 6) worlds.delete(worlds.keys().next().value);
   return W;
@@ -240,7 +240,49 @@ function world(ctx) {
 
 // Slow envelope along the line: some stretches are open sand sea, others gravel plain (reg) with
 // scattered dunes. 0..1.
-function seaAt(W, wx) { return smooth(0.22, 0.62, noise1m(wx / 7000, W.ws + 21, W.mSea)); }
+// (It was one slow noise, 7 km to a lattice step, and a song often saw only the one or the other.
+// Now the two take turns: a value at every SEA_L metres of line, high and low alternately (one in
+// six sits between, so the turn is not clockwork), held for some 900 m about each point and
+// crossing over the 1400 m between. The dunes grow and sink with it; nothing steps.)
+const SEA_L = 2300;
+function seaVal(W, i) {
+  const h = hashInts(W.ws, 21, i) / 4294967296;
+  if (h < 0.16) return 0.5;
+  return (i & 1) ? 0.82 + 0.18 * h : 0.2 * h;
+}
+function seaAt(W, wx) {
+  const x = wx / SEA_L, i = Math.floor(x), m = W.mSea;
+  if (i !== m.i) { m.i = i; m.a = seaVal(W, i); m.b = seaVal(W, i + 1); }
+  return m.a + (m.b - m.a) * smooth(0.2, 0.8, x - i);
+}
+
+// The sand's own colour changes by stretch as well: gold (the palette as written), the red sand of
+// an old erg, and a pale cream sand. TONE_L metres a stretch, no tone following itself, crossing
+// over TONE_B metres. setTone(W, wx) leaves the multiplier for a world x in TONE; sandColor() and
+// tn() apply it, so the dunes, drifts, crests and the sand by the ballast all turn together.
+const TONE_L = 2900, TONE_B = 800;
+const TONES = [[1, 1, 1], [1.04, 0.86, 0.72], [1.0, 1.1, 1.27]];
+const TONE = [1, 1, 1];
+function toneKind(W, k) {
+  let v = W.tones.get(k);
+  if (v !== undefined) return v;
+  const perm = (b) => { const h = hashInts(W.ws, 23, b), p = [0, 1, 2], j = h % 3, j2 = (h >>> 8) % 2; let t = p[2]; p[2] = p[j]; p[j] = t; t = p[1]; p[1] = p[j2]; p[j2] = t; return p; };
+  const b = Math.floor(k / 3), p = perm(b);
+  if (p[0] === perm(b - 1)[2]) { const t = p[0]; p[0] = p[1]; p[1] = t; }
+  v = p[k - b * 3];
+  if (W.tones.size > 4000) W.tones.clear();
+  W.tones.set(k, v);
+  return v;
+}
+function setTone(W, wx) {
+  const k = Math.floor(wx / TONE_L), t = wx - k * TONE_L;
+  if (k !== W.toneK) { W.toneK = k; W.toneA = TONES[toneKind(W, k)]; W.toneP = TONES[toneKind(W, k - 1)]; W.toneN = TONES[toneKind(W, k + 1)]; }
+  const a = W.toneA;
+  let o = a, m = 0;
+  if (t < TONE_B / 2) { o = W.toneP; m = 0.5 * (1 - smooth(0, TONE_B / 2, t)); } else if (t > TONE_L - TONE_B / 2) { o = W.toneN; m = 0.5 * (1 - smooth(0, TONE_B / 2, TONE_L - t)); }
+  TONE[0] = a[0] + (o[0] - a[0]) * m; TONE[1] = a[1] + (o[1] - a[1]) * m; TONE[2] = a[2] + (o[2] - a[2]) * m;
+}
+const tn = (c) => [c[0] * TONE[0], c[1] * TONE[1], c[2] * TONE[2]];
 
 // Evaluate one family. With `lk` null, find the ridge, segment and side at (wx, d) and record them
 // in LK; with `lk` given, evaluate that same ridge, segment and side (for slopes taken on one side
@@ -482,13 +524,14 @@ function sandLight(n, side) {
   return t;
 }
 function sandColor(t) {
-  if (t < 0.45) return mix3(C.sandDeep, C.sandShadow, t / 0.45);
-  if (t < 0.72) return mix3(C.sandShadow, C.sandMid, smooth(0, 1, (t - 0.45) / 0.27));
-  return mix3(C.sandMid, C.sandLit, (t - 0.72) / 0.28);
+  if (t < 0.45) return tn(mix3(C.sandDeep, C.sandShadow, t / 0.45));
+  if (t < 0.72) return tn(mix3(C.sandShadow, C.sandMid, smooth(0, 1, (t - 0.45) / 0.27)));
+  return tn(mix3(C.sandMid, C.sandLit, (t - 0.72) / 0.28));
 }
 function groundColor(W, s, wx, d, rng, opts = {}) {
   const n = s.n;
   const t = sandLight(n, s.fam > 0 ? s.side : 0);
+  setTone(W, wx);
   let c = sandColor(t);
   // sand sheet mottling and wind streaks
   const m = noise2(wx / 90, d / 60, W.ws + 971);
@@ -496,7 +539,10 @@ function groundColor(W, s, wx, d, rng, opts = {}) {
   // interdune flats: gravel or cracked clay where the sand runs out, darker and greyer
   const cover = clamp(s.dune / (0.5 + 0.004 * d), 0, 1);
   const sheet = noise2(wx / 380, d / 260, W.ws + 972);
-  const bare = (1 - cover) * smooth(0.42, 0.62, sheet) * smooth(14, 40, d) * (1 - 0.7 * smooth(400, 1500, d));
+  // (on the gravel plains, the reg, the bare ground is the rule and the sand lies on it in sheets;
+  // in the sand sea it shows only in the odd hollow)
+  const reg = 1 - seaAt(W, wx);
+  const bare = (1 - cover) * smooth(0.42 - 0.34 * reg, 0.62 - 0.34 * reg, sheet) * smooth(14 - 6 * reg, 40 - 16 * reg, d) * (1 - (0.7 - 0.45 * reg) * smooth(400, 1500, d));
   if (bare > 0) {
     const clayish = noise2(wx / 160, d / 120, W.ws + 973);
     let g = mix3(C.gravel, C.clay, smooth(0.4, 0.7, clayish));
@@ -525,7 +571,7 @@ function groundColor(W, s, wx, d, rng, opts = {}) {
   // oasis: palm-grove floor, irrigated plots and the pool
   if (s.oasis > 0 && s.oas) c = mix3(c, oasisFloor(W, s.oas, wx, d), s.oasis);
   // distance: far ranks paler and pinker
-  if (d > 700) c = mix3(c, mul3(C.sandFar, 0.6 + 0.5 * t), smooth(700, 9000, d) * 0.45);
+  if (d > 700) c = mix3(c, mul3(tn(C.sandFar), 0.6 + 0.5 * t), smooth(700, 9000, d) * 0.45);
   return jitter(c, rng, opts.jit != null ? opts.jit : 0.04);
 }
 
@@ -605,8 +651,9 @@ function* crestLines(ctx, out, W, fi, dLo, dHi, n, extra = null) {
       const el = Math.hypot(ex, ey, ed); ex /= el; ey /= el; ed /= el;
       const q = quatBasis(ex, ey, -ed, 0, 1, 0);
       const w = Math.max(0.05, detail(out, d, 0.55));
-      let c = mix3(C.sandLit, [0.8, 0.7, 0.52], 0.25);
-      if (d > 700) c = mix3(c, C.sandFar, smooth(700, 9000, d) * 0.45);
+      setTone(W, wx);
+      let c = tn(mix3(C.sandLit, [0.8, 0.7, 0.52], 0.25));
+      if (d > 700) c = mix3(c, tn(C.sandFar), smooth(700, 9000, d) * 0.45);
       c = jitter(c, ctx.rng, 0.03);
       // long enough to overlap its neighbours (a row of beads otherwise), sitting just under the brink
       out(wx - ctx.x0, y - w * 0.15, -d, dv * 0.6, w * 0.3, w, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.GROUND);
@@ -617,7 +664,7 @@ function* crestLines(ctx, out, W, fi, dLo, dHi, n, extra = null) {
       if (sn[2] > -0.05) {
         const qs = quatBasis(ex, ey, -ed, sn[0], sn[1], sn[2]);
         let cs = sandColor(sandLight(sn, 1));
-        if (d > 700) cs = mix3(cs, C.sandFar, smooth(700, 9000, d) * 0.45);
+        if (d > 700) cs = mix3(cs, tn(C.sandFar), smooth(700, 9000, d) * 0.45);
         const lo = Math.min(sOff, 0.25 * F.SL * H);
         out(wx + F.ca * lo * 0.9 - ctx.x0, y - lo * 0.62, -(d + F.sa * lo * 0.9), Math.min(dv * 0.6, 2.5 * lo), Math.max(0.02, w * 0.2), lo * 0.8, cs[0], cs[1], cs[2], 1, qs[0], qs[1], qs[2], qs[3], KIND.GROUND);
       }
@@ -1251,6 +1298,34 @@ function* tent(ctx, out, x, d, rng, night, k = 1) {
     const hh = H * ridge * 0.4;
     out(x - w / 2 + u * w, gAt(u) + hh * 0.55, -(d - dep / 2 + 0.3 * k), w / nf * 0.62, hh * 0.55, 0.1 * k, 0.06, 0.05, 0.05, 1, 0, 0, 0, 1, KIND.BUILDING);
   }
+  // What makes it a tent and not a dark lump on the sand: the poles standing through the cloth at
+  // each peak, guy ropes run out to the sand in front and at both ends, two pale woven stripes
+  // along the front slope of the roof, and rugs along the open front.
+  {
+    const pr = Math.max(0.05 * k, 0.0009 * d), rr = Math.max(0.028 * k, 0.00055 * d), wood = [0.52, 0.42, 0.3], rope = [0.68, 0.62, 0.52];
+    for (let p = 0; p <= poles; p++) {
+      const u = p / poles, px = x - w / 2 + u * w, yb = gAt(u), top = yb + H * 1.16;
+      strut(out, px, yb, -d, px, top, -d, pr, wood, 2, 1, KIND.BUILDING);
+      const fd = d - dep / 2 - 2.6 * k;
+      strut(out, px, top - 0.1 * k, -d, px + (u - 0.5) * 1.2 * k, gy(ctx, px, fd) + 0.05, -fd, rr, rope, 3, 1, KIND.BUILDING);
+      if (p === 0 || p === poles) { const ex = px + (p ? 1 : -1) * 3.0 * k; strut(out, px, top - 0.1 * k, -d, ex, gy(ctx, ex, d) + 0.05, -d, rr, rope, 3, 1, KIND.BUILDING); }
+    }
+    const ns = Math.max(6, Math.round(nu * 1.5));
+    for (const v of [0.14, 0.3]) {
+      for (let i = 0; i < ns; i++) {
+        const u = (i + 0.5) / ns;
+        const ridge = 1 - 0.28 * Math.pow(Math.abs(Math.sin(u * poles * Math.PI)), 0.6), fall = 1 - Math.pow(Math.abs(v - 0.5) * 2, 1.6) * 0.6;
+        out(x - w / 2 + u * w, gAt(u) - 0.08 * k + H * ridge * fall + 0.1 * k, -(d - dep / 2 + v * dep - 0.12 * k), w / ns * 0.62, 0.07 * k, 0.1 * k, 0.7, 0.65, 0.54, 1, 0, 0, 0, 1, KIND.BUILDING);
+      }
+    }
+    const RUGS = [[0.62, 0.17, 0.12], [0.7, 0.62, 0.46], [0.2, 0.22, 0.42], [0.62, 0.17, 0.12], [0.66, 0.44, 0.16]];
+    const nr = Math.max(4, Math.round(w / (1.5 * k)));
+    for (let i = 0; i < nr; i++) {
+      const u = (i + 0.5) / nr, c = RUGS[i % RUGS.length];
+      out(x - w / 2 + u * w, gAt(u) + 0.16 * k, -(d - dep / 2 + 0.12 * k), w / nr * 0.5, 0.15 * k, 0.12 * k, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.BUILDING);
+    }
+  }
+  if (out.due()) yield;
   // the side curtains, flapping in the wind (in pieces: FLAG moves a splat by its own size)
   for (const sg of [-1, 1]) {
     const yb = gAt(sg < 0 ? 0 : 1);
@@ -1394,7 +1469,7 @@ export function* outcrop(ctx, out, x, d, R, rng, hMax = Infinity, move = gAny(14
 }
 // A small stone hut half buried by a dune: walls up to the drift.
 function* buriedHut(ctx, out, x, d, rng, k = 1) {
-  const y0 = gy(ctx, x, d);
+  const y0 = gy(ctx, x, d), W = world(ctx);
   const sink = (0.8 + 0.8 * rng()) * k;
   note('hut', ctx.x0 + x, d, 3.1 * k - sink);
   yield* mudHouse(ctx, out, x, d, { w: 5 + 2 * rng(), depth: 4, h: 2.6, wall: [0.5, 0.44, 0.38], rng, y: y0 - sink, parapet: 0.2, beams: false, door: false, mag: k, move: gAny(1407, ctx.x0 + x, d) });
@@ -1404,7 +1479,8 @@ function* buriedHut(ctx, out, x, d, rng, k = 1) {
     const u = rng(), v = rng();
     const px = x - (2 + u * 4) * k, pd = d + (v - 0.5) * 5 * k;
     const hh = (1 - u) * (2.6 * k - sink + 0.8 * k) * (1 - Math.abs(v - 0.5));
-    const c = jitter(mix3(C.sandMid, C.sandLit, 0.6), rng, 0.05);
+    if (i === 0) setTone(W, ctx.x0 + x);     // (no yield inside this loop: TONE is shared by every chunk being built)
+    const c = jitter(tn(mix3(C.sandMid, C.sandLit, 0.6)), rng, 0.05);
     out(px, y0 + hh * 0.6, -pd, s * 2.5, s * 0.6, s * 2, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
   }
   if (out.due()) yield;
@@ -1422,7 +1498,7 @@ function loneDuneH(H, p, t) {
 //   x, d: middle of the brink; opts: { H, ang (downwind azimuth in the ground plane, 0 = +x),
 //   width (along the crest), n, y, flip (hang it upside down from y), kind, rng, tint, tintAmt }
 export function* dune(ctx, out, x, d, opts = {}) {
-  const rng = opts.rng || ctx.rng;
+  const rng = opts.rng || ctx.rng, W0 = world(ctx);
   const H = opts.H || 20, ang = opts.ang || 0, Wd = opts.width || H * 8;
   const ca = Math.cos(ang), sa = Math.sin(ang);
   const Lw = 5 * H, Ls = 1.7 * H;
@@ -1444,6 +1520,7 @@ export function* dune(ctx, out, x, d, opts = {}) {
     const gu = (loneDuneH(H, p + side * e, t) - h) / (side * e), gv = (loneDuneH(H, p, t + e / Wd) - h) / e;
     const gx = gu * ca - gv * sa, gd = gu * sa + gv * ca;
     let nn = norm3(-gx, 1, gd);
+    setTone(W0, ctx.x0 + x);
     let c = sandColor(sandLight(nn, side));
     if (opts.tintAmt) c = mix3(c, opts.tint, opts.tintAmt);
     c = jitter(c, rng, 0.04);
@@ -1496,6 +1573,7 @@ function starH(sh, u, v, lockArm = -1, lockSide = 0) {
   return best;
 }
 export function* starDune(ctx, out, x, d, opts = {}) {
+  const W0 = world(ctx);
   const rng = opts.rng || ctx.rng;
   const H = opts.H || 150, arms = opts.arms || 4, len = opts.len || H * 3.4, rot = opts.rot || 0;
   const sh = starShape(H, arms, len, rot, opts.seed || 1);
@@ -1512,6 +1590,7 @@ export function* starDune(ctx, out, x, d, opts = {}) {
     const e = Math.max(1, r * 0.3);
     const hx = (starH(sh, u + e, v, arm, side) - h) / e, hd = (starH(sh, u, v + e, arm, side) - h) / e;
     const nn = norm3(-hx, 1, hd);
+    setTone(W0, ctx.x0 + x);
     let c = sandColor(sandLight(nn, 0));
     if (opts.tintAmt) c = mix3(c, opts.tint, opts.tintAmt);
     c = jitter(c, rng, 0.04);
@@ -1568,7 +1647,8 @@ function* sandFences(ctx, out, W) {
       if (hh > 0.35) out(x + lean * H, y0 + H * (0.92 + 0.1 * hh), -dd, 0.09 + 0.06 * hh, 0.12, 0.04, c[0] * 0.9, c[1] * 0.88, c[2] * 0.8, 1, q[0], q[1], q[2], q[3], KIND.FENCE);
       // sand banked against the windward foot of the fence
       if (hh < 0.5) {
-        const s = jitter(mix3(C.sandMid, C.sandLit, 0.7), ctx.rng, 0.04);
+        setTone(W, ctx.x0 + x);
+        const s = jitter(tn(mix3(C.sandMid, C.sandLit, 0.7)), ctx.rng, 0.04);
         out(x, y0 + 0.18, -(dd + 0.3), step * 2.2, 0.16, 0.55, s[0], s[1], s[2], 1, 0, 0, 0, 1, KIND.GROUND);
       }
       if (out.due()) yield;
@@ -2282,7 +2362,8 @@ function* trackPlace(ctx, out, W, p, still) {
         const lift = 0.02 + 0.0015 * dd, w = Math.max(0.12, 0.0016 * dd);
         // along the track in splat space: (ex, rise, -1) / el; flat across the ground normal
         const qq = quatBasis(ex / el, (sf.gx * ex + sf.gd) / el, -1 / el, sf.n[0], sf.n[1], sf.n[2]);
-        const pale = mul3(mix3(C.sandMid, [0.7, 0.62, 0.5], 0.5), 0.95 + 0.1 * rng());
+        setTone(W, wx);
+        const pale = mul3(tn(mix3(C.sandMid, [0.7, 0.62, 0.5], 0.5)), 0.95 + 0.1 * rng());
         out(wx - ctx.x0, sf.y + lift, -dd, ds * 0.8, 0.01, 1.9, pale[0], pale[1], pale[2], 1, qq[0], qq[1], qq[2], qq[3], KIND.GROUND);
         for (const sg of [-1, 1]) {
           const ox = sg * 0.85 / el, od = -sg * 0.85 * ex / el;
@@ -3127,6 +3208,7 @@ function* waveDune(ctx, out, W, amount) {
         sv = lerp(Math.min(s0, 0.6 - 0.6 * y0), s0, curl); yv = y0;
         light = lerp(Math.max(l0, 0.55), l0, curl);
       }
+      setTone(W, cx);
       let c = sandColor(clamp(light + 0.06 * (rr() - 0.5), 0, 1));
       c = mix3(c, C.sandFar, 0.2);
       const wx = cx + along * ct + sv * Hh * st, dd = d0 + along * st - sv * Hh * ct;
@@ -3283,11 +3365,11 @@ function* trackside(ctx, emit) {
   const rest = out.left();
   yield* fillSand(ctx, out, W, {
     n: Math.round(rest * 0.03), dNear: 2.5, dFar: 4.4, power: 0, cover: 3.5,
-    color: (s, wx, d, rng) => (d > 3.4 + 1.2 * smooth(0.45, 0.8, noise1(wx / 5, W.ws + 5)) ? jitter(C.sandMid, rng, 0.08) : jitter(C.ballast, rng, 0.25)),
+    color: (s, wx, d, rng) => (d > 3.4 + 1.2 * smooth(0.45, 0.8, noise1(wx / 5, W.ws + 5)) ? (setTone(W, wx), jitter(tn(C.sandMid), rng, 0.08)) : jitter(C.ballast, rng, 0.25)),
   });
   yield* fillSand(ctx, out, W, {
     n: Math.round(rest * 0.06), dNear: 4.4, dFar: 5.8, power: 0, cover: 4,
-    color: (s, wx, d, rng) => jitter(mix3([0.56, 0.46, 0.35], C.sandMid, noise2(wx / 2, d, W.ws + 6)), rng, 0.12),
+    color: (s, wx, d, rng) => (setTone(W, wx), jitter(tn(mix3([0.56, 0.46, 0.35], C.sandMid, noise2(wx / 2, d, W.ws + 6))), rng, 0.12)),
   });
   yield* fillSand(ctx, out, W, { dNear: 5.6, dFar: ctx.zFar + 1, power: 1.25, cover: 5, maxR: 0.035 });
 }
