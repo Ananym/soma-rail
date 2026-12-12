@@ -2824,7 +2824,7 @@ function* blackTent(ctx, out, W, t) {
   const x = t.wx - ctx.x0, y = lo - 0.15;
   const P = (lx, ly, lz) => [x + ex * lx + fx * lz, y + ly, -t.d + ez * lx + fz * lz];
   const s = clamp(sizeS(out, t.d, 0.6), 0.08, 0.4);
-  const eave = 0.8, H = t.h;
+  const eave = 0.8, H = t.h, q0 = quatYaw(t.yaw);
   const cloth = (nz, k) => (a, b) => {
     const band = hh(Math.floor(a * t.w / 0.9), 3, t.seed & 0xffff) < 0.3 ? 1.6 : 1;
     return jitter(mul3(shade([0.11, 0.095, 0.085], 0, 0.7, nz, 0.62, 0.5), band * k), rng, 0.08);
@@ -2845,6 +2845,24 @@ function* blackTent(ctx, out, W, t) {
   for (const a of [-0.3, 0.3]) { const p = P(a * t.w, 0, 0); strut(out, p[0], H * 0.7 + y, p[2], p[0], y + H + 0.9, p[2], pr, C.pole, 2, 1, KIND.BUILDING); }
   const sp = P(0, H + 0.3, 0);
   smoke(out, sp[0], sp[1], -sp[2], t.seed & 0xffff, 6, 8, 0.8);
+  // From dusk to morning the hearth inside shows: a slit of firelight at the door flap in the
+  // wall toward the line, a glow in the smoke gap along the ridge, and a pool on the ground before
+  // the door. (A camp was three black shapes on a black floor by night, only its smoke to say so.)
+  const hr = hourOf(ctx);
+  if (hr >= 17.5 || hr < 7) {
+    const sgn = fz >= 0 ? 1 : -1, fl = 0.8 + 0.2 * hh(t.seed & 0xffff, 7, 3);
+    const dp = [...P(0.12 * t.w, 0.62, sgn * (t.dep / 2 + 0.08))];
+    // (the tent stands on the lowest of its corners, so on ground falling from the line its front
+    // wall is part buried: the door is cut above the ground in front of it)
+    dp[1] = Math.max(dp[1], W.H(dp[0] + ctx.x0, -dp[2]) + 0.62);
+    out(dp[0], dp[1], dp[2], Math.max(0.28, 0.0022 * t.d), 0.52, 0.06, 1.0, 0.6 * fl, 0.24, 1, 0, 0, 0, 1, KIND.LIGHT);
+    out(dp[0], dp[1] - 0.1, dp[2], Math.max(0.14, 0.0012 * t.d), 0.32, 0.06, 1.0, 0.86, 0.5, 1, 0, 0, 0, 1, KIND.LIGHT);
+    const rg = P(0, H + 0.06, 0);
+    out(rg[0], rg[1], rg[2], t.w * 0.2, Math.max(0.09, 0.0009 * t.d), 0.12, 1.0, 0.6, 0.22, 1, q0[0], q0[1], q0[2], q0[3], KIND.LIGHT);
+    const gp = P(0.12 * t.w, 0.06, sgn * (t.dep / 2 + 1.6));
+    out(gp[0], W.H(gp[0] + ctx.x0, -gp[2]) + 0.05, gp[2], 1.8, 0.03, 1.3, 1.0, 0.6, 0.26, 0.3, 0, 0, 0, 1, KIND.LIGHT);
+    out(dp[0], dp[1] + 0.1, dp[2] + sgn * 0.05, 0.9, 0.7, 0.08, 1.0, 0.55, 0.22, 0.14, 0, 0, 0, 1, KIND.LIGHT);
+  }
   // guy ropes out to stakes
   const gr = Math.max(0.03, 0.0005 * t.d);
   for (const sg of [1, -1]) for (const a of [-0.4, 0, 0.4]) {
@@ -3404,14 +3422,19 @@ function* fir(ctx, out, t, lod, kind = KIND.TREE) {
     const f = (i + 0.5) / tiers;
     const th = (H * 0.84) / tiers, ty = y + H * 0.15 + H * 0.84 * f, tw = Wd * 0.5 * (1 - 0.88 * f) + 0.12;
     const up = 0.78 + 0.34 * f;
-    out(x, ty, -d, tw * 0.6, th * 0.52, tw * 0.6, c[0] * 0.6 * up, c[1] * 0.6 * up, c[2] * 0.6 * up, 1, 0, 0, 0, 1, kind);
+    // (the heart of each tier dark and narrow, and its boughs long, flat and drooping out past
+    // it, lit on the sun's side and in shade on the other: the tiers were a ring of round lumps as
+    // wide as the heart, all of one green, and the tree a smooth striped cone)
+    out(x, ty, -d, tw * 0.5, th * 0.56, tw * 0.5, c[0] * 0.44 * up, c[1] * 0.44 * up, c[2] * 0.46 * up, 1, 0, 0, 0, 1, kind);
     const a0 = r() * 6.28;
     for (let j = 0; j < lobes; j++) {
       // (at middle distance: one bough to the sun, one to the camera, one to the shade)
       const a = lod ? [Math.PI, Math.PI / 2, 0][j] + (r() - 0.5) * 0.7 : a0 + (j * 6.28) / lobes;
       const ca = Math.cos(a), sa = Math.sin(a);
-      const lk = up * (1.08 + 0.95 * Math.max(0, -ca) - 0.2 * Math.max(0, ca) + 0.22 * Math.max(0, sa)) * (0.88 + 0.24 * r());
-      out(x + ca * tw * 0.58, ty - th * 0.2, -d + sa * tw * 0.58, tw * 0.42, th * 0.3, tw * 0.42, c[0] * lk + 0.012 * Math.max(0, -ca), c[1] * lk + 0.012 * Math.max(0, -ca), c[2] * lk, 1, 0, 0, 0, 1, kind);
+      const sun = Math.max(0, -ca);
+      const lk = up * (0.8 + 1.5 * sun - 0.22 * Math.max(0, ca) + 0.3 * Math.max(0, sa)) * (0.85 + 0.3 * r());
+      const bq = quatXTo(ca * 0.922, -0.387, sa * 0.922);
+      out(x + ca * tw * 0.62, ty - th * 0.22, -d + sa * tw * 0.62, tw * 0.5, th * 0.2, tw * 0.3, c[0] * lk + 0.05 * sun, c[1] * lk + 0.045 * sun, c[2] * lk * (1 - 0.25 * sun), 1, bq[0], bq[1], bq[2], bq[3], kind);
     }
     if (out.due()) yield;
   }

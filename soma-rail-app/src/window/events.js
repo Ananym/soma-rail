@@ -1191,10 +1191,11 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
       ambient: [['skein', 1, 'dk', '', { n: 7 }], ['contrail', 1, 'dk'], ['aircraft', 1, 'n'], ['satellite', 1, 'n']],
     },
     downs: {
-      drop: [['jets', 3, 'dk'], ['herd', 3, 'dk', 'horses'], ['murmuration', 2, 'k'], ['train', 2], ['fireworks', 4, 'n']],
+      // (nothing on the ground: the fields are hedged, and a rider or a herd goes straight through the hedges)
+      drop: [['jets', 3, 'dk'], ['murmuration', 2, 'k'], ['train', 2], ['fireworks', 4, 'n']],
       calm: [['balloons', 3, 'dk'], ['murmuration', 2, 'dk'], ['skein', 1, 'dk'], ['meteors', 3, 'n'], ['fireflies', 2, 'kn']],
-      ambient: [['raptors', 2, 'dk', 'kites'], ['rider', 2, 'dkn', 'cyclists', { d: 56 }], ['flurry', 2, 'd', 'thistledown'], ['balloons', 1, 'dk', '', { n: 1 }],
-        ['flock', 2, 'dk', '', { n: 9 }], ['flurry', 1, 'd', 'butterflies', { n: 30 }], ['contrail', 1, 'dk'], ['satellite', 2, 'n'], ['fireflies', 1, 'n', '', { n: 70 }]],
+      ambient: [['raptors', 2, 'dk', 'kites'], ['flurry', 2, 'd', 'thistledown'], ['balloons', 1, 'dk', '', { n: 1 }],
+        ['flock', 2, 'dk', '', { n: 9 }], ['flurry', 1, 'd', 'butterflies', { n: 30 }], ['contrail', 1, 'dk'], ['satellite', 2, 'n'], ['aircraft', 1, 'n'], ['fireflies', 1, 'n', '', { n: 70 }]],
     },
     pinewood: {
       drop: [['aurora', 5, 'n'], ['herd', 3, 'dk', 'deer'], ['lightning', 2], ['train', 3], ['flock', 1, 'dk']],

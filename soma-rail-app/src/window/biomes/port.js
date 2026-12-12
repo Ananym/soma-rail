@@ -57,8 +57,12 @@
 // THE BEAT. The stacks are the chorus (kit chorus(): eight groups, each row of a block, front and
 // sides together, takes one from a world hash, so on each beat a different few stacks across the
 // yard swell and brighten a little). Lamp rows along x (road lamps, the floodlight masts, the
-// quay's lamps) are MOVE.CHASE; with lightsOnKick the other lights answer the kick. Cranes,
-// gantries, vehicles, ships and buildings are rigid and still (MOVE.STILL; beatKinds is empty).
+// quay's lamps, the lamps on the pier's coping) are MOVE.CHASE; with lightsOnKick the other lights
+// answer the kick, the basin's night glints among them. The flashing lamps take chorus groups
+// (beacon(): the amber beacons on gantries, straddle carriers and reach stackers, and the red
+// lamps on the quay cranes, apex and boom tip half a turn apart), so they blink in turns across
+// the terminal. Cranes, gantries, vehicles, ships and buildings are rigid and still (MOVE.STILL;
+// beatKinds is empty).
 // Funnel smoke MOVE.VAPOUR. Lorries run on the terminal roads (MOVE.TRAFFIC; the preview draws
 // these parked, as pale smears). Gulls fly through the flight helpers (bursts of beats).
 //
@@ -808,46 +812,86 @@ function rtg(o, xw, xe, dc, Ls, u, surreal) {
   for (const dd of [dc - 3, dc + 3]) beam(o, tx, y0 + H - 0.4, dd, tx, sy + 0.3, dd, Math.max(0.03, r * 0.25), C.steelDark, KIND.WIRE);
   beam(o, tx, sy, dc - 6, tx, sy, dc + 6, r * 0.7, mul3(C.rtg, 0.8));
   if (Ls.on) {
-    glowPoint(o, xe, y0 + H + 2.8, dc, AMBER, 0.14, 0.2);
+    beacon(o, xe, y0 + H + 2.8, dc, AMBER, 0.14, 0.2, Math.round((o.ctx.x0 + xe) / 3));
     for (const dd of [dc - 2.5, dc + 2.5]) glowPoint(o, tx, y0 + H - 1, dd, FLOOD, 0.16, 0.15);
     L(o, tx, y0 + 0.15, dc, 7, 0.04, 9, FLOOD, 0.1 * Ls.night);
   }
   NL = 0;
 }
-// A straddle carrier: two side frames (legs, sill beam on its wheels, top rail), cross girders, the
-// cab up at one end, a spreader inside (sometimes with a box). alongZ: it faces down a lane.
+// A flashing beacon: the lamp takes a chorus group (the beacons across the yard flash in turns on
+// the hats); its halo takes none (a chorus splat is drawn opaque).
+function beacon(o, x, y, d, c, r, halo, g) {
+  L(o, x, y, d, r, r, r, c, 1, chorus(g & 7));
+  if (halo > 0) L(o, x, y, d + 0.05, r * 4, r * 4, r * 1.5, c, halo);
+}
+// A wheel seen side on or end on: the tyre, and a pale hub on the side toward the line.
+function wheel(o, x, y0, d, R, across) {
+  o(x, y0 + R, -d, across ? R : R * 0.36, R, across ? R * 0.36 : R, C.tyre[0], C.tyre[1], C.tyre[2], 1, 0, 0, 0, 1, KIND.OTHER, STILL);
+  if (across) o(x, y0 + R, -(d - R * 0.4), R * 0.4, R * 0.4, 0.04, 0.42, 0.42, 0.44, 1, 0, 0, 0, 1, KIND.OTHER, STILL);
+}
+// A straddle carrier: two side frames (four big tyres under a wheel beam, two legs, a top rail with
+// knee braces), the machinery deck across the top in the fleet's blue with its handrail, the cab
+// hung under the deck at the front, the yellow spreader on four chains inside (sometimes with a
+// box). alongZ: it faces down a lane. (It was four thin legs with a box on one corner and its
+// tyres lost behind the sill beam: a table, not a machine.) By night: the cab lit, a beacon
+// flashing with the chorus, headlamps, and work lamps under the deck lighting the box.
 function straddle(o, x, dc, alongZ, Ls, seed) {
   NL = Ls.on ? 0.5 * Ls.night : 0;
   const r0 = makeRng(seed);
   const H = 14.5, half = 2.7, hl = 4.6, y0 = DECK;
   const r = mr(o, dc, 0.5), c = C.straddle, a = C.straddleAcc;
+  const s = Math.max(0.1, boxS(o, dc, 0.8));
   const P2 = (lx, ld) => (alongZ ? [x + lx, dc + ld] : [x + ld, dc + lx]);
-  for (const sgn of [-1, 1]) {
+  const box = (lx0, lx1, ld0, ld1, ya, yb, col) => {
+    const [px, pd] = P2(lx0, ld0), [qx, qd] = P2(lx1, ld1);
+    boxSolid(o, Math.min(px, qx), Math.max(px, qx), Math.min(pd, qd), Math.max(pd, qd), ya, yb, s, col);
+  };
+  // (the far frame first, in shade, so the near one's members lie over it)
+  for (const sgn of [1, -1]) {
+    const cs = sgn > 0 ? mul3(c, 0.62) : c, as = sgn > 0 ? mul3(a, 0.7) : a;
     const [ax, ad] = P2(sgn * half, -hl), [bx, bd] = P2(sgn * half, hl);
-    beam(o, ax, y0 + 1.2, ad, ax, y0 + H, ad, r, c);
-    beam(o, bx, y0 + 1.2, bd, bx, y0 + H, bd, r, c);
-    beam(o, ax, y0 + 1.0, ad, bx, y0 + 1.0, bd, r * 1.3, a);
-    beam(o, ax, y0 + H, ad, bx, y0 + H, bd, r * 0.9, c);
-    for (const f of [-0.85, -0.3, 0.3, 0.85]) { const [wx, wd] = P2(sgn * half, f * hl); o(wx, y0 + 0.5, -wd, alongZ ? 0.25 : 0.5, 0.5, alongZ ? 0.5 : 0.25, C.tyre[0], C.tyre[1], C.tyre[2], 1, 0, 0, 0, 1, KIND.OTHER, STILL); }
+    const [ex, ed] = P2(sgn * half, -hl - 1.1), [fx, fd] = P2(sgn * half, hl + 1.1);
+    for (const f of [-0.92, -0.42, 0.42, 0.92]) { const [wx, wd] = P2(sgn * half, f * hl); wheel(o, wx, y0, wd, 0.8, !alongZ); }
+    beam(o, ex, y0 + 1.85, ed, fx, y0 + 1.85, fd, r * 1.6, as);          // the wheel beam, over the tyres
+    beam(o, ax, y0 + 1.9, ad, ax, y0 + H, ad, r * 1.15, cs);
+    beam(o, bx, y0 + 1.9, bd, bx, y0 + H, bd, r * 1.15, cs);
+    beam(o, ax, y0 + H, ad, bx, y0 + H, bd, r, cs);
+    const [k1x, k1d] = P2(sgn * half, -hl + 2.6), [k2x, k2d] = P2(sgn * half, hl - 2.6);
+    beam(o, ax, y0 + H - 3, ad, k1x, y0 + H - 0.2, k1d, r * 0.6, cs);
+    beam(o, bx, y0 + H - 3, bd, k2x, y0 + H - 0.2, k2d, r * 0.6, cs);
   }
-  for (const f of [-1, 1]) { const [ax, ad] = P2(-half, f * hl), [bx, bd] = P2(half, f * hl); beam(o, ax, y0 + H + 0.3, ad, bx, y0 + H + 0.3, bd, r * 1.1, a); }
-  // the cab at the front top (the end toward the line when it faces down a lane)
-  const [cx, cd] = P2(half - 0.9, -hl - 0.4);
-  cab(o, cx - 0.9, cx + 0.9, cd - 0.9, cd + 0.9, y0 + H - 1.4, y0 + H + 0.9, Math.max(0.1, r * 0.6), C.straddle);
-  // the spreader, and a box in it now and then
-  const sy = y0 + 2 + 7 * r0();
+  // the machinery deck: engine and hoist houses across the top, a handrail round them
+  box(-half - 0.3, half + 0.3, -hl * 0.72, hl * 0.72, y0 + H + 0.1, y0 + H + 1.7, a);
+  box(-half * 0.5, half * 0.5, -hl * 0.3, hl * 0.4, y0 + H + 1.7, y0 + H + 2.5, mix3(a, [0.5, 0.5, 0.5], 0.5));
+  for (const f of [-1, 1]) { const [px, pd] = P2(-half, f * hl), [qx, qd] = P2(half, f * hl); beam(o, px, y0 + H + 0.3, pd, qx, y0 + H + 0.3, qd, r * 1.1, a); }
+  for (const sgn of [-1, 1]) {
+    const [px, pd] = P2(sgn * (half + 0.3), -hl * 0.95), [qx, qd] = P2(sgn * (half + 0.3), hl * 0.95);
+    beam(o, px, y0 + H + 2.3, pd, qx, y0 + H + 2.3, qd, Math.max(0.05, r * 0.3), C.steelDark, KIND.WIRE);
+    for (const f of [-0.95, 0, 0.95]) { const [tx, td] = P2(sgn * (half + 0.3), f * hl); beam(o, tx, y0 + H + 0.4, td, tx, y0 + H + 2.3, td, Math.max(0.05, r * 0.3), C.steelDark, KIND.WIRE); }
+  }
+  // the cab, hung under the deck at the front (the end toward the line when it faces down a lane)
+  const [cx, cd] = P2(-half + 1.0, -hl - 0.7);
+  cab(o, cx - 1.15, cx + 1.15, cd - 1.0, cd + 1.0, y0 + H - 2.7, y0 + H + 0.0, Math.max(0.1, r * 0.6), C.straddle);
+  // the spreader on its chains, and a box in it now and then
+  const sy = y0 + 3.2 + 6 * r0();
   if (r0() < 0.5) {
     const col = LIV[Math.floor(r0() * LIV.length)];
     if (alongZ) carriedBox(o, x - 1.22, x + 1.22, dc - 6.1, dc + 6.1, sy - 2.6, sy, col, Math.max(0.1, boxS(o, dc, 1)));
     else carriedBox(o, x - 6.1, x + 6.1, dc - 1.22, dc + 1.22, sy - 2.6, sy, col, Math.max(0.1, boxS(o, dc, 1)));
   }
-  const [s1x, s1d] = P2(0, -hl * 0.9), [s2x, s2d] = P2(0, hl * 0.9);
-  beam(o, s1x, sy + 0.2, s1d, s2x, sy + 0.2, s2d, r * 0.7, C.steelDark);
+  const yel = [0.78, 0.62, 0.1];
+  for (const g of [-1, 1]) {
+    const [s1x, s1d] = P2(g * 1.1, -hl * 1.3), [s2x, s2d] = P2(g * 1.1, hl * 1.3);
+    beam(o, s1x, sy + 0.2, s1d, s2x, sy + 0.2, s2d, r * 0.7, g > 0 ? mul3(yel, 0.7) : yel);
+    for (const f of [-0.6, 0.6]) { const [hx, hd] = P2(g * 1.1, f * hl); beam(o, hx, y0 + H, hd, hx, sy + 0.4, hd, Math.max(0.04, r * 0.25), C.steelDark, KIND.WIRE); }
+  }
+  for (const f of [-1.3, 1.3]) { const [px, pd] = P2(-1.1, f * hl), [qx, qd] = P2(1.1, f * hl); beam(o, px, sy + 0.2, pd, qx, sy + 0.2, qd, r * 0.7, yel); }
   if (Ls.on) {
     const [bx, bd] = P2(0, 0);
-    glowPoint(o, bx, y0 + H + 1.0, bd, AMBER, 0.12, 0.18);
-    const [hx, hd] = P2(0, -hl - 0.6);
-    glowPoint(o, hx, y0 + 2.2, hd, HEAD, 0.12, 0.15);
+    beacon(o, bx, y0 + H + 2.9, bd, AMBER, 0.13, 0.18, seed);
+    for (const sgn of [-1, 1]) { const [hx, hd] = P2(sgn * half, -hl - 1.3); glowPoint(o, hx, y0 + 2.3, hd, HEAD, 0.1, 0.14); }
+    for (const f of [-0.5, 0.5]) { const [wx, wd] = P2(0, f * hl); glowPoint(o, wx, y0 + H - 0.3, wd, FLOOD, 0.13, 0.12); }
+    L(o, bx, y0 + 0.15, bd, alongZ ? 4 : 7, 0.04, alongZ ? 7 : 4, FLOOD, 0.1 * Ls.night);
   }
   NL = 0;
 }
@@ -879,34 +923,70 @@ function reachStacker(o, x, dc, alongZ, dir, Ls, seed) {
     else carriedBox(o, sx - 1.22, sx + 1.22, sd - 6.1, sd + 6.1, by - 3.2, by - 0.6, col, s);
   }
   if (Ls.on) {
-    const [hx, hd] = P2(4.6, 0); glowPoint(o, hx, y0 + 2.2, hd, HEAD, 0.12, 0.15); glowPoint(o, qx, y0 + 5.5, qd, AMBER, 0.1, 0.18);
+    const [hx, hd] = P2(4.6, 0); glowPoint(o, hx, y0 + 2.2, hd, HEAD, 0.12, 0.15); beacon(o, qx, y0 + 5.5, qd, AMBER, 0.1, 0.18, seed);
     glowPoint(o, b1x, by + 0.3, b1d - 0.3, FLOOD, 0.16, 0.12);      // the work lamp at the boom's head
     L(o, b1x, y0 + 0.15, b1d, 6, 0.04, 6, LAMP_WARM, 0.12 * Ls.night);
   }
   NL = 0;
 }
-// A lorry standing with a box on its chassis: tractor unit and the box, along z (in a lane under a
-// gantry) or along x.
+// A lorry standing with a box on its chassis: tractor unit and the box on a skeletal trailer,
+// along z (in a lane under a gantry) or along x. The cab has its windscreen and side windows, a
+// dark grille and bumper, a wind deflector and an exhaust stack; the tractor's wheels and the
+// trailer's bogie have hubs; the box is a container like the stacks' (carriedBox: crisp edges,
+// corrugation), not a plain slab. By night: headlamps, tail lamps, amber marker lamps along the
+// trailer, the cab lit. (It was a pale windowless block against a brown block.)
 function lorry(o, x, dc, alongZ, Ls, seed) {
   const r0 = makeRng(seed), y0 = DECK;
   const s = Math.max(0.08, boxS(o, dc, 0.9));
-  const cab = [[0.7, 0.7, 0.68], [0.56, 0.1, 0.08], [0.1, 0.2, 0.42], [0.7, 0.56, 0.12]][Math.floor(r0() * 4)];
+  const cabC = [[0.7, 0.7, 0.68], [0.56, 0.1, 0.08], [0.1, 0.2, 0.42], [0.7, 0.56, 0.12]][Math.floor(r0() * 4)];
   const col = LIV[Math.floor(r0() * LIV.length)];
+  const dark = [0.09, 0.09, 0.1], lampR0 = Math.max(0.07, 0.0011 * dc);
+  NL = Ls.on ? 0.35 * Ls.night : 0;
   if (alongZ) {
-    boxSolid(o, x - 1.25, x + 1.25, dc - 8.6, dc - 6.4, y0 + 0.9, y0 + 3.9, s, cab);
-    o(x, y0 + 2.9, -(dc - 8.65), 1.0, 0.5, 0.03, C.cabGlass[0], C.cabGlass[1], C.cabGlass[2], 1, 0, 0, 0, 1, KB, STILL);
+    // the cab faces the line: windscreen, grille, bumper
+    const front = dc - 8.6;
+    boxSolid(o, x - 1.25, x + 1.25, front, dc - 6.4, y0 + 0.9, y0 + 3.9, s, cabC);
+    o(x, y0 + 3.0, -(front - 0.05), 1.0, 0.48, 0.03, C.cabGlass[0], C.cabGlass[1], C.cabGlass[2], 1, 0, 0, 0, 1, KB, STILL);
+    o(x, y0 + 1.75, -(front - 0.05), 0.75, 0.42, 0.03, dark[0], dark[1], dark[2], 1, 0, 0, 0, 1, KB, STILL);
+    o(x, y0 + 0.95, -(front - 0.08), 1.25, 0.2, 0.05, dark[0], dark[1], dark[2], 1, 0, 0, 0, 1, KB, STILL);
+    o(x, y0 + 4.2, -(front + 0.9), 1.15, 0.34, 0.6, cabC[0] * 0.9, cabC[1] * 0.9, cabC[2] * 0.9, 1, 0, 0, 0, 1, KB, STILL);
+    for (const g of [-1.42, 1.42]) o(x + g, y0 + 3.0, -(front - 0.1), 0.1, 0.22, 0.05, dark[0], dark[1], dark[2], 1, 0, 0, 0, 1, KB, STILL);     // mirrors
     beam(o, x - 1.0, y0 + 1.0, dc - 6.4, x - 1.0, y0 + 1.0, dc + 6.2, 0.14, C.steelDark);
     beam(o, x + 1.0, y0 + 1.0, dc - 6.4, x + 1.0, y0 + 1.0, dc + 6.2, 0.14, C.steelDark);
-    if (r0() < 0.85) boxSolid(o, x - 1.22, x + 1.22, dc - 6.1, dc + 6.1, y0 + 1.3, y0 + 3.9, s, col, KB, STILL, false);
-    for (const f of [-7.6, -3.5, 3.6, 5.0]) for (const g of [-1.05, 1.05]) o(x + g, y0 + 0.5, -(dc + f), 0.2, 0.5, 0.5, C.tyre[0], C.tyre[1], C.tyre[2], 1, 0, 0, 0, 1, KIND.OTHER, STILL);
-    if (Ls.on) glowPoint(o, x, y0 + 1.2, dc - 8.8, HEAD, 0.1, 0.12);
+    if (r0() < 0.85) carriedBox(o, x - 1.22, x + 1.22, dc - 6.1, dc + 6.1, y0 + 1.3, y0 + 3.9, col, s);
+    for (const f of [-7.6, -5.9, 3.6, 5.0]) for (const g of [-1.05, 1.05]) wheel(o, x + g, y0, dc + f, 0.52, false);
+    if (Ls.on) {
+      for (const g of [-0.95, 0.95]) glowPoint(o, x + g, y0 + 1.25, front - 0.15, HEAD, lampR0, 0.14);
+      for (const g of [-0.7, 0, 0.7]) L(o, x + g, y0 + 4.0, front - 0.1, 0.05, 0.05, 0.05, AMBER, 0.9);
+      L(o, x, y0 + 3.0, front - 0.1, 0.8, 0.3, 0.04, WINDOW, 0.35);
+    }
   } else {
-    const dir = r0() < 0.5 ? 1 : -1, cx = x + dir * 7.5;
-    boxSolid(o, cx - 1.1, cx + 1.1, dc - 1.25, dc + 1.25, y0 + 0.9, y0 + 3.9, s, cab);
-    beam(o, x - 6.4, y0 + 1.0, dc - 1.0, x + 6.4, y0 + 1.0, dc - 1.0, 0.14, C.steelDark);
-    if (r0() < 0.85) boxSolid(o, x - 6.1, x + 6.1, dc - 1.22, dc + 1.22, y0 + 1.3, y0 + 3.9, s, col, KB, STILL, false);
-    for (const f of [-5, -3.8, 5.5, 7.5]) o(x + f * (f > 5 ? dir : 1), y0 + 0.5, -(dc - 1.05), 0.5, 0.5, 0.2, C.tyre[0], C.tyre[1], C.tyre[2], 1, 0, 0, 0, 1, KIND.OTHER, STILL);
+    const dir = r0() < 0.5 ? 1 : -1, cx = x + dir * 7.6, nose = cx + dir * 1.15, fd = dc - 1.25;
+    boxSolid(o, cx - 1.15, cx + 1.15, fd, dc + 1.25, y0 + 0.9, y0 + 3.9, s, cabC);
+    // the side toward the line: the door's window, the door's seam, the step
+    for (const f of [-0.1, 0.5]) o(cx + dir * f, y0 + 3.08, -(fd - 0.05), 0.42, 0.36, 0.03, C.cabGlass[0], C.cabGlass[1], C.cabGlass[2], 1, 0, 0, 0, 1, KB, STILL);
+    o(cx - dir * 0.22, y0 + 2.2, -(fd - 0.05), 0.03, 1.2, 0.03, cabC[0] * 0.5, cabC[1] * 0.5, cabC[2] * 0.5, 1, 0, 0, 0, 1, KB, STILL);
+    o(cx, y0 + 0.95, -(fd - 0.06), 1.2, 0.16, 0.05, dark[0], dark[1], dark[2], 1, 0, 0, 0, 1, KB, STILL);
+    // the windscreen and grille on the nose, the deflector on the roof, the exhaust behind the cab
+    o(nose + dir * 0.03, y0 + 3.05, -dc, 0.03, 0.45, 1.05, C.cabGlass[0], C.cabGlass[1], C.cabGlass[2], 1, 0, 0, 0, 1, KB, STILL);
+    o(nose + dir * 0.03, y0 + 1.7, -dc, 0.03, 0.45, 0.8, dark[0], dark[1], dark[2], 1, 0, 0, 0, 1, KB, STILL);
+    o(cx - dir * 0.25, y0 + 4.22, -dc, 0.85, 0.34, 1.15, cabC[0] * 0.9, cabC[1] * 0.9, cabC[2] * 0.9, 1, 0, 0, 0, 1, KB, STILL);
+    beam(o, cx - dir * 1.4, y0 + 1.4, fd + 0.3, cx - dir * 1.4, y0 + 4.5, fd + 0.3, 0.09, [0.5, 0.5, 0.52]);
+    // the tractor's frame under the fifth wheel, the trailer's spine and its landing legs
+    beam(o, cx - dir * 4.6, y0 + 1.0, dc - 1.0, cx - dir * 1.0, y0 + 1.0, dc - 1.0, 0.16, dark);
+    beam(o, x - 6.4, y0 + 1.12, dc - 1.0, x + 6.4, y0 + 1.12, dc - 1.0, 0.13, C.steelDark);
+    beam(o, x + dir * 2.6, y0 + 0.1, dc - 1.0, x + dir * 2.6, y0 + 1.0, dc - 1.0, 0.07, C.steelDark);
+    if (r0() < 0.85) carriedBox(o, x - 6.1, x + 6.1, dc - 1.22, dc + 1.22, y0 + 1.3, y0 + 3.9, col, s);
+    for (const f of [7.6, 4.6, 3.4]) wheel(o, x + dir * f, y0, dc - 1.05, 0.52, true);       // steer axle, drive bogie
+    for (const f of [-3.3, -4.5, -5.7]) wheel(o, x + dir * f, y0, dc - 1.05, 0.5, true);      // the trailer's bogie
+    if (Ls.on) {
+      glowPoint(o, nose + dir * 0.1, y0 + 1.25, fd + 0.3, HEAD, lampR0, 0.14);
+      glowPoint(o, x - dir * 6.45, y0 + 1.15, fd + 0.2, TAIL, lampR0 * 0.9, 0.14);
+      for (const f of [-5, -2.5, 0, 2.5, 5]) L(o, x + f, y0 + 1.14, fd - 0.02, 0.06, 0.06, 0.05, AMBER, 0.9);
+      L(o, cx + dir * 0.35, y0 + 3.05, fd - 0.08, 0.4, 0.3, 0.03, WINDOW, 0.3);
+    }
   }
+  NL = 0;
 }
 // A floodlight mast: a tapering pole, a ring of lamp boxes at the head. At night the lamps (in a row
 // along x every other lane: MOVE.CHASE) and a pool of light on the paving under them.
@@ -1032,6 +1112,15 @@ function* nearGround(ctx, out, W, n) {
       const kw = 0.94 + 0.12 * rng();
       out(x, (d < qz ? LVB : LV) + (gl ? 0.07 : 0), -d, r * (gl ? 2.4 : 0.9 + 0.5 * rng()), r * 0.03, r * (gl ? 0.35 : 0.8), cw[0] * kw, cw[1] * kw, cw[2] * kw, gl ? 0.75 : 1, 0, 0, 0, 1, KIND.GROUND);
       made++;
+      // by night a glint is one of the terminal's lamps broken on a ripple: a short bright dash
+      // (a light, so the night's tint leaves it alone and it answers the kick with the rest), more
+      // of them toward the lit pier and the ship. The painted glints go dark with the land, and
+      // the basin was a plain black band.
+      if (gl && Ls.on && d < qz && rng() < 0.3 + 0.7 * smooth(bz, qz, d)) {
+        const lc = rng() < 0.6 ? FLOOD : SODIUM;
+        out(x, LVB + 0.1, -d, r * 2, r * 0.03, r * 0.22, lc[0], lc[1], lc[2], (0.22 + 0.4 * rng()) * Ls.night, 0, 0, 0, 1, KIND.LIGHT);
+        made++;
+      }
       if (out.due()) yield;
       continue;
     }
@@ -1111,9 +1200,16 @@ function* railYard(ctx, out, W, Ls, i0, i1, kS) {
   // rails and sleepers
   for (const d of RAIL_D) {
     const rr = Math.max(0.05, 0.0009 * d);
-    for (const g of [-0.72, 0.72]) for (let x = xa + 0.6; x < xb; x += 1.2) o(x, DECK + 0.32, -(d + g), 0.75, rr, rr, C.rail[0], C.rail[1], C.rail[2], 1, 0, 0, 0, 1, KIND.GROUND);
-    for (let x = xa + 0.3; x < xb; x += Math.max(0.65, 0.012 * d)) o(x, DECK + 0.18, -d, 0.12, 0.06, 1.3, C.sleeper[0] * 0.8, C.sleeper[1] * 0.8, C.sleeper[2] * 0.8, 1, 0, 0, 0, 1, KIND.GROUND);
-    if (out.due()) yield;
+    // (a yield inside each run: one siding is 640 splats over a whole chunk, and with what came
+    // before it the band went 1040 splats without one)
+    for (const g of [-0.72, 0.72]) for (let x = xa + 0.6; x < xb; x += 1.2) {
+      o(x, DECK + 0.32, -(d + g), 0.75, rr, rr, C.rail[0], C.rail[1], C.rail[2], 1, 0, 0, 0, 1, KIND.GROUND);
+      if (out.due()) yield;
+    }
+    for (let x = xa + 0.3; x < xb; x += Math.max(0.65, 0.012 * d)) {
+      o(x, DECK + 0.18, -d, 0.12, 0.06, 1.3, C.sleeper[0] * 0.8, C.sleeper[1] * 0.8, C.sleeper[2] * 0.8, 1, 0, 0, 0, 1, KIND.GROUND);
+      if (out.due()) yield;
+    }
   }
   // wagons: 19.6 m each, a 40 ft box or two 20 ft, now and then empty
   const WL = 19.6;
@@ -1172,7 +1268,7 @@ function* railYard(ctx, out, W, Ls, i0, i1, kS) {
     for (const lx of [-1.5, 1.5]) beam(o, gx + lx, y0 + H, td, gx + lx, sy, td, 0.05, C.steelDark, KIND.WIRE);
     beam(o, gx - 6, sy, td, gx + 6, sy, td, r * 0.7, C.rtg);
     if (Ls.on) {
-      glowPoint(out, gx, y0 + H + 3.4, td, AMBER, 0.14, 0.2);
+      beacon(out, gx, y0 + H + 3.4, td, AMBER, 0.14, 0.2, i0 + g * 3);
       for (const lx of [-5, 5]) glowPoint(out, gx + lx, y0 + H - 0.6, 42.5, FLOOD, 0.18, 0.16);
       L(out, gx, y0 + 0.2, 60, 9, 0.04, 22, FLOOD, 0.1 * Ls.night);
     }
@@ -1252,18 +1348,29 @@ function* floatingRow(ctx, out, W) {
 // A band's props are sized to fit: run once into a counting emitter (no prop pass touches ctx.rng,
 // so the dry run changes nothing), and if they would take more than `frac` of the count, coarsen
 // every splat size (out.detailK) until they fit. Nothing is dropped and no band has a fixed cost.
-function fitK(ctx, props, frac, opts) {
-  const dry = makeOut(ctx, () => {}, opts);
-  const g = props(dry);
-  while (!g.next().done);
-  const allow = frac * ctx.count;
-  return dry.n > allow ? Math.pow(dry.n / allow, 0.62) * 1.04 : 1;
+// (The first estimate falls short where much of the count does not shrink with the splat size:
+// by night, with a lit copy over every face, a full yard came out at 0.86 of the count and more,
+// the hard stop cut in, and whatever is drawn last was dropped: the road lamps, the basin's edge,
+// the quay's cranes and ship, the gulls. So where the first estimate may not get under the hard
+// stop (cap, as a share of the count) it is tried in a second dry run; the two counts give the
+// part that does not shrink (n = F + S / K^1.2 fits the counts closely), and K is solved to land
+// just under the stop. A chunk the first estimate fits is sized exactly as before, in one run.)
+function fitK(ctx, props, frac, opts, cap = 0.8) {
+  const run = (K) => { const dry = makeOut(ctx, () => {}, { ...opts, detailK: K }); const g = props(dry); while (!g.next().done); return dry.n; };
+  const allow = frac * ctx.count, n1 = run(1);
+  if (n1 <= allow) return 1;
+  const K1 = Math.pow(n1 / allow, 0.62) * 1.04, top = 0.95 * cap * ctx.count;
+  if (n1 * (0.45 + 0.55 * Math.pow(K1, -1.2)) < top) return K1;
+  const n2 = run(K1);
+  if (n2 <= top) return K1;
+  const S = (n1 - n2) / (1 - Math.pow(K1, -1.2)), F = n1 - S;
+  return top > F + S / 40 ? Math.max(K1, Math.pow(S / (top - F), 1 / 1.2)) : 4;
 }
 function* near(ctx, emit) {
   const W = world(ctx), Ls = lightState(ctx);
   const cells = [...cellsAround(ctx, P, 30)];
   const props = (o) => nearProps(ctx, o, W, Ls, cells);
-  const out = makeOut(ctx, emit, { detailK: fitK(ctx, props, 0.62) });
+  const out = makeOut(ctx, emit, { detailK: fitK(ctx, props, 0.62, undefined, 0.86) });
   out.limit = ctx.count * 0.86;
   yield* props(out);
   out.limit = Infinity;
@@ -1275,13 +1382,24 @@ function* nearProps(ctx, out, W, Ls, cells) {
   yield* traffic(ctx, out, ROAD2, out.density < 0.7 ? 3 : 4, W);
   yield* markings(ctx, out, W, cells);
   const so = out;
+  // road lamps (night) along the perimeter road and the cross road, the basin's edge, the quay
+  // where it is in this band, the gulls. These come before the yard: at the lower budgets a full
+  // yard by night does not fit its share however coarse (much of it does not shrink), the hard
+  // stop cuts off whatever is drawn last, and that was these: now it is the second tier's boxes.
+  // (through drip(): a row is seven posts of up to a hundred splats, 780 in one slice)
+  yield* drip(withMove(out, STILL), (q) => lampRow(q, ctx, 40.5, 36, 10, -1, W.ws + 1, Ls));
+  yield* drip(withMove(out, STILL), (q) => lampRow(q, ctx, ROAD2[1] + 3, 36, 10, 1, W.ws + 2, Ls, W));
+  yield* basinEdge(ctx, out, W, Ls);
+  yield* quay(ctx, out, W, Ls, 0, 300, 0);
+  yield* gulls(ctx, out, W);
   // sectors in view: rail yards
   const secs = new Set(cells.map((c) => Math.floor(c.i / SECT)));
   for (const s of secs) if (sector(W, s) === 'rail') yield* railYard(ctx, out, W, Ls, s * SECT, s * SECT + SECT - 1, kS);
+  // (the first tier of stacks, then the machines and masts, then the second tier, which stands
+  // behind the first and is mostly hidden by it: so that is what the hard stop cuts into)
+  for (const { i } of cells) yield* stackRegion(so, ctx, W, block(W, i), 0, kS, Ls, true);
   for (const { i } of cells) {
     const B = block(W, i);
-    yield* stackRegion(so, ctx, W, B, 0, kS, Ls, true);
-    yield* stackRegion(so, ctx, W, B, 1, kS, Ls, true);
     const o = withMove(out, STILL);
     // gantries over the blocks
     for (let reg = 0; reg < 2; reg++) {
@@ -1322,12 +1440,7 @@ function* nearProps(ctx, out, W, Ls, cells) {
       }
     }
   }
-  // road lamps (night) along the perimeter road and the cross road
-  yield* (function* () { lampRow(withMove(out, STILL), ctx, 40.5, 36, 10, -1, W.ws + 1, Ls); if (out.due()) yield; })();
-  yield* (function* () { lampRow(withMove(out, STILL), ctx, ROAD2[1] + 3, 36, 10, 1, W.ws + 2, Ls, W); if (out.due()) yield; })();
-  yield* basinEdge(ctx, out, W, Ls);
-  yield* quay(ctx, out, W, Ls, 0, 300, 0);
-  yield* gulls(ctx, out, W);
+  for (const { i } of cells) yield* stackRegion(so, ctx, W, block(W, i), 1, kS, Ls, true);
   yield* floatingRow(ctx, out, W);
 }
 
@@ -1383,8 +1496,11 @@ function stsCrane(o, x, dq, up, col, Ls, side, t, carryHouse, ctx) {
   }
   // aircraft lights (always, small by day), and by night the boom's floods
   const ar = lampR(dq) * (Ls.on ? 1.3 : 0.9);
-  glowPoint(o, x, top + 1.2, apD, RED, ar, Ls.on ? 0.15 : 0);
-  glowPoint(o, x, tipY + 1, tipD, RED, ar, Ls.on ? 0.15 : 0);
+  // (the red lamps at the apex and the boom's tip blink in turns along the row of cranes: a
+  // chorus group to each crane, the tip a half-turn after the apex)
+  const cg = Math.round((o.ctx.x0 + x) / 30);
+  beacon(o, x, top + 1.2, apD, RED, ar, Ls.on ? 0.15 : 0, cg);
+  beacon(o, x, tipY + 1, tipD, RED, ar, Ls.on ? 0.15 : 0, cg + 4);
   if (Ls.on) {
     for (let k = 1; k <= 5; k++) {
       const f = k / 6;
@@ -1692,7 +1808,16 @@ function* pierFace(ctx, out, W, Ls, lo, hi) {
     // its reflection, in the water just short of the wall
     const t = (EYE - LVB) / (EYE - (2 * LVB - (LVB + H * 0.5)));
     o(x, LVB + 0.02, -(dq * t), step * 0.68 * t, H * 0.34 * t, 0.2, c[0] * 0.45 + C.water[0] * 0.3, c[1] * 0.45 + C.water[1] * 0.3, c[2] * 0.45 + C.water[2] * 0.3, 0.85, 0, 0, 0, 1, KIND.GROUND);
-    if ((Math.floor(wx / step) % Math.max(2, Math.round(24 / step))) === 0) o(x, LVB + H * 0.55, -(dq - 0.4), 0.9, H * 0.32, 0.3, 0.07, 0.07, 0.08, 1, 0, 0, 0, 1, KB);
+    const every = Math.max(2, Math.round(24 / step)), slot = Math.floor(wx / step) % every;
+    if (slot === 0) o(x, LVB + H * 0.55, -(dq - 0.4), 0.9, H * 0.32, 0.3, 0.07, 0.07, 0.08, 1, 0, 0, 0, 1, KB);
+    // by night: a lamp on the coping between each pair of fenders (MOVE.CHASE with the quay's
+    // row) and its wash down the wall. (No image in the water: anything laid on the water for it
+    // sits under the lamp only from straight abeam, and slides off it as the train passes.)
+    if (Ls.on && slot === (every >> 1)) {
+      const lr = Math.max(0.1, 0.0009 * dq);
+      glowPoint(out, x, DECK + 0.25, dq - 0.3, SODIUM, lr, 0.12, MOVE.CHASE);
+      L(out, x, LVB + H * 0.6, dq - 0.12, 3.2, H * 0.36, 0.05, SODIUM, 0.2 * Ls.night, MOVE.CHASE);
+    }
     if (out.due()) yield;
   }
 }
@@ -1730,7 +1855,7 @@ function* midGround(ctx, out, W, Ls, n) {
 function* mid(ctx, emit) {
   const W = world(ctx), Ls = lightState(ctx);
   const props = (o) => midProps(ctx, o, W, Ls);
-  const out = makeOut(ctx, emit, { zMargin: 150, detailK: fitK(ctx, props, 0.64, { zMargin: 150 }) });
+  const out = makeOut(ctx, emit, { zMargin: 150, detailK: fitK(ctx, props, 0.64, { zMargin: 150 }, 0.8) });
   out.limit = ctx.count * 0.8;
   yield* props(out);
   out.limit = Infinity;

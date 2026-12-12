@@ -72,7 +72,7 @@
 import { hashInts, makeRng, noise1, noise2 } from '../rng.js';
 import {
   KIND, MOVE, makeOut, worldSeed, worldRng, cellsAround, groundY, detail, shade, jitter, mul3, mix3, smooth,
-  clamp, lerp, norm3, quatYaw, quatPitch, quatMul, quatUpTo, overheadLine, lamp, blob, stick, treeSplats, grove,
+  clamp, lerp, norm3, quatYaw, quatPitch, quatMul, quatUpTo, overheadLine, lamp, blob, stick, treeSplats, grove, swayStrut, swayBlob,
 } from './kit.js';
 
 const PAL = {
@@ -867,6 +867,11 @@ export function* karstTower(ctx, out, x, d, opts = {}) {
   // (opts.hide: metres above the foot below which the tower is hidden by the ranks in front of it
   // from every point of the pass: not drawn, and its splats go to what shows)
   const hide = opts.hide || 0;
+  // (opts.flood: by night, a floodlight on the bank plays up the face: { col: a light's colour, top:
+  // metres it reaches, k: strength }. The lit rock is drawn as light, its opacity standing for how
+  // bright the rock is there, over the dark core: so the streaks, the fluting and the growth show in
+  // it, and it answers the music as every light does.)
+  const flood = opts.flood || null;
   // --- the profile, tabulated once: radius (fraction of the lobe radius) at height fraction t ---
   const prof = new Float32Array(PROF_N + 1);
   for (let i = 0; i <= PROF_N; i++) {
@@ -1052,7 +1057,13 @@ export function* karstTower(ctx, out, x, d, opts = {}) {
         const cap_ = rad * 1.1 + 0.1 * sp;
         const sx = Math.min(0.66 * Math.max(pal, 0.3 * spU) * (2 * am / cols), cap_, du * 1.6);
         const sz = Math.min(0.72 * (dv / vl) * Math.hypot(1, rh), dv * 2.2, cap_), sy = Math.min(sx, sz) * (veg ? 0.3 : 0.16);
-        out(px, y0 + h, -pd, sx, sy, sz, c[0], c[1], c[2], o, qq[0], qq[1], qq[2], qq[3], kind, move);
+        let kd = kind;
+        if (flood && h < flood.top) {
+          const lum = Math.min(1.2, (c[0] + c[1] + c[2]) * (veg ? 0.9 : 0.6)), fall = smooth(flood.top, 0, h);
+          const lit = flood.k * fall * (0.25 + 0.75 * Math.max(0, nz)) * lum * Math.sqrt(lum);
+          if (lit > 0.05) { o = Math.min(0.8, lit); const fk = 0.62 + 0.38 * Math.min(1, lum), fc = flood.col; c = [fc[0] >= 0.97 ? fc[0] : fc[0] * fk, fc[1] >= 0.97 ? fc[1] : fc[1] * fk, fc[2] >= 0.97 ? fc[2] : fc[2] * fk]; kd = KIND.LIGHT; }   // (the channel that marks it a light stays whole)
+        }
+        out(px, y0 + h, -pd, sx, sy, sz, c[0], c[1], c[2], o, qq[0], qq[1], qq[2], qq[3], kd, move);
         // trees on the cap and the ledges standing proud of the surface, so the skyline is broken by
         // small crowns rather than a smooth edge (near towers only: further off they are sub-pixel)
         if (opts.crowns && veg && nyC > 0.25 && rng() < 0.3) {
@@ -1078,6 +1089,47 @@ export function* karstTower(ctx, out, x, d, opts = {}) {
             out(cx + ox, y0 + hc, -cd, sc * 0.75, syc, sc * 0.12, c[0], c[1], c[2], 1, 0, 0, 0, 1, kind, move);
           }
         }
+      }
+    }
+    // The drawing over the wash (opts.cracks, the towers near enough to want it): the skin's discs
+    // are metres across, so on a face that fills the window they give tone and no line. Over them,
+    // thin dark strokes down the fall line where the fluting's grooves run (joints, runnels, the
+    // shadowed side of a rib), each with a pale arris beside it on the tower's lit side: lines a
+    // few pixels wide and tens of metres long, which is what limestone seen close is made of.
+    // Only on bare cliff: not on the cap, in the gullies or through the clumps. Their own rng, so
+    // the tower under them is the tower it was.
+    if (opts.cracks) {
+      const cr = makeRng(hashInts(salt, 0x6c1, li)), NS = 6;
+      const want = Math.round(n * 0.1 * opts.cracks * (l.A / Math.max(area, 1)) / (NS + 1));
+      const wC = Math.max(0.001 * d, 0.13), lenK = clamp(R / 50, 0.6, 1.5);
+      const ink = aerial > 0 ? mix3(mul3(C.streak, 0.62), AERIAL, aerial) : mul3(C.streak, 0.62);
+      const pale = aerial > 0 ? mix3(C.rock, AERIAL, aerial) : C.rock;
+      const grown = (u, h, tt) => noise1(u / gullyS, salt + 2) > gullyThr - 0.08 || noise2(u / (gullyS * 0.8), h / (Hl * 0.12), salt + 4) + 0.18 * (tt - 0.5) - 0.79 + 0.3 * (green - 0.5) > -0.05;
+      for (let k = 0, tries = 0; k < want && tries < want * 5; tries++) {
+        const a0 = (cr() * 2 - 1) * AMAX * 0.9, tt = 0.14 + 0.72 * cr(), u = a0 * Rl, Lc = (20 + 50 * cr() * cr()) * lenK, kk = 0.8 + 0.4 * cr(), arris = cr() < 0.5;
+        if (tt * Hl - Lc / 2 < hide + 2) continue;
+        if (noise1(u / fluteS + 0.15 * tt * Hl / fluteS * 0.1, salt + 15) > 0.42) continue;
+        if (grown(u, tt * Hl, tt)) continue;
+        k++;
+        let a = a0;
+        for (let sI = 0; sI < NS; sI++) {
+          const ts = tt + ((sI + 0.5) / NS - 0.5) * Lc / Hl;
+          a += (cr() - 0.5) * 0.9 * spU / Rl;
+          if (ts < 0.06 || ts > 0.97) continue;
+          const slope = (prAt(ts + 0.012) * stepAt(ts + 0.012) - prAt(ts - 0.012) * stepAt(ts - 0.012)) / 0.024 * Rl / Hl;
+          if (-slope / Math.hypot(1, slope) > 0.3 || grown(a * Rl, ts * Hl, ts)) continue;
+          const rad = radAt(a, ts, Rl, Hl) + 0.2, dr = (radAt(a, Math.min(0.995, ts + 0.01), Rl, Hl) + 0.2 - rad) / (0.01 * Hl);
+          const s2 = Math.sin(a), c2 = Math.cos(a), vl = Math.hypot(1, dr);
+          const nx = s2 / vl, ny = -dr / vl, nz = c2 / vl, Tx = c2, Tz = -s2;
+          const cx = x + l.ox + leanX * Hl * ts * ts, cd = d + l.oz + leanD * Hl * ts * ts;
+          const px = cx + s2 * rad, pd = cd - c2 * rad;
+          if (lobes.length > 1 && inside(li, px, ts * Hl, pd)) continue;
+          const qq = quatBasis(Tx, 0, Tz, nx, ny, nz, -Tz * ny, Tz * nx - Tx * nz, Tx * ny);
+          const wk = wC * (0.6 + 0.6 * Math.sin(Math.PI * (sI + 0.5) / NS));
+          out(px, y0 + ts * Hl, -pd, wk, wk * 0.4, Lc / NS * 0.6, ink[0] * kk, ink[1] * kk, ink[2] * kk, 1, qq[0], qq[1], qq[2], qq[3], kind, move);
+          if (arris && s2 < 0.25 && sI % 2 === 1) out(px + Tx * wC * 2.2, y0 + ts * Hl, -pd + Tz * wC * 2.2, wC * 0.8, wC * 0.4, Lc / NS * 1.1, pale[0], pale[1], pale[2], 0.5, qq[0], qq[1], qq[2], qq[3], kind, move);
+        }
+        if (out.due()) yield;
       }
     }
   }
@@ -3075,10 +3127,11 @@ function* riverProps(ctx, out, W, dLo, dHi, sites = []) {
       for (let k = 0; k < nr; k++) {
         const bx = wx0 + Pc * (0.5 + (rr() - 0.5) * rr() * 1.6), bd = riverN(W, bx) + (rr() - 0.45) * 3.6, hgt = 1.6 + 1.8 * rr(), y = Math.max(W.H(bx, bd), LV) - 0.3;
         for (let m = 0; m < 3; m++) {
-          const lx = (rr() - 0.5) * 1.3, c = jitter(mix3([0.3, 0.42, 0.17], [0.44, 0.5, 0.22], rr()), rr, 0.12), q = quatXTo(lx * 0.5, 1, (rr() - 0.5) * 0.3);
-          out(bx - ctx.x0 + lx, y + hgt * 0.45, -bd, hgt * 0.45, 0.2, 0.2, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.HEDGE);
+          // (they sway: kit MOVE.SWAY, each stem bending from its root and its plume travelling furthest)
+          const lx = (rr() - 0.5) * 1.3, c = jitter(mix3([0.3, 0.42, 0.17], [0.44, 0.5, 0.22], rr()), rr, 0.12), lz = (rr() - 0.5) * 0.3;
+          swayStrut(out, bx - ctx.x0 + lx * 0.55, y, -bd, bx - ctx.x0 + lx * 1.45, y + hgt * 0.92, -bd + lz * hgt * 0.5, 0.17, c, 2, y, KIND.HEDGE);
         }
-        if (rr() < 0.45) out(bx - ctx.x0 + (rr() - 0.5) * 0.6, y + hgt * 0.95, -bd, 0.16, 0.3, 0.16, 0.6, 0.54, 0.36, 1, 0, 0, 0, 1, KIND.HEDGE);
+        if (rr() < 0.45) swayBlob(out, bx - ctx.x0 + (rr() - 0.5) * 0.6, y + hgt * 0.95, -bd, 0.16, 0.3, [0.6, 0.54, 0.36], y, KIND.HEDGE);
       }
     }
     // water buffalo wading in the shallows under the far bank (or the near bank of a pocket), only
@@ -3281,6 +3334,16 @@ function* bankCrowns(ctx, out, W, dLo, dHi, st) {
 
 // Towers whose centres are in [dLo, dHi): drawn with splat counts from their size on screen, then
 // mist wrapped round their feet (centres just in front of the foot, so they sort in front).
+// By night, floodlights on the bank play up the faces of some of the nearer towers, as they do along
+// the Li below Yangshuo: amber mostly, now and then jade or a cold white (see karstTower opts.flood).
+// Which towers, and how, is a matter of the tower's own seed.
+const FLOODS = [[1, 0.74, 0.42], [1, 0.74, 0.42], [1, 0.82, 0.56], [0.5, 1, 0.76], [0.72, 0.86, 1]];
+function floodOf(ctx, t) {
+  if (!isNight(ctx) || t.d > 1300) return null;
+  const hsh = hashInts(t.seed, 0xf10d), u = (hsh & 1023) / 1023;
+  if (u > (t.rank <= 0 ? 0.6 : 0.3)) return null;
+  return { col: FLOODS[(hsh >>> 10) % FLOODS.length], top: t.H * (0.4 + 0.4 * (((hsh >>> 14) & 255) / 255)), k: 0.62 };
+}
 function* towers(ctx, out, W, dLo, dHi, K, opts = {}) {
   const L = ctx.length;
   const list = towersIn(W, ctx.x0 - 10, ctx.x0 + L + 10, dLo, dHi);
@@ -3323,7 +3386,7 @@ function* towers(ctx, out, W, dLo, dHi, K, opts = {}) {
     // bluer than the one in front of it even where the haze is thin (dawn, a clear noon)
     const aerial = 0.06 + 0.4 * smooth(250, 7000, t.d);
     if (ro.reset) ro.reset();
-    yield* karstTower(ctx, ro, t.wx - ctx.x0, t.d, { height: t.H, radius: t.R, rng: r, n: k < 1 ? Math.max(6, Math.round(n0 * k)) : n0, y, mist: t.rank > 0 ? 0.35 + 0.5 * m : 0.25 * m, aerial, hide: t.hide, grain: t.d < 1500 ? 2.2 : 1.5, crowns: t.d < 900 });
+    yield* karstTower(ctx, ro, t.wx - ctx.x0, t.d, { height: t.H, radius: t.R, rng: r, n: k < 1 ? Math.max(6, Math.round(n0 * k)) : n0, y, mist: t.rank > 0 ? 0.35 + 0.5 * m : 0.25 * m, aerial, hide: t.hide, grain: t.d < 1500 ? 2.2 : 1.5, crowns: t.d < 900, cracks: smooth(520, 300, t.d), flood: floodOf(ctx, t) });
     yield* footTrees(ctx, ro, W, t);
     if (opts.mist !== false) yield* footMist(ctx, out, W, t, y);
   }
@@ -3575,8 +3638,7 @@ function* trackside(ctx0, emit) {
     for (let k = 0; k < n; k++) {
       const bx = wx0 + r() * 2, bd = rn - 0.4 - r() * 1.4, h = 0.5 + 0.9 * r(), y = W.H(bx, bd);
       const c = jitter(mix3([0.2, 0.28, 0.12], [0.36, 0.38, 0.2], r()), r, 0.1), lean = (r() - 0.5) * 0.5;
-      const q = quatXTo(lean, 1, 0);
-      out(bx - ctx.x0 + lean * h * 0.5, y + h * 0.5, -bd, h * 0.5, 0.06, 0.06, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.HEDGE);
+      swayStrut(out, bx - ctx.x0, y, -bd, bx - ctx.x0 + lean * h, y + h, -bd, 0.06, c, 1, y, KIND.HEDGE);   // (they sway: kit MOVE.SWAY)
     }
     if (out.due()) yield;
   }

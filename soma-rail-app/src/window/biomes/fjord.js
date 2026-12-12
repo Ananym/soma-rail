@@ -852,6 +852,15 @@ function* fishingBoat(ctx, out0, x, d, len, dir, rng, Ls, kind = KIND.OTHER) {
   // the lights (plain lights: they keep the beat)
   for (let i = 0; i < 3; i++) windowLit(out0, wx - ww * 0.3 + i * ww * 0.3, LV + fb + wh * 0.62, d - wd / 2, ww * 0.22, wh * 0.3, WIN2);
   glow(out0, mx, mtop + 0.2, d, WHITE, Math.max(0.1, lampR(d)), 0.2);
+  // the wheelhouse's white front in the light of its own windows, the light they throw on the
+  // deck before it, and the sheer strake catching the lamps ashore: by night a boat with only
+  // its lamps lit was three dots over a black gap in the harbour
+  L(out0, wx, LV + fb + wh * 0.5, d - wd / 2 - 0.04, ww * 0.5, wh * 0.46, 0.04, LIT_WHITE, 0.3);
+  L(out0, wx + dir * ww * 0.9, LV + fb + 0.2, dS + 0.8, ww * 0.7, 0.05, beam * 0.3, LIT_SNOW, 0.3);
+  for (let i = 0; i < 4; i++) {
+    const t = (i + 0.5) / 4, tt = dir > 0 ? t : 1 - t;
+    L(out0, x - len / 2 + t * len, LV - 0.3 + fb + 0.25 + 0.9 * tt * tt, dS - 0.05, len * 0.12, 0.09, 0.04, LIT_WHITE, 0.4);
+  }
   const dl = rng() < 0.6;
   if (dl) {
     // the deck floodlights, and the deck and hull lit under them
@@ -913,13 +922,21 @@ function reindeer(out, x, y, d, dir, rng) {
   const lr = Math.max(0.05, 0.0005 * d);
   // legs
   for (const [lx, lz] of [[0.45, 0.18], [0.45, -0.18], [-0.5, 0.18], [-0.5, -0.18]]) {
-    strutM(out, x + dir * lx * s, y, -(d + lz * s), x + dir * lx * s, y + 0.75 * s, -(d + lz * s), lr * s * 0.8, mul3(c, 0.7), 2, mv, k);
+    strutM(out, x + dir * lx * s, y, -(d + lz * s), x + dir * lx * s, y + 0.8 * s, -(d + lz * s), lr * s * 0.8, mul3(c, 0.6), 2, mv, k);
   }
-  out(x, y + 1.0 * s, -d, 0.72 * s, 0.3 * s, 0.28 * s, c[0], c[1], c[2], 1, 0, 0, 0, 1, k, mv);
-  out(x - dir * 0.62 * s, y + 0.98 * s, -(d - 0.05), 0.16 * s, 0.2 * s, 0.22 * s, p[0], p[1], p[2], 1, 0, 0, 0, 1, k, mv);
-  out(x, y + 0.8 * s, -(d - 0.08), 0.5 * s, 0.1 * s, 0.2 * s, p[0] * 0.8, p[1] * 0.8, p[2] * 0.8, 1, 0, 0, 0, 1, k, mv);
+  // the barrel in two rows of small splats (three big ones were a grey fuzz the colour of the
+  // snow): a dark back, a paler flank and belly line, the pale rump and the white bib of the neck
+  for (let i = 0; i < 6; i++) {
+    const t = (i + 0.5) / 6 - 0.5, bx = x + dir * t * 1.35 * s, hump = 0.05 * Math.cos(t * 3.1) * s;
+    out(bx, y + 1.12 * s + hump, -d, 0.17 * s, 0.13 * s, 0.2 * s, c[0] * 0.8, c[1] * 0.8, c[2] * 0.8, 1, 0, 0, 0, 1, k, mv);
+    out(bx, y + 0.9 * s, -(d - 0.06), 0.17 * s, 0.13 * s, 0.2 * s, lerp(c[0], p[0], 0.3), lerp(c[1], p[1], 0.3), lerp(c[2], p[2], 0.3), 1, 0, 0, 0, 1, k, mv);
+  }
+  out(x - dir * 0.7 * s, y + 1.0 * s, -(d - 0.05), 0.09 * s, 0.17 * s, 0.18 * s, p[0], p[1], p[2], 1, 0, 0, 0, 1, k, mv);
+  out(x + dir * 0.62 * s, y + 0.92 * s, -(d - 0.1), 0.11 * s, 0.2 * s, 0.14 * s, p[0], p[1], p[2], 1, 0, 0, 0, 1, k, mv);
+  // its shadow in the trodden snow
+  out(x, y + 0.04, -(d - 0.1), 0.85 * s, 0.03, 0.3 * s, 0.3, 0.32, 0.38, 0.6, 0, 0, 0, 1, KIND.GROUND, MOVE.STILL);
   const hx = x + dir * (graze ? 1.05 : 0.95) * s, hy = y + (graze ? 0.35 : 1.55) * s;
-  strutM(out, x + dir * 0.55 * s, y + 1.12 * s, -d, hx, hy, -d, 0.15 * s, p, 2, mv, k);
+  strutM(out, x + dir * 0.6 * s, y + 1.1 * s, -d, hx, hy, -d, 0.11 * s, mul3(p, 0.8), 3, mv, k);
   out(hx + dir * 0.1 * s, hy, -d, 0.2 * s, 0.11 * s, 0.1 * s, c[0], c[1], c[2], 1, 0, 0, 0, 1, k, mv);
   // antlers: two beams sweeping back and up with a tine each
   const ar = Math.max(0.035, 0.00045 * d) * s;
@@ -954,16 +971,23 @@ function* spruce(ctx, out0, x, y, d, h, g, rng) {
   // stroke of snow along its upper side; no two alike (width, tier spacing, gaps, a lean, a ragged
   // top). A slim dark core keeps the snow behind from showing through the gaps.
   const wr = 0.2 + 0.14 * rng(), w = h * wr;
-  const tiers = clamp(Math.round(h / (0.55 + 0.4 * rng())), 5, 16);
+  const tiers = clamp(Math.round(h / (0.8 + 0.4 * rng())), 4, 13);
   const lean = (rng() - 0.5) * 0.06 * h;
-  const per = d < 80 ? 14 : d < 160 ? 10 : 7;
+  const per0 = d < 80 ? 14 : d < 160 ? 10 : 7;
   strut(out, x, y - 0.3, -d, x + lean, y + h, -d, Math.max(0.07, h * 0.016, 0.0005 * d), [0.07, 0.06, 0.05], 3, 1, KIND.TREE);
   out(x + lean * 0.4, y + h * 0.4, -d, w * 0.32, h * 0.36, w * 0.32, C.spruce[0] * 0.6, C.spruce[1] * 0.6, C.spruce[2] * 0.6, 1, 0, 0, 0, 1, KIND.TREE);
+  // the hollow the tree stands in: the snow in its lee lies in shadow (a tree with nothing under it
+  // floats, and by night the shadow is half of what tells it from the slope)
+  out0(x + w * 0.15, y + 0.05, -(d - w * 0.15), w * 0.6, 0.03, w * 0.3, 0.3, 0.32, 0.38, 0.6, 0, 0, 0, 1, KIND.GROUND, MOVE.STILL);
   const th = Math.max(0.045, 0.0006 * d);
   for (let t = 0; t < tiers; t++) {
     const f = (t + 0.3 + 0.4 * rng()) / tiers, ty = y + h * (0.08 + 0.9 * f), cx0 = x + lean * f;
     const tw = (w * Math.pow(1 - f, 1.1) + 0.18) * (0.8 + 0.4 * rng());
     const droop = 0.45 + 0.25 * rng();
+    // the tier's dark underside: a skirt under the boughs, so each tier is a band of snow over a
+    // band of black and the spire reads as tiers from far off (snow on every bough alone was grey fuzz)
+    out(cx0, ty - tw * droop * 0.4, -(d - 0.05), tw * 0.42, clamp(tw * droop * 0.26, 0.08, 0.2), tw * 0.35, C.spruce[0] * 0.5, C.spruce[1] * 0.5, C.spruce[2] * 0.5, 1, 0, 0, 0, 1, KIND.TREE);
+    const top = smooth(0.35, 0.95, f), per = tw > 1.1 ? Math.round(per0 * 1.5) : per0;
     for (let k = 0; k < per; k++) {
       if (rng() < 0.15) continue;                                  // a gap in the tier
       const a = ((k + rng() * 0.7) / per) * Math.PI * 2;
@@ -974,11 +998,13 @@ function* spruce(ctx, out0, x, y, d, h, g, rng) {
       const q = quatXTo(dx / l, dy / l, dz / l);
       const cx = cx0 + dx / l * Lb * 0.5, cy = ty + dy / l * Lb * 0.5, cz = -(d - dz / l * Lb * 0.5);
       const c = jitter(C.spruce, rng, 0.25);
-      const bt = Math.max(th, Lb * 0.13);
+      const bt = Math.max(th, Math.min(Lb * 0.13, 0.12));
       out(cx, cy, cz, Lb * 0.5, bt, bt * 1.6, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.TREE);
-      if (rng() < 0.8) {
-        const sc = mul3(C.spruceSnow, 0.85 + 0.2 * rng());
-        out(cx - dx / l * Lb * 0.06, cy + bt * 1.1, cz, Lb * 0.42, bt * 0.6, bt * 1.4, sc[0], sc[1], sc[2], 1, q[0], q[1], q[2], q[3], KIND.TREE);
+      if (rng() < 0.45 + 0.4 * top && sa > -0.25) {
+        // snow lying along the bough's inner two thirds (the tip hangs clear and dark), brighter
+        // and greener up the tree where it faces the sky and the aurora
+        const sc = mul3(mix3(C.spruceSnow, C.snowGreen, 0.55 * top), 0.9 + 0.25 * rng() + 0.12 * top);
+        out(cx - dx / l * Lb * 0.16, cy + bt * 1.2, cz, Lb * 0.3, bt * 0.7, bt * 1.4, Math.min(0.8, sc[0]), Math.min(0.8, sc[1]), Math.min(0.8, sc[2]), 1, q[0], q[1], q[2], q[3], KIND.TREE);
       }
     }
   }
@@ -1241,7 +1267,7 @@ function* nearPieces(ctx, out, W, Ls) {
       const d0 = landD(S, u0, 6, 34, 4);
       if (d0 < 0 || S.hw > 0.5) continue;
       const d = landClamp(S, d0 + du, d0 < roadD(S) ? -1 : 1, 6, 34, 4), y = groundAt(W, wx, d);
-      const h = sp ? 2.5 + 11 * big * big + 2 * salt : 5 + 6 * big;
+      const h = sp ? 3.5 + 11 * Math.pow(big, 1.5) + 2.5 * salt + 2 * woodAt(W, wx) : 5 + 6 * big;
       const odd = (Math.floor(wx / 7) + Math.floor(d / 7)) & 1;
       census(ctx, sp ? 'spruce' : 'birch', wx - x0);
       if (sp) yield* spruce(ctx, out, wx - x0, y, d, h, 1 + 2 * odd, makeRng(hashInts(W.ws, 341, i, k + 32 * m)));
@@ -1630,7 +1656,10 @@ function* lighthousePiece(ctx, out, W, Lh, Ls, dz) {
   for (const sg of [-1, 1]) {
     for (let k = 0; k < 3; k++) {
       const len = [22, 38, 60][k], o = [0.22, 0.11, 0.05][k], off = [26, 72, 140][k];
-      out(x + sg * off, top + 1.8 + sg * 0.6 * k, -(d - 2), len, 0.5 + 0.7 * k, 0.4, 1.0, 0.97, 0.86, o, 0, 0, 0, 1, KIND.LIGHT);
+      // (in lengths of 25 m or so, each a chasing light: with a tempo the flare runs out along
+      // the beam, which is as near as a light here comes to turning)
+      const np = [2, 3, 5][k];
+      for (let j = 0; j < np; j++) out(x + sg * (off + ((j + 0.5) / np - 0.5) * 2 * len * 0.8), top + 1.8 + sg * 0.6 * k, -(d - 2), len * 1.25 / np, 0.5 + 0.7 * k, 0.4, 1.0, 0.97, 0.86, o * 0.8, 0, 0, 0, 1, KIND.LIGHT, MOVE.CHASE);
     }
   }
 }

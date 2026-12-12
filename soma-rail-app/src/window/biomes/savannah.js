@@ -53,13 +53,18 @@ const C = {
   fig: [0.12, 0.27, 0.11], palm: [0.24, 0.4, 0.16], baobab: [0.55, 0.46, 0.42], euph: [0.24, 0.38, 0.2],
   bush: [0.28, 0.33, 0.17], thorn: [0.3, 0.27, 0.22],
   granite: [0.56, 0.5, 0.44], mound: [0.62, 0.4, 0.26], pole: [0.26, 0.21, 0.17],
-  zebra: [0.76, 0.74, 0.7], stripe: [0.09, 0.085, 0.085], gnu: [0.23, 0.21, 0.2], gazelle: [0.7, 0.5, 0.28],
+  zebra: [0.76, 0.74, 0.7], stripe: [0.09, 0.085, 0.085], gnu: [0.29, 0.265, 0.25], gazelle: [0.7, 0.5, 0.28],
   giraffe: [0.76, 0.62, 0.4], patch: [0.45, 0.27, 0.13], ele: [0.42, 0.39, 0.37], eleDust: [0.52, 0.4, 0.32],
   lion: [0.7, 0.54, 0.3], mane: [0.36, 0.22, 0.1], hippo: [0.25, 0.2, 0.21], white: [0.78, 0.78, 0.76],
   flamingo: [0.8, 0.5, 0.52], ivory: [0.78, 0.75, 0.64], skin: [0.24, 0.15, 0.1],
   hutWall: [0.5, 0.36, 0.26], thatch: [0.64, 0.54, 0.33], khaki: [0.6, 0.56, 0.4],
   smoke: [0.66, 0.64, 0.62],
-  scarp: [0.36, 0.32, 0.3], scarpLit: [0.5, 0.45, 0.36], talus: [0.42, 0.42, 0.3], volcano: [0.33, 0.33, 0.38], snow: [0.8, 0.8, 0.8],
+  // the burn: black to charcoal ground, pale ash, the red earth under it, grass scorched but not burnt,
+  // the new blades, dead leaves left on a scorched crown
+  char0: [0.05, 0.046, 0.044], char1: [0.17, 0.155, 0.145], ashPale: [0.62, 0.6, 0.56], burnEarth: [0.46, 0.23, 0.14],
+  scorch: [0.34, 0.24, 0.12], blade0: [0.15, 0.29, 0.07], blade1: [0.37, 0.55, 0.15], underFlush: [0.15, 0.24, 0.08],
+  rust: [0.31, 0.2, 0.1], ember: [1.0, 0.42, 0.12],
+  scarp: [0.36, 0.32, 0.3], scarpLit: [0.78, 0.66, 0.5], talus: [0.4, 0.39, 0.26], scarpSun: [0.68, 0.5, 0.36], scarpShade: [0.2, 0.19, 0.27], volcano: [0.33, 0.33, 0.38], snow: [0.8, 0.8, 0.8],
 };
 const SHUKA = [[0.7, 0.1, 0.08], [0.62, 0.12, 0.1], [0.2, 0.22, 0.55], [0.72, 0.16, 0.12], [0.5, 0.1, 0.3]];
 const CATTLE = [[0.72, 0.7, 0.64], [0.4, 0.22, 0.12], [0.12, 0.1, 0.09], [0.6, 0.45, 0.3], [0.7, 0.66, 0.58]];
@@ -308,11 +313,13 @@ function roadD(s, wx) {
 // Which kind of country (wx, d) is. Inside a stretch, its kind; within BLEND of a border the two
 // interleave in patches, more of the neighbour the nearer the border; and the border itself wanders
 // with distance from the line, so it never runs square across the plain.
-const KA = { kind: 0, s: null };
+const KA = { kind: 0, s: null, e: 0, nb: 0 };
+// How far out the burn's fire front stands at wx (burnFire draws it there; beyond it nothing has burnt).
+const fireD = (s, wx) => s.fire.d + 90 * Math.sin(wx / 210 + s.fire.p) + 40 * Math.sin(wx / 67 + 2 * s.fire.p);
 function kindAt(W, wx, d) {
   if (d > 60) wx += (noise1(d / 800, W.ws + 15) - 0.5) * Math.min(d, 2400) * 0.5;
   const s = segAt(W, wx), a = wx - s.lo, b = s.hi - wx;
-  KA.s = s; KA.kind = s.kind;
+  KA.s = s; KA.kind = s.kind; KA.e = a < b ? a : b; KA.nb = a < b ? s.pk : s.nk;
   if (a >= BLEND && b >= BLEND) return s.kind;
   const nz = noise2(wx / 75, d / 55, W.ws + 14);
   if (b < BLEND) { if (nz < 0.14 + 0.72 * (0.5 - 0.5 * b / BLEND)) KA.kind = s.nk; }
@@ -346,15 +353,57 @@ function heightAt(W, wx, d) {
 }
 function field(W, wx, d) { return hashInts(W.ws, 4101, Math.floor(wx / 46), Math.floor(d / 34)) / U32; }
 
+// The burnt ground. Black to charcoal, mottled; pale ash in streaks along the wind; the red earth
+// showing where the grass was thin; islands the fire went round, gold with a scorched brown rim; and
+// where the new grass is coming, only a dark green cast (the blades themselves are grass()'s). Near
+// the line the pattern is laid out by pixel row (3000 / d) and long along the line, because the
+// ground there is seen at a grazing angle and smeared along the line by the train's speed: bands
+// read, spots do not. Beyond the fire front nothing has burnt yet.
+function burnGround(W, wx, d, bs, c, rng) {
+  const ws = W.ws, row = 3000 / d, ld = Math.log(d);
+  if (bs.fire && d > 300 && d > fireD(bs, wx) - 4) return;
+  const isl = noise2(wx / 64, ld * 1.5, ws + 16) + 0.1 * (noise2(wx / 7, row / 4, ws + 29) - 0.5);
+  if (isl > 0.79) { setMix(c, c, C.scorch, 0.75 * (1 - smooth(0.79, 0.825, isl))); return; }
+  // two sizes of pattern, the small one near the line and the large one further out (one size would
+  // be specks far off or stripes the width of the window close by)
+  const k = smooth(22, 60, d);
+  let ash = 0, earth = 0;
+  if (k < 1) {
+    ash += (1 - k) * smooth(0.66, 0.77, noise2(wx / 4.5, row / 11, ws + 22));
+    earth += (1 - k) * smooth(0.63, 0.75, noise2(wx / 7, row / 26, ws + 24));
+  }
+  if (k > 0) {
+    ash += k * smooth(0.65, 0.78, noise2(wx / 26, row / 3.2, ws + 32));
+    earth += k * smooth(0.6, 0.75, noise2(wx / 40, row / 8, ws + 34));
+  }
+  const m = rng ? rng() : 0.5;
+  setMix(c, C.char0, C.char1, m * m);
+  setMix(c, c, C.burnEarth, 0.85 * earth * (0.5 + 0.5 * m));
+  setMix(c, c, C.ashPale, 0.85 * ash * smooth(0.2, 0.55, noise2(wx / 120, ld * 2.2, ws + 25)) * (0.4 + 0.6 * m));
+  if (rng && d < 80) { const u = rng(); if (u < 0.07) setMix(c, c, C.ashPale, 0.5); else if (u < 0.13) setMix(c, c, C.burnEarth, 0.5); }
+  const fl = smooth(0.43, 0.66, noise2(wx / 60, ld * 2.6, ws + 26)) * smooth(0.3, 0.62, noise2(wx / 12, row / 7, ws + 36)) * (bs.fire ? smooth(fireD(bs, wx) - 60, fireD(bs, wx) - 380, d) : 1);
+  PA.fl = fl;
+  setMix(c, c, C.underFlush, fl * (0.25 + 0.35 * smooth(90, 300, d)));
+  if (isl > 0.74) setMix(c, c, C.scorch, 0.8 * smooth(0.74, 0.79, isl));
+  PA.t = SF.CHAR;
+}
 // What the ground is at (wx, d) and its colour. PA.t says what kind of surface it is.
 const SF = { GRASS: 0, WATER: 1, MUD: 2, ROAD: 3, CHAR: 4, FLUSH: 5, MAIZE: 6, BARE: 7, WET: 8 };
-const PA = { t: 0, c: [0, 0, 0], kind: 0, far: false };   // far: on the far side of the water
+const PA = { t: 0, c: [0, 0, 0], kind: 0, far: false, fl: 0 };   // far: on the far side of the water; fl: how thick the burn's new grass is
 function setMix(c, a, b, t) { c[0] = a[0] + (b[0] - a[0]) * t; c[1] = a[1] + (b[1] - a[1]) * t; c[2] = a[2] + (b[2] - a[2]) * t; }
 function paint(W, wx, d, rng) {
   const c = PA.c, ws = W.ws;
   const n1 = noise2(wx / 31, d / 23, ws + 11), n2 = noise2(wx / 260, d / 190, ws + 12);
-  const kind = kindAt(W, wx, d), s = segAt(W, wx);
-  PA.t = SF.GRASS; PA.kind = kind; PA.far = false;
+  let kind = kindAt(W, wx, d);
+  // a burn's edge is ragged: tongues of black run out into the grass along the wind (the line's way)
+  // and the grass runs back into the black, so the border is looked up a little way off, by a noise
+  // that is long along the line and short across it
+  if (KA.e < BLEND + 70 && (KA.s.kind === K.BURN || KA.nb === K.BURN)) {
+    const row = 3000 / d;                                                   // (about the pixel row below the horizon)
+    kind = kindAt(W, wx + (noise2(wx / 48, row / 16, ws + 27) - 0.5) * 130 + (noise2(wx / 9, row / 5, ws + 28) - 0.5) * 22, d);
+  }
+  const bs = KA.s, s = segAt(W, wx);
+  PA.t = SF.GRASS; PA.kind = kind; PA.far = false; PA.fl = 0;
   setMix(c, C.gold, C.straw, n1);
   setMix(c, c, C.deep, 0.55 * smooth(0.5, 0.8, n2));
   if (kind === K.PLAIN) { if (n2 > 0.5 && noise2(wx / 64, d / 30, ws + 20) > 0.72) { setMix(c, c, C.earth, 0.6); PA.t = SF.BARE; } }
@@ -368,10 +417,7 @@ function paint(W, wx, d, rng) {
       const f = field(W, wx, d);
       if (f < 0.3) { setMix(c, C.maize, C.lush, n1 * 0.5); PA.t = SF.MAIZE; } else if (f < 0.48) { setMix(c, C.tilled, C.earth, n1 * 0.4); PA.t = SF.BARE; } else if (f < 0.62) setMix(c, C.stubble, C.straw, n1);
     }
-  } else if (kind === K.BURN) {
-    const g = noise2(wx / 85, d / 60, ws + 16);
-    if (g > 0.55) { setMix(c, C.flush, C.lush, n1 * 0.5); PA.t = SF.FLUSH; } else if (g > 0.3 || n2 < 0.5) { setMix(c, C.char, C.ash, smooth(0.4, 0.8, noise2(wx / 7, d / 5, ws + 19)) * 0.85); if (n1 > 0.66) setMix(c, c, C.earth, 0.45); if (noise2(wx / 5, d / 3, ws + 22) > 0.68) setMix(c, C.flush, C.lush, 0.3); PA.t = SF.CHAR; }
-  }
+  } else if (kind === K.BURN) burnGround(W, wx, d, bs, c, rng);
   if (d < 340) {
     const rs = featSeg(W, s, wx, K.RIVER);
     if (rs) {
@@ -413,21 +459,52 @@ function paint(W, wx, d, rng) {
 // lens-shaped canopy, lit on top and dark beneath. r: the tree's own rng.
 function* acacia(ctx, out0, x, y0, d, H, Wd, r, o = {}) {
   const out = withMove(out0, o.move != null ? o.move : gPair(0, 301, ctx.x0 + x, d)), kind = o.kind != null ? o.kind : KIND.TREE;
-  const bark = o.burnt ? C.charBark : C.bark, T = Wd * 0.12 + 0.6, cb = y0 + H - T;
+  const bark = o.burnt || o.scorch ? C.charBark : C.bark, T = Wd * 0.12 + 0.6, cb = y0 + H - T, sheen = [0.24, 0.22, 0.2];
   const lean = (r() - 0.5) * 0.22 * H, forkY = y0 + H * (0.28 + 0.14 * r()), fx = x + lean * 0.35, cx = x + lean * 0.7;
   const rt = limb(0.02 * H + 0.06, d), ph = r() * 6.283;
   strut(out, x, y0 - 0.2, -d, fx, forkY, -d, rt, bark, 2, 1, kind);
-  const nl = 4 + Math.floor(r() * 3);
+  if (o.burnt || o.scorch) {
+    // the lit side of a charred trunk has a grey sheen; the ash it stands in
+    strut(out, x - rt * 0.55, y0, -(d - rt), fx - rt * 0.55, forkY, -(d - rt), rt * 0.4, sheen, 2, 1, kind);
+    if (o.burnt) out0(x + Wd * 0.06, y0 + 0.06, -d, Wd * 0.2, 0.04, Wd * 0.1, C.ashPale[0], C.ashPale[1], C.ashPale[2], 0.8, 0, 0, 0, 1, KIND.GROUND);
+  }
+  const nl = 4 + Math.floor(r() * 3), lbark = o.scorch ? C.bark : bark;
   for (let i = 0; i < nl; i++) {
     const a = ((i + r()) / nl) * 6.283, rho = Wd * (0.2 + 0.24 * r()), ca = Math.cos(a), sa = Math.sin(a);
     const tx = cx + ca * rho, tz = -(d + sa * rho * 0.8), ty = cb + T * 0.35;
     const mx = fx + ca * rho * 0.42, mz = -(d + sa * rho * 0.34), my = forkY + (ty - forkY) * 0.62;
     strut(out, fx, forkY, -d, mx, my, mz, rt * 0.72, bark, 2, 1, kind);
-    strut(out, mx, my, mz, tx, ty, tz, rt * 0.5, bark, 2, 1, kind);
-    if (o.burnt) for (let k = 0; k < 2; k++) strut(out, tx, ty, tz, tx + (r() - 0.5) * Wd * 0.25, ty + T * (0.3 + r()), tz + (r() - 0.5) * Wd * 0.2, rt * 0.3, bark, 1, 1, kind);
+    if (o.burnt) {
+      // a burnt tree: some limbs broken off short, the rest ending in a spray of fine twigs that
+      // still keeps the flat top's outline
+      if (r() < 0.3) { strut(out, mx, my, mz, mx + (tx - mx) * 0.3, my + (ty - my) * 0.35, mz + (tz - mz) * 0.3, rt * 0.5, bark, 1, 1, kind); continue; }
+      strut(out, mx, my, mz, tx, ty, tz, rt * 0.5, bark, 2, 1, kind);
+      strut(out, mx - rt * 0.3, my, mz + rt, tx - rt * 0.2, ty, tz + rt, rt * 0.2, sheen, 1, 1, kind);
+      for (let k = 0; k < 3; k++) {
+        const b2 = a + (k - 1) * 0.9 + (r() - 0.5) * 0.5, l2 = Wd * (0.1 + 0.1 * r()), ex = tx + Math.cos(b2) * l2, ey = ty + T * (0.25 + 0.6 * r()), ez = tz - Math.sin(b2) * l2 * 0.8;
+        strut(out, tx, ty, tz, ex, ey, ez, rt * 0.28, bark, 1, 1, kind);
+        strut(out, ex, ey, ez, ex + Math.cos(b2) * l2 * 0.6, ey + T * 0.12, ez - Math.sin(b2) * l2 * 0.5, rt * 0.17, bark, 1, 1, kind);
+      }
+    } else strut(out, mx, my, mz, tx, ty, tz, rt * 0.5, lbark, 2, 1, kind);
   }
   if (out.due()) yield;
-  if (o.burnt) return;
+  if (o.burnt) {
+    // one in three keeps its scorched leaves: a thin, broken, rust-brown top
+    if (o.leaves) {
+      // (small strokes in a few clumps at the limb ends, with sky between them: a whole lens of
+      // brown is a pancake)
+      const sz0 = clamp(detail(out, d, 1.1), 0.12, Wd * 0.032), nc = 4 + Math.floor(r() * 3), per = clamp(Math.round(110 * clamp(out.density, 0.5, 1.4) / nc), 5, 22);
+      for (let q = 0; q < nc; q++) {
+        const a = r() * 6.283, rho = 0.3 + 0.6 * r(), kx = cx + Math.cos(a) * rho * Wd * 0.5, kz = d + Math.sin(a) * rho * Wd * 0.4, kw = Wd * (0.1 + 0.08 * r());
+        for (let i = 0; i < per; i++) {
+          const k = 0.5 + 0.8 * r(), sz = sz0 * (0.7 + 0.6 * r()), v = r();
+          out(kx + (r() - 0.5) * 2 * kw, cb + T * (0.35 + 0.55 * v), -(kz + (r() - 0.5) * kw), sz * 1.5, sz * 0.45, sz, C.rust[0] * k * (0.8 + 0.5 * v), C.rust[1] * k * (0.8 + 0.5 * v), C.rust[2] * k, 1, 0, 0, 0, 1, kind);
+        }
+      }
+      if (out.due()) yield;
+    }
+    return;
+  }
   const s = Math.max(0.14, detail(out, d, 1.25)), area = Wd * (T + 1.2) * 1.5;
   const n = clamp(Math.round(area / (s * s)), 8, Math.round(340 * clamp(out.density, 0.5, 1.6)));
   const ss = clamp(Math.sqrt(area / n), s, Wd * 0.22);
@@ -440,6 +517,7 @@ function* acacia(ctx, out0, x, y0, d, H, Wd, r, o = {}) {
     const k = (0.82 + 0.3 * r()) * (1 - 0.13 * ca) * (1 - 0.1 * sa);
     const lit = Math.pow(v, 1.3) * (0.6 + 0.4 * rho);
     const c0 = C.acDark, c1 = C.acLit, sz = ss * (0.75 + 0.5 * r());
+    if (o.scorch && v < 0.42 + 0.25 * Math.sin(2 * a + ph)) { out(cx + ca * R, yb + (yt - yb) * v, -(d + sa * R * 0.85), sz * 1.5, sz * 0.42, sz, C.rust[0] * k * (0.7 + v), C.rust[1] * k * (0.7 + v), C.rust[2] * k * (0.7 + v), 1, 0, 0, 0, 1, kind); if (out.due()) yield; continue; }
     out(cx + ca * R, yb + (yt - yb) * v, -(d + sa * R * 0.85), sz * 1.5, sz * 0.42, sz, (c0[0] + (c1[0] - c0[0]) * lit) * k, (c0[1] + (c1[1] - c0[1]) * lit) * k, (c0[2] + (c1[2] - c0[2]) * lit) * k, 1, 0, 0, 0, 1, kind);
     if (out.due()) yield;
   }
@@ -449,7 +527,13 @@ function acaciaFar(out, x, y0, d, H, Wd, mv, burnt = false) {
   const T = Math.max(Wd * 0.11 + 0.5, 0.0011 * d), rt = limb(0.2, d), kind = KIND.TREE;
   const b = burnt ? C.charBark : mul3(C.bark, 0.8);
   out(x, y0 + (H - T) * 0.5, -d, rt, (H - T) * 0.52, rt, b[0], b[1], b[2], 1, 0, 0, 0, 1, kind, mv);
-  if (burnt) { out(x, y0 + H - T, -d, Wd * 0.3, rt * 0.8, rt, b[0], b[1], b[2], 1, 0, 0, 0, 1, kind, mv); return; }
+  if (burnt) {
+    const o2 = withMove(out, mv), fy = y0 + (H - T) * 0.62, lean = ((Math.round(x * 7 + d) & 3) - 1.5) * 0.06 * Wd;
+    strut(o2, x, fy, -d, x - Wd * 0.3 + lean, y0 + H * 0.96, -d, rt * 0.6, b, 1, 1, kind);
+    strut(o2, x, fy, -d, x + Wd * 0.26 + lean, y0 + H * 0.9, -d, rt * 0.6, b, 1, 1, kind);
+    strut(o2, x, fy, -d, x + lean * 0.5, y0 + H, -d, rt * 0.5, b, 1, 1, kind);
+    return;
+  }
   out(x, y0 + H - T * 0.6, -d, Wd * 0.4, T * 0.5, Wd * 0.3, C.acDark[0], C.acDark[1], C.acDark[2], 1, 0, 0, 0, 1, kind, mv);
   out(x - Wd * 0.05, y0 + H - T * 0.2, -(d - 0.5), Wd * 0.32, T * 0.24, Wd * 0.2, C.acLit[0] * 0.9, C.acLit[1] * 0.9, C.acLit[2] * 0.9, 1, 0, 0, 0, 1, kind, mv);
 }
@@ -491,12 +575,27 @@ function euphorbia(out0, x, y0, d, H, r, wx) {
 }
 // A riverside fig: a short thick trunk and a broad, heavy crown of several dark lumps.
 function* fig(ctx, out0, x, y0, d, H, r, wx) {
-  const out = withMove(out0, gPair(1, 304, wx, d)), Wd = H * 1.25, rt = limb(0.045 * H, d);
-  strut(out, x, y0 - 0.2, -d, x, y0 + H * 0.45, -d, rt, C.bark, 2, 1, KIND.TREE);
-  const s = Math.max(0.2, detail(out, d, 1.5)), nTot = clamp(Math.round((Wd * H * 0.84) / (s * s)), 10, Math.round(300 * clamp(out.density, 0.5, 1.6))), nl = 5;
-  for (let i = 0; i < nl; i++) {
-    const u = i / (nl - 1) - 0.5, lx = x + u * Wd * 0.72 + (r() - 0.5) * 2, ly = y0 + H * (0.6 + 0.18 * (1 - 4 * u * u)) + (r() - 0.5) * H * 0.08, lr = Wd * (0.2 + 0.06 * r());
-    yield* blob(ctx, out, lx, ly, d + (r() - 0.5) * Wd * 0.3, lr, lr * 0.8, lr, { n: Math.round(nTot / nl), color: jitter(C.fig, r, 0.12), rng: r, kind: KIND.TREE, inner: 0.45 });
+  const out = withMove(out0, gPair(1, 304, wx, d)), Wd = H * 1.25, rt = limb(0.05 * H, d), kind = KIND.TREE, bark = [0.34, 0.3, 0.26];
+  const forkY = y0 + H * 0.3;
+  strut(out, x, y0 - 0.2, -d, x, forkY, -d, rt, bark, 2, 1, kind);
+  strut(out, x - rt * 0.5, y0, -(d - rt), x - rt * 0.5, forkY, -(d - rt), rt * 0.4, mul3(bark, 1.35), 2, 1, kind);
+  const s0 = Math.max(0.2, detail(out, d, 1.3)), nTot = clamp(Math.round((Wd * H * 1.1) / (s0 * s0)), 24, Math.round(420 * clamp(out.density, 0.5, 1.6)));
+  const nc = nTot < 60 ? 5 : 9, per = Math.max(4, Math.round(nTot / nc)), dk = mul3(C.fig, 0.5), lit = [0.3, 0.46, 0.16];
+  // the shade inside the crown, so no sky shows between the clumps
+  out(x, y0 + H * 0.66, -d, Wd * 0.3, H * 0.17, Wd * 0.24, dk[0], dk[1], dk[2], 1, 0, 0, 0, 1, kind);
+  for (let i = 0; i < nc; i++) {
+    // clumps round the rim and over the top: a wide dome with a broken outline
+    const top = i >= nc - 3, a = ((i + 0.5 * r()) / (nc - 3)) * 6.283, rho = top ? 0.22 * r() + 0.12 * (i - nc + 3) : 0.62 + 0.3 * r();
+    const kx = x + Math.cos(a) * rho * Wd * 0.5, kd = d + Math.sin(a) * rho * Wd * 0.4, ky = y0 + H * (top ? 0.8 + 0.08 * r() : 0.56 + 0.16 * r()), kr = Wd * (0.17 + 0.07 * r());
+    strut(out, x, forkY, -d, kx, ky - kr * 0.3, -kd, rt * 0.45, bark, 2, 1, kind);
+    const ss = clamp(Math.sqrt((kr * kr * 5) / per), s0 * 0.8, kr * 0.42);
+    for (let k = 0; k < per; k++) {
+      const b2 = r() * 6.283, v = r() * 2 - 1, hr = Math.sqrt(1 - v * v), ux = Math.cos(b2) * hr, uz = Math.sin(b2) * hr;
+      // lit where it faces up and to the left (the sun), dark underneath
+      const l = clamp(0.5 + 0.6 * v - 0.25 * ux - 0.12 * uz, 0, 1), kk = 0.85 + 0.3 * r(), sz = ss * (0.7 + 0.6 * r());
+      out(kx + ux * kr, ky + v * kr * 0.62, -(kd + uz * kr * 0.8), sz * 1.25, sz * 0.6, sz, (dk[0] + (lit[0] - dk[0]) * l * l) * kk, (dk[1] + (lit[1] - dk[1]) * l * l) * kk, (dk[2] + (lit[2] - dk[2]) * l * l) * kk, 1, 0, 0, 0, 1, kind);
+    }
+    if (out.due()) yield;
   }
 }
 // A fan palm (doum, wild date): a slim leaning trunk and a ball of fronds.
@@ -536,6 +635,31 @@ function* mound(out0, x, y0, d, Hm, r, mv) {
     yield* lathe(out, x + Math.cos(a) * R * 0.9, y0 - 0.1, d + Math.sin(a) * R * 0.6 - R * 0.3, h2, (t) => R * 0.5 * (Math.pow(1 - t, 0.7) + 0.12), C.mound, p, r, KIND.ROCK, 0.3);
   }
 }
+// What stands on burnt ground where a tuft of grass would: in the drifts of new growth a bunch of
+// fine short green blades (they sway); elsewhere, near the line, the charred base of a tussock with
+// a few stiff stalks, some ashen or scorched straw at the tip (they do not). fl: how thick the new
+// growth is here (0..1).
+function burnTuft(out, x, y0, d, u, v, fl, rng) {
+  const grow = 1 + d / 260;
+  if (v < fl * 0.92) {
+    const h = (0.2 + 0.26 * u) * grow, rb = Math.max(0.018, 0.0011 * d), k = 0.8 + 0.4 * rng();
+    const c0 = mul3(C.blade0, k), c1 = mul3(C.blade1, k);
+    if (d < 90) {
+      const nb = d < 40 ? 4 : 3;
+      for (let i = 0; i < nb; i++) { const a = (i - (nb - 1) / 2) * 0.34 + (rng() - 0.5) * 0.3, hh = h * (0.7 + 0.5 * rng()), bx = x + (rng() - 0.5) * h * 0.7; swayStrut(out, bx, y0, -d, bx + Math.sin(a) * hh, y0 + Math.cos(a) * hh, -d, rb, i & 1 ? c1 : mix3(c0, c1, 0.4), 1, y0); }
+    } else swayBlob(out, x, y0 + h * 0.5, -d, Math.max(0.3, 0.0034 * d) * (0.8 + u), h * 0.5, mix3(c0, c1, 0.3 + 0.5 * u), y0);
+    return;
+  }
+  if (d > 120 || u < 0.35) return;
+  const w = Math.max(0.07, 0.003 * d), h = (0.16 + 0.4 * rng()) * grow, rs = Math.max(0.02, 0.0012 * d);
+  out(x, y0 + w * 0.3, -d, w * 1.5, w * 0.5, w, 0.04, 0.036, 0.034, 1, 0, 0, 0, 1, KIND.OTHER);
+  const tipc = v > 0.95 ? mul3(C.ashPale, 0.8) : v > 0.74 ? C.scorch : [0.1, 0.09, 0.085], ns = 2 + Math.floor(rng() * 3), a0 = (rng() - 0.5) * 0.5;
+  for (let i = 0; i < ns; i++) {
+    const a = a0 + (i - (ns - 1) / 2) * 0.36 + (rng() - 0.5) * 0.4, hh = h * (0.35 + 0.9 * rng()), tx = x + Math.sin(a) * hh, ty = y0 + Math.cos(a) * hh;
+    strut(out, x, y0, -d, (x + tx) / 2, (y0 + ty) / 2, -d, rs, [0.05, 0.045, 0.04], 1, 1, KIND.OTHER);
+    strut(out, (x + tx) / 2, (y0 + ty) / 2, -d, tx, ty, -d, rs * 0.9, tipc, 1, 1, KIND.OTHER);
+  }
+}
 // Tall grass that sways. Near the line a tuft is two blades and a pale head; further out one lit
 // blob over the ground's own colour. Reeds where the ground is wet, maize in the fields, a short
 // green flush on the burn, nothing on water, roads and bare earth.
@@ -544,12 +668,12 @@ function* grass(ctx, out, W, dLo, dHi, n) {
   for (let k = 0; k < tufts; k++) {
     const d = Math.exp(la + (lb - la) * rng()), x = rng() * ctx.length, wx = ctx.x0 + x, u = rng(), v = rng();
     const c = paint(W, wx, d, null), t = PA.t;
-    if (t === SF.WATER || t === SF.ROAD || t === SF.BARE || t === SF.MUD || (t === SF.CHAR && (u < 0.7 || d < 26))) continue;
+    if (t === SF.WATER || t === SF.ROAD || t === SF.BARE || t === SF.MUD) continue;
+    if (t === SF.CHAR) { burnTuft(out, x, W.H(wx, d), d, u, v, PA.fl, rng); if (out.due()) yield; continue; }
     const y0 = W.H(wx, d);
     let h = (0.4 + 0.55 * u) * (1 + d / 400), tip, base;
     if (t === SF.WET && PA.far) { h *= 2.2; base = mul3(C.lush, 0.6); tip = mix3(C.lush, C.straw, 0.35 + 0.3 * v); }
     else if (t === SF.MAIZE) { h = 1.9 + 0.5 * u; base = mul3(C.maize, 0.6); tip = mix3(C.maize, C.straw, 0.3 * v); }
-    else if (t === SF.CHAR) { if (v < 0.5) { h = 0.2 + 0.3 * u; base = [0.09, 0.08, 0.07]; tip = [0.13, 0.12, 0.1]; } else { h = 0.3 + 0.2 * u; base = mul3(C.flush, 0.7); tip = mul3(C.flush, 1.2); } }
     else if (t === SF.FLUSH) { h *= 0.45; base = mul3(C.flush, 0.7); tip = mul3(C.flush, 1.15); }
     else { base = mul3(c, 0.78); tip = mix3(c, C.straw, 0.45 + 0.4 * v); tip[0] *= 1.08; tip[1] *= 1.06; }
     if (d < 6 + h * 2.5) h = Math.min(h, 1.2);
@@ -570,7 +694,7 @@ function* grass(ctx, out, W, dLo, dHi, n) {
 // ---------------------------------------------------------------------------------------------
 // Animals and people (written life size, facing along (fx, fd); drawn through magOut)
 // ---------------------------------------------------------------------------------------------
-const BIG = { zebra: 2.1, gnu: 2.1, gazelle: 2.6, giraffe: 1.6, elephant: 1.5, cattle: 2.0, person: 1.9, lion: 2.4, hippo: 1.8, stork: 2.7, flamingo: 2.6, hut: 1.9, truck: 1.6, vulture: 2.8, mound: 1.5 };
+const BIG = { zebra: 2.1, gnu: 2.1, gazelle: 3.0, giraffe: 1.6, elephant: 1.5, cattle: 2.0, person: 1.9, lion: 2.4, hippo: 2.3, stork: 2.7, flamingo: 2.6, hut: 1.9, truck: 1.6, vulture: 2.8, mound: 1.5 };
 // Four-legged animals: body half-length a, centre height by, radii rb (up) and rw (across), neck
 // n0 -> n1, head hl, leg radius lr.
 const BEASTS = {
@@ -579,26 +703,67 @@ const BEASTS = {
   gazelle: { a: 0.46, by: 0.64, rb: 0.19, rw: 0.15, n0: [0.36, 0.76], n1: [0.56, 1.1], nr: 0.07, hl: 0.17, lr: 0.03, tail: [-0.5, 0.74, -0.56, 0.5] },
   cattle: { a: 0.82, by: 1.0, rb: 0.38, rw: 0.33, n0: [0.7, 1.1], n1: [1.02, 1.2], nr: 0.2, hl: 0.3, lr: 0.07, tail: [-0.86, 1.22, -0.94, 0.5] },
 };
+// The skin of a body: small flat splats lying in the surface of an ellipsoid a long (along the
+// frame's forward, tilted by o.slope), rb high and rw wide about (cx, cy), in ni rings of nj, lit
+// from above and dark beneath, over a core that fills the gaps. One splat the size of the body is a
+// glow with no edge; this has one. colorAt(i, t, cn, sn): ring i at t (-1 the rear .. 1 the front),
+// cn 1 on top and -1 underneath, sn > 0 on the side away from the line. o.prof(t) swells a ring,
+// o.lift(t) raises it, o.minY drops what would lie under a height (water), o.tight < 1.3 leaves the
+// rings apart (stripes).
+function hull(out, F, cx, cy, a, rb, rw, ni, nj, colorAt, o = {}) {
+  const slope = o.slope || 0, sl = Math.hypot(1, slope), u = F.dir(1 / sl, slope / sl, 0), minY = o.minY != null ? o.minY : -1e9;
+  if (o.core) ell(out, ...F(cx, Math.max(cy, minY + rb * 0.55), 0), a * 0.8, rb * 0.7, rw * 0.7, u[0], u[1], u[2], o.core);
+  const da = (a * 0.94 / ni) * (o.tight || 1.3);
+  for (let i = 0; i < ni; i++) {
+    const t = ((i + 0.5) / ni) * 2 - 1, k = Math.sqrt(1 - t * t * 0.9) * (o.prof ? o.prof(t) : 1);
+    const px = cx + t * a * 0.94, py = cy + slope * t * a + (o.lift ? o.lift(t) : 0), tb = (3.1416 * (rb + rw) * 0.5 * k / nj) * 1.3;
+    for (let j = 0; j < nj; j++) {
+      const th = ((j + (i & 1) * 0.5) / nj) * 6.2832, cn = Math.cos(th), sn = Math.sin(th), y = py + rb * k * cn * 0.9;
+      if (y < minY) continue;
+      const c = colorAt(i, t, cn, sn), f = (cn > 0 ? 0.76 + 0.34 * cn : 0.76 + 0.32 * cn) * (1 - 0.1 * sn);
+      const p = F(px, y, rw * k * sn * 0.9), tg = F.dir(0, -sn * rb, cn * rw), q = quatBasis(u[0], u[1], u[2], tg[0], tg[1], tg[2]);
+      out(p[0], p[1], p[2], da * ELL_K, tb * ELL_K, Math.max(0.02, tb * 0.3 * ELL_K), c[0] * f, c[1] * f, c[2] * f, 1, q[0], q[1], q[2], q[3], KIND.OTHER);
+    }
+  }
+}
+// The shadow under a standing animal (the sun is high and to the left).
+function shadow(out, x, y0, d, rx, rz) { out(x + rx * 0.25, y0 + 0.04, -d, rx, 0.03, rz, 0.2, 0.16, 0.08, 0.5, 0, 0, 0, 1, KIND.GROUND); }
 function beast(out, x, y0, d, fx, fd, type, r, o = {}) {
   const B = BEASTS[type], F = frame(x, y0, d, fx, fd);
   const col = o.col || (type === 'zebra' ? C.zebra : type === 'gnu' ? jitter(C.gnu, r, 0.12) : type === 'gazelle' ? jitter(C.gazelle, r, 0.08) : CATTLE[Math.floor(r() * CATTLE.length)]);
   const cs = mul3(col, 0.66), cl = mul3(col, 1.12), dark = type === 'zebra' ? C.stripe : mul3(col, 0.4);
-  const rl = limb(B.lr, d), st = r(), ly = B.by - B.rb * 0.6, graze = !!o.graze;
-  for (const [lx, side] of [[0.7, 1], [-0.76, 1], [0.76, -1], [-0.7, -1]]) {
+  const rl = limb(B.lr, d), st = r(), ly = B.by - B.rb * 0.6, graze = !!o.graze, wade = o.wade || 0, coarse = d > 105 || out.density < 0.55;
+  if (!wade) shadow(out, x, y0, d, B.a * 1.25, B.rw * 1.5);
+  for (const [lx, side] of wade ? [] : [[0.7, 1], [-0.76, 1], [0.76, -1], [-0.7, -1]]) {
     const sw = (side > 0 ? st - 0.5 : 0.5 - st) * (lx > 0 ? 0.3 : -0.3) * B.a;
     const top = F(lx * B.a, ly, side * B.rw * 0.55), knee = F(lx * B.a + sw * 0.4, ly * 0.45, side * B.rw * 0.55), foot = F(lx * B.a + sw, 0.02, side * B.rw * 0.55);
     const lc = type === 'zebra' ? (side > 0 ? [0.4, 0.39, 0.37] : [0.56, 0.55, 0.52]) : type === 'gnu' ? mul3(col, 0.7) : side > 0 ? mul3(cs, 0.8) : cs;
     strut(out, ...top, ...knee, rl * 1.3, lc, 1, 1, KIND.OTHER);
     strut(out, ...knee, ...foot, rl, lc, 1, 1, KIND.OTHER);
+    // (a zebra's legs are banded across: the bands outlast the train's speed, which smears upright stripes)
+    if (type === 'zebra' && !coarse) for (const q of [0.3, 0.62]) ell(out, lerp(top[0], foot[0], q), lerp(top[1], foot[1], q), lerp(top[2], foot[2], q), 0.035, rl * 1.7, rl * 1.7, 0, 1, 0, C.stripe);
   }
-  ell(out, ...F(0, B.by, 0), B.a, B.rb, B.rw, ...F.dir(1, 0.03, 0), col);
-  ell(out, ...F(0.04, B.by - B.rb * 0.45, 0), B.a * 0.78, B.rb * 0.55, B.rw * 0.92, ...F.dir(1, 0, 0), type === 'gazelle' ? C.white : cs);
-  ell(out, ...F(B.a * 0.55, B.by + B.rb * (type === 'gnu' ? 0.3 : 0.15), 0), B.a * 0.42, B.rb * (type === 'gnu' ? 1.15 : 0.95), B.rw * 0.95, ...F.dir(1, 0.2, 0), type === 'gnu' ? mul3(col, 1.25) : cl);
-  if (type === 'cattle') ell(out, ...F(B.a * 0.5, B.by + B.rb * 1.0, 0), 0.24, 0.2, 0.16, ...F.dir(1, 0, 0), cl);      // the zebu's hump
-  if (type === 'gazelle') for (const side of [-1, 1]) ell(out, ...F(0, B.by - 0.03, side * B.rw * 0.98), B.a * 0.62, 0.045, 0.02, ...F.dir(1, 0, 0), [0.1, 0.08, 0.07]);
+  const ni = type === 'zebra' ? 7 : coarse ? 4 : 6, nj = coarse ? 5 : 7, minY = wade ? wade : undefined;
   if (type === 'zebra') {
-    for (let i = -3; i <= 3; i++) { const px = i * 0.21 * B.a + 0.02, k = Math.sqrt(1 - (i * 0.21) * (i * 0.21) * 0.9); ell(out, ...F(px, B.by, 0), 0.035, B.rb * k * 1.03, B.rw * k * 1.04, ...F.dir(1, i * 0.08, 0), C.stripe); }
-    ell(out, ...F(-B.a * 0.93, B.by + 0.02, 0), 0.07, B.rb * 0.6, B.rw * 0.6, ...F.dir(1, 0, 0), C.zebra);
+    // three broad black bands round the barrel, bands lying across the haunch, a white belly
+    hull(out, F, 0, B.by, B.a, B.rb, B.rw, ni, nj, (i, t, cn) => (cn < -0.8 ? C.zebra : i === 0 ? ((Math.floor((cn + 1) * 2.6) & 1) ? C.stripe : C.zebra) : (i & 1) ? C.zebra : C.stripe), { core: [0.42, 0.41, 0.39], tight: 1.02, minY });
+  } else if (type === 'gnu') {
+    // high at the shoulder and falling away to the rump; a slate flank with a silver sheen, dark
+    // brindle bars on the forequarters, a dark belly
+    const g1 = mix3(col, [0.42, 0.4, 0.38], 0.55), g2 = mul3(col, 0.55);
+    hull(out, F, 0, B.by, B.a, B.rb, B.rw, ni, nj, (i, t, cn) => (cn < -0.55 ? g2 : t > 0 && (i & 1) ? mul3(col, 0.75) : g1), { core: g2, minY, prof: (t) => 1 + 0.2 * smooth(-0.3, 0.6, t), lift: (t) => 0.16 * B.rb * smooth(-0.4, 0.6, t) * 2 - 0.1 * B.rb });
+  } else if (type === 'gazelle') {
+    // fawn above, the black band along the flank, white beneath and on the rump
+    hull(out, F, 0, B.by, B.a, B.rb, B.rw, ni, nj, (i, t, cn) => (i === 0 && cn < 0.5 ? C.white : cn > -0.3 ? col : C.white), { core: mul3(col, 0.8), minY });
+    for (const side of [-1, 1]) ell(out, ...F(0.02, B.by - B.rb * 0.36, side * B.rw * 0.93), B.a * 0.6, 0.05, 0.02, ...F.dir(1, 0.04, 0), [0.09, 0.07, 0.06]);
+  } else {
+    const pied = o.pied ? CATTLE[(o.pied + 1) % CATTLE.length] : null, ph = r() * 6.283;
+    hull(out, F, 0, B.by, B.a, B.rb, B.rw, ni, nj, (i, t, cn, sn) => (pied && Math.sin(i * 2.1 + ph) * Math.cos(sn * 2 + cn * 3 + ph) > 0.2 ? pied : col), { core: cs, minY });
+    hull(out, F, B.a * 0.5, B.by + B.rb * 0.95, 0.26, 0.2, 0.17, 2, 5, () => cl, {});      // the zebu's hump
+  }
+  if (wade) {
+    // (wading: the water breaks white round the body)
+    for (let k = 0; k < 5; k++) { const px = (k / 4 - 0.5) * 2.2 * B.a + (r() - 0.5) * 0.2, p = F(px, wade + 0.02, -B.rw * (0.9 + 0.5 * r())); out(p[0], p[1], p[2], 0.22 + 0.14 * r(), 0.035, 0.12, 0.74, 0.74, 0.7, 0.75, 0, 0, 0, 1, KIND.OTHER); }
   }
   const n1 = graze ? [B.n0[0] + (B.n1[1] - B.n0[1]) * 0.6 + 0.2 * B.a, B.by * 0.36] : B.n1;
   strut(out, ...F(B.n0[0], B.n0[1]), ...F(n1[0], n1[1]), limb(B.nr, d), type === 'gnu' ? mul3(col, 0.8) : col, 2, 1, KIND.OTHER);
@@ -618,7 +783,9 @@ function beast(out, x, y0, d, fx, fd, type, r, o = {}) {
   } else if (type === 'cattle') {
     for (const side of [-1, 1]) strut(out, ...F(n1[0] + 0.02, n1[1] + 0.1, side * 0.1), ...F(n1[0] + 0.08, n1[1] + 0.46, side * 0.42), limb(0.03, d), C.ivory, 1, 1, KIND.OTHER);
   }
-  strut(out, ...F(B.tail[0], B.tail[1]), ...F(B.tail[2], B.tail[3]), limb(type === 'gnu' ? 0.07 : 0.045, d), dark, 2, 1, KIND.OTHER);
+  if (!wade) strut(out, ...F(B.tail[0], B.tail[1]), ...F(B.tail[2], B.tail[3]), limb(type === 'gnu' ? 0.07 : 0.045, d), dark, 2, 1, KIND.OTHER);
+  // ears: two small leaves behind the head (what tells a head from a lump at a glance)
+  if (!coarse) for (const side of [-1, 1]) ell(out, ...F(n1[0] - 0.05, n1[1] + (graze ? 0.02 : 0.1), side * B.hl * 0.34), B.hl * 0.3, B.hl * 0.16, 0.03, ...F.dir(-0.4, 1, side * 0.9), type === 'zebra' ? [0.5, 0.49, 0.46] : type === 'gnu' ? [0.12, 0.11, 0.1] : cs);
 }
 // A giraffe: long legs, a back that slopes down from the shoulders, the neck, and the patches.
 // neckK stretches the neck (the dreamlike "logic" dial).
@@ -630,9 +797,10 @@ function giraffe(out, x, y0, d, fx, fd, r, neckK = 1, browse = false) {
     strut(out, ...F(lx, ty, side * 0.2), ...F(lx + sw * 0.4, ty * 0.48, side * 0.2), rl * 1.35, lc, 2, 1, KIND.OTHER);
     strut(out, ...F(lx + sw * 0.4, ty * 0.48, side * 0.2), ...F(lx + sw, 0.03, side * 0.2), rl, mix3(lc, C.pale, 0.35), 2, 1, KIND.OTHER);
   }
-  ell(out, ...F(0, 2.5, 0), 0.98, 0.52, 0.4, ...F.dir(1, 0.26, 0), col);
-  ell(out, ...F(0, 2.25, 0), 0.8, 0.3, 0.36, ...F.dir(1, 0.2, 0), cs);
-  ell(out, ...F(0.6, 2.85, 0), 0.5, 0.52, 0.38, ...F.dir(0.5, 1, 0), col);
+  // the body: a skin of patches and the pale net between them, deep at the shoulder
+  const coarse = d > 105 || out.density < 0.55, gi = coarse ? 5 : 7, gj = coarse ? 6 : 8, cream = mix3(col, C.pale, 0.35);
+  shadow(out, x, y0, d, 1.3, 0.7);
+  hull(out, F, 0.05, 2.52, 1.02, 0.56, 0.4, gi, gj, (i, t, cn, sn) => (cn < -0.7 ? cream : ((i * 3 + Math.floor((Math.atan2(sn, cn) + 3.1416) * gj / 6.2832) * 5) % 7) < 4 ? pt : cream), { slope: 0.26, core: mul3(pt, 0.9), prof: (t) => 1 + 0.22 * smooth(-0.1, 0.8, t), tight: 1.15 });
   const nL = 2.25 * neckK, nd = browse ? [0.6, 0.8] : [0.4, 0.92], nx0 = 0.82, ny0 = 3.1, np = Math.max(4, Math.round(4 * neckK));
   for (let i = 0; i < np; i++) {
     const t = (i + 0.5) / np, rr = lerp(0.24, 0.12, t);
@@ -644,27 +812,35 @@ function giraffe(out, x, y0, d, fx, fd, r, neckK = 1, browse = false) {
   ell(out, ...F(hx + 0.2, hy + 0.02), 0.33, 0.12, 0.11, ...F.dir(1, -0.3, 0), col);
   for (const side of [-1, 1]) strut(out, ...F(hx + 0.02, hy + 0.1, side * 0.06), ...F(hx - 0.02, hy + 0.3, side * 0.07), limb(0.025, d), pt, 1, 1, KIND.OTHER);
   poly(out, [F(-0.95, 2.35), F(-1.06, 1.7), F(-1.04, 1.25)], limb(0.04, d), limb(0.05, d), [0.12, 0.1, 0.09], KIND.OTHER, 1);
-  for (let i = 0; i < 9; i++) {
-    const px = -0.75 + 1.5 * ((i + r() * 0.6) / 9), py = 2.3 + 0.26 * px + 0.42 * r();
-    for (const side of [-1, 1]) ell(out, ...F(px, py, side * 0.39), 0.15, 0.12, 0.03, ...F.dir(1, 0.2, 0), pt);
-  }
+  for (const side of [-1, 1]) ell(out, ...F(hx - 0.06, hy + 0.06, side * 0.13), 0.12, 0.06, 0.03, ...F.dir(-0.3, 0.4, side), cs);   // ears
 }
 // An elephant: the bulk, pillar legs, great flat ears, trunk and tusks. Dusted red by the earth.
 function elephant(out, x, y0, d, fx, fd, r, o = {}) {
-  const F = frame(x, y0, d, fx, fd), col = jitter(mix3(C.ele, C.eleDust, r()), r, 0.06), cs = mul3(col, 0.66), cl = mul3(col, 1.13);
-  const lr = limb(0.25, d);
-  for (const [lx, side] of [[0.95, 1], [-1.0, 1], [1.05, -1], [-0.9, -1]]) strut(out, ...F(lx, 1.7, side * 0.48), ...F(lx, 0.05, side * 0.48), lr, side > 0 ? mul3(cs, 0.82) : cs, 2, 1, KIND.OTHER);
-  ell(out, ...F(0, 2.2, 0), 1.6, 1.0, 0.85, ...F.dir(1, 0.04, 0), col);
-  ell(out, ...F(0, 1.72, 0), 1.3, 0.5, 0.8, ...F.dir(1, 0, 0), cs);
-  ell(out, ...F(-0.85, 2.3, 0), 0.8, 0.86, 0.8, ...F.dir(1, -0.3, 0), col);
-  ell(out, ...F(0.45, 2.78, 0), 0.9, 0.5, 0.68, ...F.dir(1, 0.1, 0), cl);
-  ell(out, ...F(1.85, 2.55, 0), 0.7, 0.6, 0.52, ...F.dir(0.45, 1, 0), col);
-  ell(out, ...F(1.95, 2.95, 0), 0.4, 0.3, 0.42, ...F.dir(1, 0, 0), cl);
-  for (const side of [-1, 1]) ell(out, ...F(1.42, 2.5, side * 0.7), 0.74, 0.6, 0.07, 0, 1, 0, side > 0 ? cs : mul3(col, 0.9));
-  const tr = o.up ? [F(2.35, 2.4), F(2.8, 2.3), F(3.0, 2.8), F(2.85, 3.3)] : [F(2.35, 2.35), F(2.62, 1.45), F(2.58, 0.7), F(2.42, 0.25)];
-  poly(out, tr, limb(0.2, d), limb(0.11, d), col);
-  if (!o.calf) for (const side of [-1, 1]) strut(out, ...F(2.2, 1.95, side * 0.26), ...F(2.82, 1.55, side * 0.32), limb(0.055, d), C.ivory, 2, 1, KIND.OTHER);
-  strut(out, ...F(-1.6, 2.4), ...F(-1.74, 1.3), limb(0.05, d), cs, 2, 1, KIND.OTHER);
+  const F = frame(x, y0, d, fx, fd), col = jitter(mix3(C.ele, C.eleDust, r()), r, 0.06), cs = mul3(col, 0.62), cl = mul3(col, 1.14);
+  const lr = limb(0.25, d), coarse = d > 105 || out.density < 0.55, step = (r() - 0.5) * 0.5;
+  // the hide: creased, so no two neighbouring pieces quite the same tone
+  const hide = (i, t, cn, sn) => mul3(col, 0.9 + 0.07 * ((i * 5 + Math.round((cn + 1) * 2.5) * 3 + Math.round((sn + 1) * 2)) % 4));
+  shadow(out, x, y0, d, 2.5, 1.4);
+  for (const [lx, side, sw] of [[0.95, 1, step], [-1.0, 1, -step], [1.05, -1, -step], [-0.9, -1, step]]) {
+    const lc = side > 0 ? mul3(cs, 0.82) : mul3(col, 0.8);
+    strut(out, ...F(lx, 1.75, side * 0.48), ...F(lx + sw * 0.4, 0.9, side * 0.48), lr * 1.08, lc, 2, 1, KIND.OTHER);
+    strut(out, ...F(lx + sw * 0.4, 0.9, side * 0.48), ...F(lx + sw, 0.12, side * 0.48), lr, lc, 2, 1, KIND.OTHER);
+    ell(out, ...F(lx + sw + 0.06, 0.12, side * 0.48), 0.34, 0.13, 0.3, ...F.dir(1, 0, 0), mul3(lc, 0.85));        // the foot
+  }
+  hull(out, F, -0.1, 2.22, 1.72, 1.0, 0.86, coarse ? 5 : 7, coarse ? 6 : 8, hide, { core: cs, prof: (t) => 1 + 0.07 * Math.cos(t * 3.4), lift: (t) => 0.1 * Math.cos(t * 3.2) });
+  hull(out, F, 1.9, 2.66, 0.68, 0.72, 0.56, coarse ? 3 : 4, 6, (i, t, cn, sn) => mul3(hide(i, t, cn, sn), 1.08), { slope: -0.5, core: col });
+  // the ears: wide flat plates laid back along the shoulder, a paler edge, a shadow behind
+  for (const side of [1, -1]) {
+    const ec = side > 0 ? cs : mul3(col, 0.95);
+    if (side < 0) ell(out, ...F(1.05, 2.45, side * 0.82), 0.75, 0.8, 0.06, ...F.dir(1, 0, side * 0.18), mul3(col, 0.5));
+    for (const [ex, ey, ea, eb, k] of [[1.35, 3.0, 0.42, 0.34, 1.08], [0.98, 2.7, 0.4, 0.42, 1], [1.5, 2.5, 0.4, 0.4, 0.92], [1.0, 2.2, 0.36, 0.4, 0.94], [1.38, 2.0, 0.34, 0.34, 0.86], [0.72, 2.45, 0.2, 0.5, 1.12]])
+      ell(out, ...F(ex, ey, side * (0.7 + (1.5 - ex) * 0.22)), ea, eb, 0.05, ...F.dir(1, 0, side * 0.2), mul3(ec, k));
+  }
+  const tr = o.up ? [F(2.4, 2.4), F(2.85, 2.3), F(3.1, 2.8), F(3.0, 3.35), F(2.8, 3.6)] : [F(2.4, 2.4), F(2.66, 1.75), F(2.7, 1.1), F(2.6, 0.55), F(2.38, 0.28)];
+  poly(out, tr, limb(0.23, d), limb(0.1, d), col, KIND.OTHER, 2);
+  if (!o.calf) for (const side of [-1, 1]) poly(out, [F(2.22, 2.0, side * 0.27), F(2.62, 1.66, side * 0.33), F(3.0, 1.7, side * 0.34)], limb(0.07, d), limb(0.04, d), C.ivory, KIND.OTHER, 2);
+  poly(out, [F(-1.72, 2.5), F(-1.86, 1.9), F(-1.84, 1.3)], limb(0.05, d), limb(0.04, d), cs, KIND.OTHER, 1);
+  ell(out, ...F(-1.84, 1.2, 0), 0.07, 0.14, 0.07, 0, 1, 0, [0.1, 0.09, 0.08]);
 }
 // A lion lying on a rock, head up: a tawny length, the dark mane.
 function lion(out, x, y0, d, fx, fd, r) {
@@ -677,13 +853,30 @@ function lion(out, x, y0, d, fx, fd, r) {
   poly(out, [F(-0.9, 0.3), F(-1.4, 0.12), F(-1.7, 0.3)], limb(0.04, d), limb(0.05, d), cs, KIND.OTHER, 1);
 }
 // A hippo in the water: the back, the head, ears and nostrils just clear of it. y0 is the water.
-function hippo(out, x, y0, d, fx, r) {
-  const F = frame(x, y0, d, fx, 0), col = jitter(C.hippo, r, 0.07), cl = mix3(col, C.glint, 0.3);
-  ell(out, ...F(0, 0.2, 0), 1.5, 0.7, 0.8, ...F.dir(1, 0, 0), col);
-  ell(out, ...F(-0.1, 0.62, 0), 1.0, 0.2, 0.5, ...F.dir(1, 0, 0), cl);
-  ell(out, ...F(1.9, 0.2, 0), 0.7, 0.5, 0.5, ...F.dir(1, 0, 0), col);
-  ell(out, ...F(2.4, 0.36, 0), 0.3, 0.22, 0.36, ...F.dir(1, 0, 0), cl);
-  for (const side of [-1, 1]) ell(out, ...F(1.6, 0.72, side * 0.3), 0.1, 0.16, 0.08, 0, 1, 0, mul3(col, 0.8));
+function hippo(out, x, y0, d, fx, r, mayYawn = false) {
+  const F = frame(x, y0, d, fx, 0), col = jitter(C.hippo, r, 0.07), wet = mix3(col, C.glint, 0.5), pink = [0.58, 0.4, 0.38];
+  const skin = (i, t, cn) => (cn > 0.7 ? wet : cn > 0.15 ? mul3(col, 1.3) : col), yawn = mayYawn && r() < 0.6;
+  // rings on the water round it
+  for (let k = 0; k < 5; k++) { const p = F((k / 4 - 0.5) * 5.4 + 0.6, 0.03, -(0.8 + 0.6 * r())); out(p[0], p[1], p[2], 0.6 + 0.5 * r(), 0.03, 0.12, C.glint[0], C.glint[1], C.glint[2], 0.7, 0, 0, 0, 1, KIND.OTHER); }
+  hull(out, F, 0, 0.1, 1.55, 0.74, 0.85, 6, 7, skin, { core: col, minY: 0.03 });
+  if (yawn) {
+    // jaws wide: the pink mouth and the tusks say hippo from any distance
+    hull(out, F, 1.75, 0.5, 0.6, 0.55, 0.55, 3, 6, skin, { core: col, minY: 0.03 });
+    ell(out, ...F(2.3, 1.3), 0.78, 0.3, 0.46, ...F.dir(0.55, 1, 0), mul3(col, 1.2));
+    ell(out, ...F(2.46, 1.2), 0.62, 0.15, 0.4, ...F.dir(0.55, 1, 0), pink);
+    ell(out, ...F(2.65, 0.26), 0.72, 0.22, 0.46, ...F.dir(1, 0.12, 0), col);
+    ell(out, ...F(2.62, 0.42), 0.58, 0.1, 0.4, ...F.dir(1, 0.12, 0), pink);
+    ell(out, ...F(2.12, 0.72), 0.3, 0.36, 0.36, ...F.dir(0, 1, 0), [0.36, 0.17, 0.17]);
+    for (const side of [-1, 1]) ell(out, ...F(3.02, 0.66, side * 0.26), 0.2, 0.05, 0.05, ...F.dir(-0.15, 1, 0), C.ivory);
+  } else {
+    hull(out, F, 2.0, 0.2, 0.85, 0.52, 0.56, 4, 6, skin, { core: col, minY: 0.03 });
+    hull(out, F, 2.72, 0.22, 0.42, 0.36, 0.52, 2, 6, (i, t, cn) => (cn > 0.5 ? mix3(wet, pink, 0.4) : mix3(col, pink, 0.5)), { minY: 0.03 });
+    for (const side of [-1, 1]) {
+      ell(out, ...F(1.5, 0.8, side * 0.34), 0.09, 0.15, 0.07, 0, 1, 0, mul3(col, 0.75));
+      ell(out, ...F(1.86, 0.72, side * 0.3), 0.12, 0.1, 0.1, 1, 0, 0, mul3(col, 1.2));
+      ell(out, ...F(2.86, 0.56, side * 0.22), 0.1, 0.08, 0.1, 1, 0, 0, mul3(col, 0.9));
+    }
+  }
 }
 // A wading bird: a stork (white, black flight feathers) or a flamingo (pink, the neck in an S).
 function wader(out, x, y0, d, fx, r, pink = false) {
@@ -743,6 +936,80 @@ function smoke(out, x, y0, d, Hs, r, n, k = 1) {
   for (let i = 0; i < n; i++) {
     const t = (i + r()) / n, s = (0.5 + 2.6 * t) * k * (Hs / 14), c = jitter(C.smoke, r, 0.08);
     out(x + Hs * 0.5 * t * t + (r() - 0.5) * s, y0 + Hs * t, -(d + (r() - 0.5) * s), s, s * 0.8, s * 0.8, c[0], c[1], c[2], 0.3 * (1 - 0.75 * t), 0, 0, 0, 1, KIND.OTHER, MOVE.VAPOUR);
+  }
+}
+// A thin thread of smoke from something smouldering: small pale puffs, leaning with the wind.
+function wisp(out, x, y0, d, Hs, r, n) {
+  for (let i = 0; i < n; i++) {
+    const t = (i + r()) / n, sz = Math.max(0.0012 * d, 0.14 + Hs * 0.075 * t), c = jitter([0.7, 0.7, 0.72], r, 0.06);
+    out(x + Hs * 0.45 * t * t + (r() - 0.5) * sz, y0 + Hs * t, -(d + (r() - 0.5) * sz), sz, sz * 1.25, sz, c[0], c[1], c[2], 0.34 * (1 - 0.8 * t), 0, 0, 0, 1, KIND.OTHER, MOVE.VAPOUR);
+  }
+}
+// A fallen trunk, burnt black, lying in the pale ash of what burnt off it; broken branch stubs. If
+// it is still smouldering: a thread of smoke, and by night a few embers along it.
+function burntLog(out, x, y0, d, L, r, smoulder, night) {
+  const a = (r() - 0.5) * 1.1, ca = Math.cos(a), sa = Math.sin(a), rr = limb(0.14 + 0.13 * r(), d), tip = 0.15 + 0.5 * r();
+  const ax = x - ca * L / 2, az = -(d - sa * L / 2), bx = x + ca * L / 2, bz = -(d + sa * L / 2), n = Math.max(2, Math.round(L / 1.3));
+  out(x, y0 + 0.05, -d, L * 0.6, 0.035, 0.45 + rr * 3 + Math.abs(sa) * L * 0.3, C.ashPale[0], C.ashPale[1], C.ashPale[2], 0.85, 0, 0, 0, 1, KIND.GROUND);
+  strut(out, ax, y0 + rr * 0.8, az, bx, y0 + rr * 0.7 + tip, bz, rr, C.charBark, n, 1, KIND.OTHER);
+  strut(out, ax, y0 + rr * 1.5, az + rr * 0.4, bx, y0 + rr * 1.3 + tip, bz + rr * 0.4, rr * 0.3, [0.25, 0.23, 0.21], n, 1, KIND.OTHER);
+  const nb = 2 + Math.floor(r() * 3);
+  for (let i = 0; i < nb; i++) {
+    const t = 0.25 + 0.7 * r(), px = ax + (bx - ax) * t, pz = az + (bz - az) * t, py = y0 + rr + tip * t, l2 = 0.5 + 1.1 * r(), b2 = r() * 6.283;
+    strut(out, px, py, pz, px + Math.cos(b2) * l2 * 0.7, py + l2 * (0.4 + 0.6 * r()), pz + Math.sin(b2) * l2 * 0.4, rr * 0.42, C.charBark, 1, 1, KIND.OTHER);
+  }
+  if (smoulder) {
+    wisp(out, x + ca * L * 0.2, y0 + rr * 2, d, 7 + 7 * r(), r, 7);
+    if (night) for (let i = 0; i < 3; i++) { const t = r(), e = 0.1 + 0.08 * r(); out(ax + (bx - ax) * t, y0 + rr * 1.2 + tip * t, az + (bz - az) * t + rr, e * 1.6, e, e, C.ember[0], C.ember[1] * (0.7 + 0.6 * r()), C.ember[2], 1, 0, 0, 0, 1, KIND.LIGHT, chorus(i * 3)); }
+  }
+}
+// A snag: what is left standing of a burnt trunk, broken off, with a stub of a limb.
+function snag(out, x, y0, d, Hs, r) {
+  const rr = limb(0.09 + 0.02 * Hs, d), lean = (r() - 0.5) * 0.3 * Hs, n = Math.max(2, Math.round(Hs / 1.2));
+  out(x, y0 + 0.05, -d, 0.5 + Hs * 0.22, 0.03, 0.3 + Hs * 0.1, C.ashPale[0], C.ashPale[1], C.ashPale[2], 0.8, 0, 0, 0, 1, KIND.GROUND);
+  strut(out, x, y0 - 0.1, -d, x + lean, y0 + Hs, -d, rr, C.charBark, n, 1, KIND.OTHER);
+  strut(out, x - rr * 0.55, y0, -(d - rr), x + lean - rr * 0.5, y0 + Hs * 0.92, -(d - rr), rr * 0.35, [0.25, 0.23, 0.21], n, 1, KIND.OTHER);
+  strut(out, x + lean, y0 + Hs, -d, x + lean + (r() - 0.5) * rr * 3, y0 + Hs + rr * 3.5, -d, rr * 0.45, C.charBark, 1, 1, KIND.OTHER);
+  if (Hs > 1.6) { const sg = r() < 0.5 ? 1 : -1, hy = y0 + Hs * (0.45 + 0.3 * r()), l2 = Hs * (0.25 + 0.3 * r()); strut(out, x + lean * 0.6, hy, -d, x + lean * 0.6 + sg * l2, hy + l2 * 0.7, -(d + (r() - 0.5) * l2), rr * 0.5, C.charBark, 2, 1, KIND.OTHER); }
+}
+// What lies and stands about on a burn between the line and 300 m: fallen trunks (one in four still
+// smouldering), snags, and stones the fire has bared. From world hashes, in cells of 22 m of line.
+const BC2 = 22;
+function* burnThings(ctx, out, W, dLo, dHi, night) {
+  for (const { i } of cellsAround(ctx, BC2, 8)) {
+    const k0 = segAt(W, i * BC2).kind, k1 = segAt(W, (i + 1) * BC2).kind;
+    if (k0 !== K.BURN && k1 !== K.BURN) continue;
+    const r = makeRng(hashInts(W.ws, 5501, i));
+    for (let k = 0; k < 4; k++) {
+      const u = r(), v = r(), ty = r(), sz = r(), seed = Math.floor(r() * U32) >>> 0;
+      const wx = (i + u) * BC2, d = 9 + 280 * Math.pow(v, 1.8), x = wx - ctx.x0;
+      if (d < dLo || d >= dHi || x < -6 || x > ctx.length + 6) continue;
+      paint(W, wx, d, null);
+      if (PA.t !== SF.CHAR || placeBusy(W, wx, d)) continue;
+      const y0 = W.H(wx, d), r2 = makeRng(seed);
+      if (ty < 0.42) burntLog(out, x, y0, d, (3 + 5 * sz) * (1 + d / 300), r2, ty < 0.11, night);
+      else if (ty < 0.74) snag(out, x, y0, d, (0.9 + 3.2 * sz * sz) * (1 + d / 300), r2);
+      else { const rs = (0.25 + 0.5 * sz) * (1 + d / 200); facetRock(out, x, y0, d, rs * 1.3, rs * 0.8, rs, { color: jitter([0.3, 0.27, 0.25], r2, 0.1), rng: r2, n: Math.round(14 * clamp(out.density, 0.5, 1.5)), sides: 6, slab: 0.1, lichen: 0, cracks: 0, kind: KIND.ROCK, sink: 0.2 * rs }); }
+      if (out.due()) yield;
+    }
+  }
+}
+// A black kite quartering the burn: long angled wings, a long tail with a notch (FLIGHT.SOAR).
+function kite(out, x, y, d, dir, S) {
+  const z = -d, c = [0.26, 0.18, 0.11], pale = [0.5, 0.4, 0.28], Kd = KIND.OTHER;
+  flyBody(out, x, y, z, 0.26 * S, 0.085 * S, c, Q_ID, Kd, FLIGHT.SOAR);
+  flyBody(out, x + dir * 0.3 * S, y + 0.015 * S, z, 0.08 * S, 0.06 * S, pale, Q_ID, Kd, FLIGHT.SOAR);
+  for (const sg of [-1, 1]) flyBody(out, x - dir * 0.5 * S, y, z + sg * 0.07 * S, 0.24 * S, 0.035 * S, c, Q_ID, Kd, FLIGHT.SOAR);
+  for (const sg of [-1, 1]) {
+    const mx = x + dir * 0.1 * S, my = y + 0.12 * S, mz = z + sg * 0.5 * S;
+    flyWing(out, x, y, z + sg * 0.05 * S, mx, my, mz, limb(0.13 * S, d), c, 2, y, Kd, FLIGHT.SOAR);
+    flyWing(out, mx, my, mz, x - dir * 0.22 * S, y + 0.24 * S, z + sg * 1.15 * S, limb(0.1 * S, d), pale, 2, y, Kd, FLIGHT.SOAR);
+  }
+}
+function kites(ctx, out, W, wx, d, r, n) {
+  for (let k = 0; k < n; k++) {
+    const fc = flightCell(wx + (k - (n - 1) / 2) * 48), fd = clamp(d + (r() - 0.5) * 40, ctx.zNear + 4, 116);
+    kite(out, fc.wx - ctx.x0 + (r() - 0.5) * 8, W.H(fc.wx, fd) + 9 + 14 * r(), fd, fc.dir, 2.5);
   }
 }
 // A fire on the ground: a few tongues of light and the glow it throws around.
@@ -939,12 +1206,13 @@ function placeBusy(W, wx, d) {
   return false;
 }
 // A herd of one kind: n animals over (sx, sd) metres, most facing one way, some grazing.
-function herd(ctx, out, W, type, x, d, n, sx, sd, r, o = {}) {
+function* herd(ctx, out, W, type, x, d, n, sx, sd, r, o = {}) {
   const way = r() < 0.5 ? 1 : -1, big = BIG[type] || 1.9;
   for (let k = 0; k < n; k++) {
     const hx = x + (r() - 0.5) * 2 * sx, hd = Math.max(34, d + (r() - 0.5) * 2 * sd), y = W.H(ctx.x0 + hx, hd) + (o.sink || 0);
     const dir = r() < 0.8 ? way : -way, fd = (r() - 0.5) * 0.7, g = r() < (o.graze != null ? o.graze : 0.55), young = r() < 0.15;
-    beast(magOut(out, hx, y, -hd, big * (young ? 0.6 : 1), FL), hx, y, hd, dir, fd, type, r, { graze: g });
+    beast(magOut(out, hx, y, -hd, big * (young ? 0.6 : 1), FL), hx, y, hd, dir, fd, type, r, { graze: g, pied: type === 'cattle' && r() < 0.4 ? 1 + Math.floor(r() * 4) : 0 });
+    if (out.due()) yield;
   }
 }
 function* places(ctx, out, W) {
@@ -953,11 +1221,11 @@ function* places(ctx, out, W) {
     const p = placeIn(W, i);
     if (!p || p.d < ctx.zNear + 2 || p.d >= ctx.zFar) continue;
     const r = makeRng(p.seed), x = p.x - ctx.x0, d = p.d, y0 = W.H(p.x, d), t = p.type;
-    if (t === 'zebra') herd(ctx, out, W, 'zebra', x, d, 5 + Math.floor(r() * 6), 30, 12, r);
-    else if (t === 'gnu') { herd(ctx, out, W, 'gnu', x, d, 8 + Math.floor(r() * 9), 40, 14, r); if (r() < 0.5) herd(ctx, out, W, 'zebra', x + 20, d + 6, 3, 18, 8, r); }
-    else if (t === 'gazelle') herd(ctx, out, W, 'gazelle', x, d * 0.8 + 8, 6 + Math.floor(r() * 7), 26, 10, r, { graze: 0.4 });
+    if (t === 'zebra') yield* herd(ctx, out, W, 'zebra', x, d, 5 + Math.floor(r() * 6), 30, 12, r);
+    else if (t === 'gnu') { yield* herd(ctx, out, W, 'gnu', x, d, 8 + Math.floor(r() * 9), 40, 14, r); if (r() < 0.5) yield* herd(ctx, out, W, 'zebra', x + 20, d + 6, 3, 18, 8, r); }
+    else if (t === 'gazelle') yield* herd(ctx, out, W, 'gazelle', x, d * 0.8 + 8, 6 + Math.floor(r() * 7), 26, 10, r, { graze: 0.4 });
     else if (t === 'cattle') {
-      herd(ctx, out, W, 'cattle', x, d, 5 + Math.floor(r() * 6), 22, 9, r, { graze: 0.5 });
+      yield* herd(ctx, out, W, 'cattle', x, d, 5 + Math.floor(r() * 6), 22, 9, r, { graze: 0.5 });
       const px = x + 26, py = W.H(ctx.x0 + px, d - 4); person(magOut(out, px, py, -(d - 4), BIG.person, FL), px, py, d - 4, -1, 0, r);
     } else if (t === 'people') {
       for (let k = 0; k < 3; k++) { const px = x + k * 3.2 + r(), pd = d + (r() - 0.5) * 3, py = W.H(ctx.x0 + px, pd); person(magOut(out, px, py, -pd, BIG.person, FL), px, py, pd, 1, (r() - 0.5) * 0.4, r, { noStaff: k === 1 }); }
@@ -977,7 +1245,7 @@ function* places(ctx, out, W) {
       }
     } else if (t === 'baobab') {
       yield* baobab(ctx, out, x, y0, d, 15 + 7 * r(), r);
-      if (r() < 0.6) herd(ctx, out, W, r() < 0.5 ? 'gazelle' : 'zebra', x + 22, d - 6, 3, 10, 5, r);
+      if (r() < 0.6) yield* herd(ctx, out, W, r() < 0.5 ? 'gazelle' : 'zebra', x + 22, d - 6, 3, 10, 5, r);
     } else if (t === 'mounds') {
       const n = 2 + Math.floor(r() * 3);
       for (let k = 0; k < n; k++) { const mx = x + (r() - 0.5) * 16, md = d + (r() - 0.5) * 12, my = W.H(ctx.x0 + mx, md); yield* mound(magOut(out, mx, my, -md, BIG.mound), mx, my, md, 2 + 1.6 * r(), r, gChorus(5102, p.x + k, d)); }
@@ -988,26 +1256,49 @@ function* places(ctx, out, W) {
     } else if (t === 'storks') {
       const n = 4 + Math.floor(r() * 5);
       for (let k = 0; k < n; k++) { const sx = x + (r() - 0.5) * 34, sd = d + (r() - 0.5) * (p.kind === K.RIVER ? 3 : 16), y = W.H(ctx.x0 + sx, sd); wader(magOut(out, sx, y, -sd, BIG.stork, FL), sx, y, sd, r() < 0.5 ? 1 : -1, r); }
+      if (p.kind === K.BURN) kites(ctx, out, W, p.x, d, r, 2 + Math.floor(r() * 2));
     } else if (t === 'hippos') {
       const n = 3 + Math.floor(r() * 5), wy = W.H(p.x, d);
-      for (let k = 0; k < n; k++) { const hx = x + (r() - 0.5) * 24, hd = d + (r() - 0.5) * 10; hippo(magOut(out, hx, wy, -hd, BIG.hippo * (0.8 + 0.3 * r()), FL), hx, wy, hd, r() < 0.5 ? 1 : -1, r); }
+      for (let k = 0; k < n; k++) { const hx = x + (r() - 0.5) * 24, hd = d + (r() - 0.5) * 10; hippo(magOut(out, hx, wy, -hd, BIG.hippo * (0.8 + 0.3 * r()), FL), hx, wy, hd, r() < 0.5 ? 1 : -1, r, k === 0); }
     } else if (t === 'crossing') {
       // wildebeest crossing the river: a file in the water, shoulders out, more waiting on the far
       // bank and climbing out on this one
       const s = segAt(W, p.x), hw = s.river.w, n = 10 + Math.floor(r() * 8);
       for (let k = 0; k < n; k++) {
         const q = (k + r()) / n, dd = d + hw + 16 - q * (2 * hw + 30), gx = x + (q - 0.5) * 60 + (r() - 0.5) * 6, wet = Math.abs(dd - d) < hw - 1;
-        const y = W.H(ctx.x0 + gx, dd) - (wet ? 1.5 : 0);
-        beast(magOut(out, gx, y, -dd, BIG.gnu, FL), gx, y, dd, 0.8 + 0.3 * r(), -0.7, 'gnu', r, {});
+        const wade = wet ? 0.78 + 0.2 * r() : 0, y = W.H(ctx.x0 + gx, dd) - wade * BIG.gnu;
+        beast(magOut(out, gx, y, -dd, BIG.gnu, FL), gx, y, dd, 0.8 + 0.3 * r(), -0.7, 'gnu', r, { wade });
+        if (out.due()) yield;
       }
-      herd(ctx, out, W, 'gnu', x + 6, d + hw + 22, 6, 16, 5, r, { graze: 0.1 });
+      yield* herd(ctx, out, W, 'gnu', x + 6, d + hw + 22, 6, 16, 5, r, { graze: 0.1 });
     } else if (t === 'smoke') {
-      smoke(out, x, y0, d + 40, 16, r, 10, 1.2);
-      yield* acacia(ctx, out, x - 6, y0, d + 36, 9, 13, r, { burnt: true });
+      // a tree the fire brought down, still smouldering, beside one it left standing; kites over it
+      const ld = d + 30, ly = W.H(p.x + 5, ld);
+      yield* acacia(ctx, out, x - 6, W.H(p.x - 6, d + 36), d + 36, 9, 13, r, { burnt: true });
+      burntLog(out, x + 5, ly, ld, 9 + 3 * r(), r, true, night);
+      smoke(out, x + 6, ly + 0.5, ld + 1, 15, r, 9, 0.55);
+      if (night) fire(out, x + 4, ly, ld - 0.5, 0.9, r, true);
+      kites(ctx, out, W, p.x, d, r, 2);
     } else if (t === 'vultures') {
       for (let k = 0; k < 3; k++) { const fc = flightCell(p.x + (k - 1) * 48), fd = d + 20 * (k - 1) * (r() - 0.3); if (fd >= ctx.zNear && fd < 118) vulture(out, fc.wx - ctx.x0 + (r() - 0.5) * 8, W.H(fc.wx, fd) + 20 + 22 * r(), fd, fc.dir, BIG.vulture); }
     }
     if (out.due()) yield;
+  }
+}
+const OC = 180;
+const OUTK = [0.75, 0.3, 0.2, 0.45, 0.5, 0, 0.3];
+function* outParties(ctx, out, W) {
+  for (const { i } of cellsAround(ctx, OC, 40)) {
+    const r = makeRng(hashInts(W.ws, 5601, i)), u = r(), v = r(), a = r(), ty = r(), wx = (i + 0.15 + 0.7 * u) * OC, d = 118 + 165 * v;
+    const kind = kindAt(W, wx, d);
+    if (a > OUTK[kind] || d >= ctx.zFar) continue;
+    paint(W, wx, d, null);
+    if (PA.t !== SF.GRASS && PA.t !== SF.CHAR) continue;
+    const x = wx - ctx.x0, type = kind === K.BURN ? (ty < 0.6 ? 'gazelle' : 'zebra') : ty < 0.34 ? 'zebra' : ty < 0.62 ? 'gnu' : ty < 0.88 ? 'gazelle' : 'giraffe';
+    if (type === 'giraffe') {
+      const n = 2 + Math.floor(r() * 2);
+      for (let k = 0; k < n; k++) { const gx = x + (k - (n - 1) / 2) * 9 + 3 * r(), gd = d + (r() - 0.5) * 12, y = W.H(ctx.x0 + gx, gd); giraffe(magOut(out, gx, y, -gd, BIG.giraffe, FL), gx, y, gd, r() < 0.5 ? 1 : -1, (r() - 0.5) * 0.4, r, 1 + 3.2 * (dials(ctx).logic || 0), r() < 0.3); if (out.due()) yield; }
+    } else yield* herd(ctx, out, W, type, x, d, 3 + Math.floor(r() * 5), 22, 9, r, { graze: 0.6 });
   }
 }
 // The pan's own life: elephants and zebra at the near edge, flamingos in the far shallows, storks,
@@ -1035,7 +1326,7 @@ function* panLife(ctx, out, W) {
       if (out.due()) yield;
     }
     for (let i = 0; i < 4; i++) { const u = -0.2 + 0.9 * r(), sx = x + u * p.rx, sd = edge(u, -0.8 + 0.2 * r()); wader(magOut(out, sx, wy - 0.2, -sd, BIG.stork, FL), sx, wy - 0.2, sd, r() < 0.5 ? 1 : -1, r); }
-    if (r() < 0.7) for (let i = 0; i < 3; i++) { const hx = x + (r() - 0.5) * p.rx * 0.8, hd = p.d + (r() - 0.5) * p.rd * 0.5; hippo(magOut(out, hx, wy, -hd, BIG.hippo, FL), hx, wy, hd, r() < 0.5 ? 1 : -1, r); }
+    if (r() < 0.7) for (let i = 0; i < 3; i++) { const hx = x + (r() - 0.5) * p.rx * 0.8, hd = p.d + (r() - 0.5) * p.rd * 0.5; hippo(magOut(out, hx, wy, -hd, BIG.hippo, FL), hx, wy, hd, r() < 0.5 ? 1 : -1, r, i === 0); }
     // storks on the wing over the water (a short skein, FLIGHT.STEADY)
     const fc = flightCell(p.x + 60);
     for (let i = 0; i < 4; i++) { const fd = Math.min(112, p.d - 10 + 6 * i); flier(out, fc.wx - ctx.x0 - fc.dir * i * 4.5, wy + 16 + 1.5 * i, fd, fc.dir, 2.6, C.white, [0.12, 0.12, 0.13], FLIGHT.STEADY); }
@@ -1091,14 +1382,21 @@ function treesIn(W, i) {
       if (acc > dens || placeBusy(W, wx, d)) continue;
       paint(W, wx, d, null);
       if (PA.t === SF.MAIZE) continue;
+      let scorch = false;
       if (type === 'acacia') {
+        if (PA.t !== SF.CHAR && (PA.kind === K.BURN || s.kind === K.BURN || s.pk === K.BURN || s.nk === K.BURN)) {
+          // a living tree with burnt ground beside it has a black trunk and a browned underside
+          scorch = PA.kind === K.BURN && !(d > 300);
+          for (const o of [-22, 22]) if (!scorch) { paint(W, wx + o, d, null); scorch = PA.t === SF.CHAR; }
+          paint(W, wx, d, null);
+        }
         if (PA.t === SF.CHAR) type = ty < 0.75 ? 'burnt' : 'skip';
         else if (ty > (kind === K.WOOD ? 0.82 : 0.6)) type = 'bush';
         else if (kind === K.KOPJE && ty < 0.2) type = 'euphorbia';
       }
       if (type === 'skip') continue;
       const H = type === 'fig' ? 12 + 7 * sz : type === 'palm' ? 10 + 6 * sz : type === 'bush' ? 1.6 + 1.8 * sz : type === 'euphorbia' ? 5 + 3 * sz : 8.5 + 5 * sz;
-      list.push({ wx, d, type, H, Wd: H * (1.25 + 0.5 * ((seed >>> 8) & 255) / 255), seed });
+      list.push({ wx, d, type, H, Wd: H * (1.25 + 0.5 * ((seed >>> 8) & 255) / 255), seed, scorch });
     }
     return list;
   });
@@ -1122,8 +1420,8 @@ function* trees(ctx, out, W, dLo, dHi, far) {
         }
       } else {
         const r = makeRng(t.seed);
-        if (t.type === 'acacia') yield* acacia(ctx, out, x, y0, t.d, t.H, t.Wd, r);
-        else if (t.type === 'burnt') yield* acacia(ctx, out, x, y0, t.d, t.H * 0.85, t.Wd * 0.8, r, { burnt: true });
+        if (t.type === 'acacia') yield* acacia(ctx, out, x, y0, t.d, t.H, t.Wd, r, t.scorch ? { scorch: true } : undefined);
+        else if (t.type === 'burnt') yield* acacia(ctx, out, x, y0, t.d, t.H * 0.85, t.Wd * 0.8, r, { burnt: true, leaves: (t.seed & 3) === 0 });
         else if (t.type === 'fig') yield* fig(ctx, out, x, y0, t.d, t.H, r, t.wx);
         else if (t.type === 'palm') palm(out, x, y0, t.d, t.H, r, t.wx);
         else if (t.type === 'euphorbia') euphorbia(out, x, y0, t.d, t.H, r, t.wx);
@@ -1148,13 +1446,16 @@ function* farHerds(ctx, out, W) {
       const s = (1.5 + 0.5 * r()) * Math.max(1, d / 520), c = zeb && (j & 1) ? [0.6, 0.59, 0.56] : mul3(C.gnu, 0.8 + 0.4 * r());
       if (x < 0 || x >= ctx.length || d < ctx.zNear) continue;
       const y = W.H(wx, d);
-      out(x, y + s * 0.62, -d, s, s * 0.42, s * 0.4, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER, FL);
-      out(x, y + s * 0.2, -d, s * 0.7, s * 0.22, s * 0.3, c[0] * 0.6, c[1] * 0.6, c[2] * 0.6, 1, 0, 0, 0, 1, KIND.OTHER, FL);
+      const hd = (j * 7 + i) % 5 < 4 ? 1 : -1, low = (j * 3 + i) % 3 === 0;
+      out(x, y + s * 0.7, -d, s * 0.62, s * 0.26, s * 0.4, c[0] * 1.15, c[1] * 1.15, c[2] * 1.15, 1, 0, 0, 0, 1, KIND.OTHER, FL);
+      for (const o of [-0.38, 0.4]) out(x + o * s, y + s * 0.22, -d, s * 0.1, s * 0.26, s * 0.1, c[0] * 0.55, c[1] * 0.55, c[2] * 0.55, 1, 0, 0, 0, 1, KIND.OTHER, FL);
+      out(x + hd * s * 0.78, y + s * (low ? 0.3 : 0.86), -d, s * 0.26, s * 0.15, s * 0.2, c[0] * 0.7, c[1] * 0.7, c[2] * 0.7, 1, 0, 0, 0, 1, KIND.OTHER, FL);
     }
     if (out.due()) yield;
   }
 }
 function* burnFire(ctx, out, W, night) {
+  const hr = hourOf(ctx), lit = night || hr >= 17 || hr < 7.2;
   for (const k of [Math.floor(ctx.x0 / SEG) - 1, Math.floor(ctx.x0 / SEG), Math.floor(ctx.x0 / SEG) + 1, Math.floor(ctx.x0 / SEG) + 2]) {
     const s = seg(W, k), f = s.fire;
     if (!f || s.hi < ctx.x0 || s.lo > ctx.x0 + ctx.length) continue;
@@ -1164,11 +1465,15 @@ function* burnFire(ctx, out, W, night) {
       if (x < 0 || x >= ctx.length) continue;
       const d = f.d + 90 * Math.sin(wx / 210 + f.p) + 40 * Math.sin(wx / 67 + 2 * f.p), y = W.H(wx, d);
       if (noise1(wx / 120, s.seed) < 0.36) continue;                      // the line is broken
-      if (night) {
-        const h = 4 + 7 * u;
-        out(x, y + h * 0.5, -d, 2.8, h * 0.5, 1, FIRE[0], FIRE[1] * (0.6 + 0.5 * v), FIRE[2] * (0.6 + 0.8 * v), 0.95, 0, 0, 0, 1, KIND.LIGHT, chorus(j & 7));
-        if ((j & 3) === 0) out(x, y + 12, -d, 18, 11, 2, FIRE[0], 0.4, 0.16, 0.14, 0, 0, 0, 1, KIND.LIGHT);
-      } else out(x, y + 1.2, -d, 3, 1.1, 1, 0.74, 0.34, 0.12, 0.9, 0, 0, 0, 1, KIND.OTHER, chorus(j & 7));
+      // (the black it leaves: a dark lip under the flame, so the line reads against gold by day)
+      out(x, y + 0.5, -(d - 3), 4.5, 0.5, 2, C.char0[0], C.char0[1], C.char0[2], 1, 0, 0, 0, 1, KIND.OTHER);
+      if (lit) {
+        // low flame: a run of small tongues, each on its own turn of the beat, taller by night
+        const h = (night ? 3.4 : 2.4) * (0.6 + 1.3 * u * u) * Math.max(1, d / 620);
+        for (let q = 0; q < 2; q++) { const hh = h * (q ? 0.6 + 0.5 * v : 1), ox = (q ? 3.4 : 0) + (v - 0.5) * 2; out(x + ox, y + 0.6 + hh * 0.5, -d, 1.9, hh * 0.5, 1, FIRE[0], FIRE[1] * (0.55 + 0.55 * (q ? u : v)), FIRE[2] * (0.5 + 0.9 * v), 0.95, 0, 0, 0, 1, KIND.LIGHT, chorus((j * 2 + q) & 7)); }
+        out(x, y + 0.5, -(d - 1), 4, 0.5, 1, 1, 0.3, 0.1, night ? 0.8 : 0.5, 0, 0, 0, 1, KIND.LIGHT);
+        if (night && (j & 3) === 0) out(x, y + 9, -d, 18, 8, 2, FIRE[0], 0.4, 0.16, 0.13, 0, 0, 0, 1, KIND.LIGHT);
+      } else if (u > 0.45) out(x, y + 0.9, -d, 2.2, 0.7, 1, 0.78, 0.36, 0.12, 0.85, 0, 0, 0, 1, KIND.OTHER, chorus(j & 7));
       if ((j % 5) === 0) smoke(out, x, y + 2, d + 4, 30 + 26 * u, r, 8, 1);
     }
     if (out.due()) yield;
@@ -1194,24 +1499,36 @@ function scarpAt(W, wx) {
   const env = smooth(0.34, 0.56, noise1(wx / 15000, W.ws + 71));
   if (env <= 0) return null;
   const D = 7000 + 2000 * noise1(wx / 9000, W.ws + 72);
-  const E = env * (250 + 210 * noise1(wx / 2600, W.ws + 73)) * (0.84 + 0.16 * noise1(wx / 430, W.ws + 74));
+  const E = env * (430 + 340 * noise1(wx / 2600, W.ws + 73)) * (0.84 + 0.16 * noise1(wx / 430, W.ws + 74));
   return { D, E };
 }
+// The wall: a wooded foot slope, then a cliff in upright strokes (sharp across, long down), warm
+// where a buttress catches the sun and blue-dark in the ravines between, under a pale rim. The
+// ravines notch the rim. Without the light and shade it was a grey band, not a wall.
 function* escarpment(ctx, out, W, share) {
-  const s = Math.max(16, Math.sqrt((ctx.length * 330 * 1.3) / Math.max(200, share)));
+  const s = Math.max(14, Math.sqrt((ctx.length * 560 * 1.6) / Math.max(200, share)));
   const a = Math.ceil(ctx.x0 / s), b = Math.floor((ctx.x0 + ctx.length - 1e-6) / s);
   for (let j = a; j <= b; j++) {
     const wx = j * s, sc = scarpAt(W, wx);
     if (!sc || sc.E < 12) continue;
-    const x = wx - ctx.x0, y0 = W.base(wx, sc.D), E = sc.E, nr = Math.max(2, Math.round(E / (s * 0.8))), sy = (E / nr) * 0.72;
-    const gul = 0.74 + 0.5 * noise1(wx / 150, W.ws + 75) * noise1(wx / 47, W.ws + 76), syc = Math.max(3, sy * 0.3);
-    const top = E - syc * 2 - sy;                                         // the face tops out under the crest stroke
-    for (let i = 0; i < nr; i++) {
-      const t = (i + 0.5) / nr, cliff = smooth(0.5, 0.72, t + 0.2 * (gul - 0.9));
-      const c = mul3(mix3(C.talus, C.scarp, cliff), gul * (0.9 + 0.2 * hashInts(j, i) / U32));
-      out(x, y0 + top * t + sy * 0.5, -(sc.D + 0.9 * E * t), s * 0.76, sy, s * 0.4, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.ROCK);
+    const but = noise1(wx / 230, W.ws + 75), fine = noise1(wx / 60, W.ws + 76), lit = smooth(0.3, 0.68, 0.6 * but + 0.4 * fine);
+    const E = sc.E * (1 - 0.16 * smooth(0.4, 0.1, but)), x = wx - ctx.x0, y0 = W.base(wx, sc.D);
+    const foot = 0.3 + 0.14 * fine, syc = Math.max(3, E * 0.022);
+    const nt = Math.max(1, Math.round((E * foot) / (s * 0.8))), sy = ((E * foot) / nt) * 0.72;
+    for (let i = 0; i < nt; i++) {
+      const t = ((i + 0.5) / nt) * foot, h = hashInts(j, i) / U32;
+      const c = h < 0.3 ? mul3(C.acDark, 1.2) : mul3(mix3(C.farGrass, C.talus, 0.4 + 0.6 * (t / foot)), 0.78 + 0.2 * lit + 0.12 * h);
+      out(x, y0 + E * t, -(sc.D + 1.8 * E * t), s * 0.76, sy, s * 0.4, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.ROCK);
     }
-    out(x, y0 + E - syc * 2, -(sc.D + 0.9 * E), s * 0.8, syc, s * 0.4, C.scarpLit[0], C.scarpLit[1], C.scarpLit[2], 1, 0, 0, 0, 1, KIND.ROCK);
+    const ch = E * (1 - foot) - syc * 2, nc = Math.max(1, Math.round(ch / (s * 2.4))), cy = (ch / nc) * 0.5;
+    for (let i = 0; i < nc; i++) {
+      // (each stroke hangs from its place by its whole visible half-length, so none stands over the rim)
+      const yc = E * foot + ch * ((i + 0.5) / nc), k = (0.8 + 0.3 * ((i + 0.5) / nc)) * (0.96 + 0.08 * hashInts(j, i, 3) / U32);
+      const c = mul3(mix3(C.scarpShade, C.scarpSun, lit), k);
+      out(x, y0 + yc - cy * 0.5, -(sc.D + 1.8 * E * foot + 0.35 * (yc - E * foot)), s * 0.7, cy * 0.9, s * 0.4, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.ROCK);
+    }
+    const rim = mul3(C.scarpLit, 0.72 + 0.28 * lit);
+    out(x, y0 + E - syc * 2, -(sc.D + 1.8 * E * foot + 0.35 * ch), s * 0.8, syc, s * 0.4, rim[0], rim[1], rim[2], 1, 0, 0, 0, 1, KIND.ROCK);
     if (out.due()) yield;
   }
 }
@@ -1275,10 +1592,10 @@ function* floatingKopjes(ctx, out, W, amount, dLo, dHi) {
 // ---------------------------------------------------------------------------------------------
 // The trackside: a telegraph line on the beat, the ballast, the grass
 // ---------------------------------------------------------------------------------------------
-const POLE_D = 8.6, POLE_H = 6.2;
+const POLE_D = 8.6, POLE_H = 7.2, SAG = 1.5;
 function* poleLine(ctx, out, W) {
   const B = ctx.beatMetres || 56, k0 = Math.floor(ctx.x0 / B) - 1, k1 = Math.floor((ctx.x0 + ctx.length) / B);
-  const lean = (k) => (hashInts(W.ws, 811, k) / U32 - 0.5) * 0.32, wire = [0.16, 0.15, 0.14];
+  const lean = (k) => (hashInts(W.ws, 811, k) / U32 - 0.5) * 0.32, wire = [0.2, 0.19, 0.18];
   for (let k = k0; k <= k1; k++) {
     const wx = k * B, x = wx - ctx.x0, y = W.H(wx, POLE_D), l = lean(k);
     if (x >= 0 && x < ctx.length) {
@@ -1286,12 +1603,12 @@ function* poleLine(ctx, out, W) {
       strut(out, x + l * 0.92, y + POLE_H - 0.5, -(POLE_D - 0.85), x + l * 0.92, y + POLE_H - 0.5, -(POLE_D + 0.85), 0.05, C.pole, 2, 1, KIND.MAST);
       for (const o of [-0.7, 0.7]) out(x + l * 0.92, y + POLE_H - 0.36, -(POLE_D + o), 0.05, 0.07, 0.05, 0.62, 0.66, 0.62, 1, 0, 0, 0, 1, KIND.MAST);
     }
-    const y2 = W.H(wx + B, POLE_D), l2 = lean(k + 1), n = Math.max(5, Math.round(B / 5));
+    const y2 = W.H(wx + B, POLE_D), l2 = lean(k + 1), n = Math.max(8, Math.round(B / 3.5));
     for (const o of [-0.7, 0.7]) {
       for (let j = 0; j < n; j++) {
-        const ta = j / n, tb = (j + 1) / n, sag = (t) => 0.55 * 4 * t * (1 - t);
+        const ta = j / n, tb = (j + 1) / n, sag = (t) => SAG * 4 * t * (1 - t);
         const ax = x + l * 0.92 + (B + (l2 - l) * 0.92) * ta, bx = x + l * 0.92 + (B + (l2 - l) * 0.92) * tb;
-        strut(out, ax, lerp(y, y2, ta) + POLE_H - 0.3 - sag(ta), -(POLE_D + o), bx, lerp(y, y2, tb) + POLE_H - 0.3 - sag(tb), -(POLE_D + o), 0.008, wire, 1, 1, KIND.WIRE);
+        strut(out, ax, lerp(y, y2, ta) + POLE_H - 0.3 - sag(ta), -(POLE_D + o), bx, lerp(y, y2, tb) + POLE_H - 0.3 - sag(tb), -(POLE_D + o), 0.0065, wire, 1, 1, KIND.WIRE);
       }
     }
     if (out.due()) yield;
@@ -1315,12 +1632,13 @@ function* trackside(ctx0, emit) {
     if (r() < 0.75) shrub(out, x, W.H(wx, d), d, 1.6 + 1.6 * r(), 0.9 + r(), r, gPair(1, 822, wx, d), PA.kind === K.BURN ? C.thorn : C.bush);
     else yield* mound(out, x, W.H(wx, d), d, 1.2 + 1.2 * r(), r, gChorus(823, wx, d));
   }
+  yield* burnThings(ctx, out, W, 9, ctx.zFar, lightsOn(ctx));
   yield* grass(ctx, out, W, 6.5, ctx.zFar + 1, N * 0.24);
   out.limit = Infinity;
   const rest = out.left();
   yield* fillGround(ctx, out, { n: Math.round(rest * 0.05), dNear: 2.5, dFar: 4.4, power: 0, cover: 3.5, slope: false, color: (wx, d, r) => (d < 3.5 ? jitter(C.ballast, r, 0.25) : jitter(mix3(C.ballast, C.earth, 0.5), r, 0.2)) });
   yield* fillGround(ctx, out, { n: Math.round(rest * 0.08), dNear: 4.4, dFar: 6.6, power: 0, cover: 4, slope: false, flat: 0.4, color: (wx, d, r) => jitter(mix3(C.earth, C.gold, noise2(wx / 3, d, W.ws + 6)), r, 0.14) });
-  yield* fillGround(ctx, out, { dNear: 6.4, dFar: ctx.zFar + 1, power: 1.3, cover: 4.5, maxR: 0.025, color: groundColor(W) });
+  yield* fillGround(ctx, out, { dNear: 6.4, dFar: ctx.zFar + 1, power: 1.3, cover: 4.5, maxR: 0.06, color: groundColor(W) });
 }
 
 function* near(ctx0, emit) {
@@ -1331,6 +1649,7 @@ function* near(ctx0, emit) {
   out.limit = N * 0.36;
   if ((dz.topology || 0) > 0) yield* floatingKopjes(ctx, out, W, dz.topology, lo, hi);
   yield* places(ctx, out, W);
+  yield* outParties(ctx, out, W);
   yield* panLife(ctx, out, W);
   for (const k of [Math.floor(ctx.x0 / SEG) - 1, Math.floor(ctx.x0 / SEG), Math.floor(ctx.x0 / SEG) + 1]) {
     for (const b of seg(W, k).bomas) if (b.x + b.r + 8 > ctx.x0 && b.x - b.r - 8 < ctx.x0 + ctx.length && b.d < hi) yield* boma(ctx, out, W, b, night);
@@ -1340,9 +1659,10 @@ function* near(ctx0, emit) {
   yield* kopjes(ctx, out, W, lo, hi);
   out.limit = Math.max(out.n, N * 0.3) + N * 0.3;
   yield* trees(ctx, out, W, lo, hi, false);
+  yield* burnThings(ctx, out, W, lo, hi, night);
   out.limit = Math.min(N * 0.86, out.n + N * 0.16);
   yield* grass(ctx, out, W, lo, 190, N * 0.16);
-  yield* fillGround(ctx, out, { power: 1.4, cover: 3.2, maxR: 0.03, color: groundColor(W) });
+  yield* fillGround(ctx, out, { power: 1.4, cover: 3.2, maxR: 0.05, color: groundColor(W) });
 }
 
 function* mid(ctx0, emit) {

@@ -99,7 +99,7 @@ import { makeTerrain } from '../terrain.js';
 import {
   KIND, MOVE, makeOut, worldSeed, worldRng, cellsAround, detail, shade, jitter, mul3, mix3, smooth,
   clamp, lerp, quatYaw, quatRoll, quatMul, quatXTo, quatAxis, rotY, norm3, strut, SUN, Q_ID,
-  flightCell, flyBody, flyWing, FLY_CELL, FLIGHT, grove, lamp, blob, floatingIsland,
+  flightCell, flyBody, flyWing, FLY_CELL, FLIGHT, grove, lamp, blob, floatingIsland, facetRock,
 } from './kit.js';
 
 const PAL = {
@@ -2559,14 +2559,24 @@ function* waterThings(ctx, out, W, dLo, dHi) {
       }
     } else if (t.kind === 'islet') {
       // a granite hump just breaking the water, and a white pine or two leaning with the west wind
-      const R = 3 + 3 * r();
-      for (let k = 0; k < 40; k++) {
-        const a = r() * Math.PI * 2, rr = Math.sqrt(r()), c = mix3(C.granite, C.graniteDark, 0.2 + 0.5 * r());
-        const h = 1.6 * (1 - rr * rr) * (0.7 + 0.5 * r());
-        o(x + Math.cos(a) * rr * R, LV + h * 0.6, -(d + Math.sin(a) * rr * R * 0.7), R * 0.24, Math.max(0.3, h * 0.45), R * 0.22, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.ROCK);
+      // (It was forty soft splats a metre and more across: a grey dome with a halo, the "ghost dome" of
+      // the working history. Now two or three humps of faceted granite, kit facetRock(): flat faces
+      // with edges, lichen on top, and a dark wet band where the rock meets the water.)
+      const R = 3 + 3 * r(), om = mirrorOut(out, STILL), RK = R * K;
+      for (let k = 0; k < 40; k++) { r(); r(); r(); r(); }                    // (the numbers the old dome drew, so the pines stand where they did)
+      const rr2 = makeRng(hashInts(t.seed, 31));
+      const humps = [[0, 0, 1, 1], [-0.75 * t.dir, 0.25, 0.55, 0.62], [0.7 * t.dir, -0.2, 0.42, 0.5]];
+      for (let k = 0; k < (R > 4.2 ? 3 : 2); k++) {
+        const [ux, uz, kw, kh] = humps[k];
+        facetRock(om, x + ux * RK, LV - 0.25 * K, d + uz * RK * 0.6, RK * 0.78 * kw, 2.8 * K * kh, RK * 0.5 * kw, { color: mix3(C.granite, C.graniteDark, 0.05 + 0.15 * k), rng: rr2, n: k ? 70 : 150, lichen: 0.5, moss: 0.15, slab: 0.35, sink: 0 });
+        yield;
       }
+      for (let k = 0; k < 9; k++) { const u = (k + 0.5) / 9 - 0.5; out(x + u * RK * 2.1, LV + 0.08, -(d - RK * 0.42 + Math.abs(u) * RK * 0.3), RK * 0.17, 0.09, RK * 0.1, 0.07, 0.065, 0.06, 0.9, 0, 0, 0, 1, KIND.ROCK, STILL); }
       const np = 1 + Math.floor(r() * 2);
-      for (let k = 0; k < np; k++) yield* whitePine(ctx, mirrorOut(out, grove(3)), x + (r() - 0.5) * R, d + (r() - 0.5) * R * 0.4, { rng: r, height: 10 + 6 * r(), y: LV + 1, open: true, n: 120 });
+      // (the pines: beyond 150 m a pine on 120 splats is drawn as the forest's far cone, a dark sliver.
+      // The lone pine on its rock is the picture this lake is known by, so here it always gets the
+      // whole tree: the trunk, the limbs swept east by the wind, the flat plumes.)
+      for (let k = 0; k < np; k++) yield* whitePine(ctx, mirrorOut(out, grove(3)), x + (r() - 0.5) * R, d + (r() - 0.5) * R * 0.4, { rng: r, height: (10 + 6 * r()) * (0.8 + 0.25 * K), width: (7 + 3 * r()) * (0.8 + 0.25 * K), y: LV + 1.1 * K, open: true, n: 420, sweep: 0.6, crown: [[0.3, 0.42, 0.2], [0.14, 0.24, 0.13]] });
     } else if (t.kind === 'swimmer') {
       // a moose (or a deer) swimming: the head and the hump of the back, its V wake
       const moose = r() < 0.6, k = wildK(d) * (moose ? 1 : 0.8), F = beastFrame(mirrorOut(out), x, LV, z, t.dir > 0 ? 0 : Math.PI, k);
@@ -2584,9 +2594,27 @@ function* waterThings(ctx, out, W, dLo, dHi) {
     } else if (t.kind === 'camp') {
       // a campsite: a tent, the fire and its smoke, a canoe pulled up, someone sitting at the fire
       const y = W.H(t.wx, d), tc = [[0.78, 0.44, 0.08], [0.2, 0.4, 0.26], [0.72, 0.16, 0.1]][Math.floor(r() * 3)];
-      for (let k = 0; k < 7; k++) {
-        const f = k / 6, w = 1.4 * (1 - f) + 0.1;
-        for (const sg of [-1, 1]) o(x + 3 + sg * w * 0.5, y + 0.15 + f * 1.4, -(d + 1.5), w * 0.35, 0.16, 1.1, tc[0] * (sg > 0 ? 0.75 : 1), tc[1] * (sg > 0 ? 0.75 : 1), tc[2] * (sg > 0 ? 0.75 : 1), 1, 0, 0, 0, 1, KIND.OTHER);
+      // (The tent was fourteen slabs each a metre deep stacked into a soft cone, life size at 240 m: a
+      // coloured smudge. Now a ridge tent end-on, drawn larger than life as the boats are: the gable
+      // filled with small splats inside its triangle, the sunny half and the shaded half, a dark door
+      // open at the foot, a pale line down each edge, the pole's tip and two guy lines to their pegs.)
+      {
+        const T = 0.75 * boatK(d), tx = x + 2.2 + 1.5 * T, tz = -(d + 1.5), TH = 1.9 * T, TW = 1.5 * T;
+        for (let j = 0; j < 6; j++) {
+          const f = (j + 0.5) / 6, hw = TW * (1 - f), n = Math.max(1, Math.round(hw / (0.3 * T)));
+          for (let i = -n; i < n; i++) {
+            const u = (i + 0.5) / n, k = (u < 0 ? 1.08 : 0.66) * (0.86 + 0.2 * f);
+            o(tx + u * hw * 0.9, y + f * TH, tz, (hw / n) * 0.52, TH / 6 * 0.55, 0.5 * T, tc[0] * k, tc[1] * k, tc[2] * k, 1, 0, 0, 0, 1, KIND.OTHER);
+          }
+        }
+        for (let j = 0; j < 3; j++) o(tx, y + (0.16 + 0.3 * j) * T, tz + 0.55 * T, (0.3 - 0.085 * j) * T, 0.17 * T, 0.05, 0.06, 0.055, 0.05, 1, 0, 0, 0, 1, KIND.OTHER);
+        const er = limbR(0.045 * T, d);
+        for (const sg of [-1, 1]) {
+          const ec = sg < 0 ? [Math.min(1, tc[0] * 1.3 + 0.1), Math.min(1, tc[1] * 1.3 + 0.1), tc[2] * 1.3 + 0.1] : mul3(tc, 0.5);
+          bar(o, [tx, y + TH, tz + 0.5 * T], [tx + sg * TW, y + 0.05, tz + 0.5 * T], er, ec, 4, KIND.OTHER, STILL);
+          bar(o, [tx, y + TH, tz], [tx + sg * TW * 1.75, y + 0.05, tz + 0.2 * T], er * 0.6, [0.74, 0.72, 0.64], 3, KIND.OTHER, STILL);
+        }
+        bar(o, [tx, y + TH - 0.1 * T, tz + 0.5 * T], [tx, y + TH + 0.22 * T, tz + 0.5 * T], er, [0.2, 0.18, 0.16], 1, KIND.OTHER, STILL);
       }
       for (let k = 0; k < 5; k++) o(x + (r() - 0.5) * 0.6, y + 0.12, z + (r() - 0.5) * 0.6, 0.15, 0.1, 0.15, 0.3, 0.26, 0.24, 1, 0, 0, 0, 1, KIND.ROCK);
       o(x, y + 0.3, z, 0.18, 0.22, 0.18, 1, 0.55, 0.16, 1, 0, 0, 0, 1, KIND.LIGHT);
@@ -2703,6 +2731,19 @@ function beastFrame(out, x, y, z, yaw, k, kind = KIND.OTHER) {
       let q = qy;
       if (pitch) q = quatMul(q, quatRoll(pitch));
       if (tilt) q = quatMul(q, quatAxis(1, 0, 0, tilt));
+      // (A big part of the body was one splat its own size: a soft glow with no edge and no light on
+      // it. Now seven, as pinewood.js: a core and a ring of six smaller ones that fill the same outline
+      // and fall off twice as fast at the rim, the upper ones lit and the lower in shade.)
+      if (ru >= 0.17 && rh >= 0.12 && !tilt) {
+        const cp = Math.cos(pitch), sp = Math.sin(pitch);
+        for (let j = 0; j < 7; j++) {
+          const a = (j * Math.PI) / 3, e = j === 6 ? 0 : 0.7, eu = e * ru * Math.cos(a), eh = e * rh * Math.sin(a);
+          const du = eu * cp - eh * sp, dh = eu * sp + eh * cp, lk = j === 6 ? 1 : 1 + 0.2 * (dh / rh) - (dh < 0 ? 0.12 : 0), sz = j === 6 ? 0.62 : 0.46;
+          const p = F.P(u + du, h + dh, v);
+          out(p[0], p[1], p[2], ru * sz * k, rh * sz * k, rv * (j === 6 ? 1 : 0.8) * k, c[0] * lk, c[1] * lk, c[2] * lk, 1, q[0], q[1], q[2], q[3], kind, FLASH);
+        }
+        return;
+      }
       const p = F.P(u, h, v);
       out(p[0], p[1], p[2], ru * k, rh * k, rv * k, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], kind, FLASH);
     },
@@ -2944,17 +2985,20 @@ function* wildlife(ctx, out, W, dLo, dHi) {
         for (let m = 0; m < g.n; m++) {
           const yaw = (r() < 0.5 ? 0 : Math.PI) + (r() - 0.5) * 0.6;
           drawMoose(o, x + m * 4.5 * k, LV - 0.75 * k, -(d + m * 2), { k: k * (m ? 0.95 : 1), yaw, bull: m === 0 && r() < 0.6, calf: m > 0 && r() < 0.5, pose: r() < 0.65 ? 'feed' : 'stand', look: -0.6 }, r);
+          if (out.due()) yield;
           wake(out, x + m * 4.5 * k, d + m * 2, 1, 1.5 * k, 0.5);
         }
       } else if (kind === 'bear') {
         const yaw = (r() < 0.5 ? 0 : Math.PI) + (g.far ? 0.3 : -0.3);
         const y = W.H(g.wx, d);
         drawBear(g.far ? o : out, x, y - 0.05, -d, { k: k * 0.95, yaw, pose: ['walk', 'stand', 'fish'][Math.floor(r() * 3)], look: -0.7 }, r);
+        if (out.due()) yield;
         if (r() < 0.35) drawBear(g.far ? o : out, x - Math.cos(yaw) * 2.6 * k, W.H(g.wx - 2.6 * k, d) - 0.05, -(d + 0.6), { k: k * 0.95, yaw, pose: 'walk', cub: true }, r);
       } else if (kind === 'deer') {
         for (let m = 0; m < g.n; m++) {
           const wx = g.wx + m * 2.8 * k, y = W.H(wx, d);
           drawDeer(g.far ? o : out, x + m * 2.8 * k, y - 0.03, -(d + (g.far ? -1 : 1) * 0.6 * m), { k, yaw: g.far ? -Math.PI / 2 + (r() - 0.5) * 0.8 : Math.PI / 2 + (r() - 0.5) * 0.8, buck: m === 0 && r() < 0.4, fawn: m > 0 && r() < 0.4, pose: r() < 0.6 ? 'drink' : 'alert', look: -0.8 }, r);
+          if (out.due()) yield;
         }
       } else if (kind === 'lodge') {
         yield* lodge(ctx, o, x, d, 1.4, r);

@@ -1014,16 +1014,36 @@ function* cottage(ctx, out, x, d, o) {
   const front = (a, b, nx, nz, back) => {
     const yy = b * hh;
     const c = faceTone(wall, nx, nz);
-    if (!back && Math.abs(a - doorA) < 0.055 && yy < 2.1) return (o.night && winLit(99)) ? glow : DOORS[o.doorK];
-    for (let k = 0; k < nWin; k++) {
-      const y0 = 0.9 + k * 2.7;
-      if (yy > y0 && yy < y0 + 1.15) {
-        for (const wa of (back ? [0.3, 0.7] : [0.22, 0.78])) {
-          if (Math.abs(a - wa) < 0.07) { const inner = Math.abs(a - wa) < 0.055 && yy > y0 + 0.08 && yy < y0 + 1.07; return inner ? (winLit(k * 4 + (wa > 0.5 ? 1 : 0) + (back ? 2 : 0)) ? glow : win) : frame; }
-        }
-      }
+    void a; void back; void yy;
+    return mul3(c, 0.95 + 0.1 * b - (b > 0.92 ? 0.15 : 0) - (b < 0.07 ? 0.12 : 0));
+  };
+  // Doors and windows, drawn over the wall. (They were cells of the wall's own jittered grid, three
+  // or four ragged dark splats each: blotches. Now each pane is a small flat rectangle standing
+  // just proud of the wall, with a white frame, a glazing bar and a sill of thin struts round it,
+  // and the door a painted leaf under a lintel with a step: edges the eye can find.)
+  const yq = quatYaw(yaw), fr = Math.max(0.045, 0.0009 * d);
+  const flat = (lx, ly, lz, hw, hy, c, isLight) => { const p = P(lx, ly, lz); out(p[0], p[1], p[2], hw, hy, 0.03, c[0], c[1], c[2], 1, yq[0], yq[1], yq[2], yq[3], isLight ? KIND.LIGHT : K); };
+  const bar = (ax, ay, bx, by, lz, c, rr = fr) => { const p = P(ax, ay, lz), q = P(bx, by, lz); strutM(out, p[0], p[1], p[2], q[0], q[1], q[2], rr, c, 2, K); };
+  const openings = (sg, back) => {
+    const lz = sg * (dep / 2 + 0.07), hw = Math.min(0.55, 0.058 * w), wh = 1.2;
+    const tone = faceTone([1, 1, 1], sg * fz[0], sg * fz[2])[0] / 0.86;
+    for (let k = 0; k < nWin; k++) for (const wa of (back ? [0.3, 0.7] : [0.22, 0.78])) {
+      const lx = (wa - 0.5) * w * (back ? -1 : 1), y0 = 0.95 + k * 2.7;
+      const on = winLit(k * 4 + (wa > 0.5 ? 1 : 0) + (back ? 2 : 0));
+      const pc = on ? WARM : mul3(win, tone);
+      for (const ux of [-0.5, 0.5]) for (const uy of [0.25, 0.75]) flat(lx + ux * hw, y0 + uy * wh, lz, hw * 0.42, wh * 0.21, uy > 0.5 && !on ? mix3(pc, [0.3, 0.36, 0.44], 0.35) : pc, on);
+      const fc = mul3(frame, tone), z2 = lz + sg * 0.03;
+      bar(lx - hw, y0, lx - hw, y0 + wh, z2, fc); bar(lx + hw, y0, lx + hw, y0 + wh, z2, fc);
+      bar(lx - hw, y0 + wh, lx + hw, y0 + wh, z2, fc); bar(lx - hw, y0 + wh * 0.5, lx + hw, y0 + wh * 0.5, z2, fc, fr * 0.7);
+      bar(lx - hw - 0.12, y0 - 0.04, lx + hw + 0.12, y0 - 0.04, z2 + sg * 0.04, mul3([0.62, 0.61, 0.58], tone), fr * 1.5);
     }
-    return mul3(c, 0.95 + 0.1 * b - (b > 0.92 ? 0.15 : 0));
+    if (back) return;
+    const dx = (doorA - 0.5) * w, dw = 0.5, dh = 2.05, on = o.night && winLit(99), dc = on ? WARM : mul3(DOORS[o.doorK], tone * 1.05);
+    for (const uy of [0.2, 0.5, 0.8]) flat(dx, 0.3 + uy * dh, lz, dw * 0.8, dh * 0.15, uy > 0.7 && !on ? mul3(dc, 0.85) : dc, on);
+    const fc = mul3(frame, tone);
+    bar(dx - dw, 0.3, dx - dw, 0.3 + dh, lz + 0.03, fc); bar(dx + dw, 0.3, dx + dw, 0.3 + dh, lz + 0.03, fc);
+    bar(dx - dw - 0.1, 0.36 + dh, dx + dw + 0.1, 0.36 + dh, lz + 0.03, fc, fr * 1.6);
+    bar(dx - dw - 0.2, 0.3, dx + dw + 0.2, 0.3, lz + 0.2, mul3([0.5, 0.49, 0.46], tone), fr * 2);
   };
   // the roof first: both pitches; thatch is thicker, rounded at the eaves and held by ropes and
   // stones. A slate roof has a darker ridge and a pale line of mortar along the verges, so its
@@ -1047,6 +1067,7 @@ function* cottage(ctx, out, x, d, o) {
   }
   // front and back walls
   yield* panel(out, P(-w / 2, 0, dep / 2), ex, [0, 1, 0], w, hh, s, (a, b) => front(a, b, fz[0], fz[2], false), K, r);
+  openings(1, false);
   // gable ends with the triangle to the ridge
   for (const sg of [-1, 1]) {
     const nx = ex[0] * sg, nz = ex[2] * sg;
@@ -1059,6 +1080,7 @@ function* cottage(ctx, out, x, d, o) {
     }, K, r);
   }
   if (cy < 0.97) yield* panel(out, P(-w / 2, 0, -dep / 2), ex, [0, 1, 0], w, hh, s, (a, b) => front(a, b, -fz[0], -fz[2], true), K, r);
+  if (cy < 0.97) openings(-1, true);
   // chimneys on the gables, smoke from one or both (peat smoke, blue-grey, billowing)
   const ch = [0.42, 0.4, 0.38];
   for (const sg of [-1, 1]) {
@@ -1071,8 +1093,11 @@ function* cottage(ctx, out, x, d, o) {
     // the pub's board over the door, painted, and a lamp over it by night
     const [px, py, pz] = P((doorA - 0.5) * w, 2.75, dep / 2 + 0.08);
     const q = quatYaw(yaw);
-    out(px, py, pz, 1.6, 0.32, 0.05, 0.12, 0.2, 0.15, 1, q[0], q[1], q[2], q[3], K);
-    out(px, py, pz + 0.03, 1.3, 0.14, 0.04, 0.75, 0.62, 0.2, 1, q[0], q[1], q[2], q[3], K);
+    // (the board was one splat its own size: a yellow glow on the wall. Six small ones in a row make
+    // a board with ends, and the lettering is a thin gold line along it.)
+    for (let k = 0; k < 6; k++) { const p = P((doorA - 0.5) * w + (k - 2.5) * 0.52, 2.75, dep / 2 + 0.1); out(p[0], p[1], p[2], 0.2, 0.15, 0.03, 0.1, 0.17, 0.13, 1, q[0], q[1], q[2], q[3], K); }
+    bar((doorA - 0.5) * w - 1.15, 2.75, (doorA - 0.5) * w + 1.15, 2.75, dep / 2 + 0.15, [0.78, 0.64, 0.2], fr * 1.3);
+    void px; void pz;
     if (o.night) out(px, py + 0.55, pz + 0.25, 0.1, 0.1, 0.1, 1, 0.85, 0.55, 1, 0, 0, 0, 1, KIND.LIGHT);
   }
 }
@@ -1178,10 +1203,11 @@ function* ruin(ctx, out, x, d, o) {
 // Peat smoke from a chimney: a drifting, widening plume (MOVE.VAPOUR).
 function smoke(out, x, y, d, r, k = 1) {
   const n = 5 + Math.floor(r() * 3), drift = 0.6 + 0.6 * r();
-  for (let i = 0; i < n; i++) {
-    const f = i / (n - 1), s = (0.35 + 1.5 * f) * k;
-    const c = mix3([0.5, 0.52, 0.56], [0.7, 0.72, 0.74], f);
-    out(x + drift * f * f * 7 * k, y + 0.3 + f * 6 * k, -(d + 0.3 * f), s, s * 0.8, s * 0.7, c[0], c[1], c[2], 0.34 - 0.2 * f, 0, 0, 0, 1, KIND.OTHER, V);
+  const m = n + 5;
+  for (let i = 0; i < m; i++) {
+    const f = i / (m - 1), s = (0.24 + 1.15 * f) * k, wob = Math.sin(i * 2.4 + drift * 9) * 0.35 * f;
+    const c = mix3([0.44, 0.46, 0.5], [0.72, 0.74, 0.76], f);
+    out(x + (drift * f * f * 7 + wob) * k, y + 0.2 + f * 6.2 * k, -(d + 0.3 * f), s, s * 0.85, s * 0.7, c[0], c[1], c[2], 0.5 - 0.38 * f, 0, 0, 0, 1, KIND.OTHER, V);
   }
 }
 // A peat stack by a croft house: a long low heap of cut peats, built herringbone, dark brown.
@@ -1260,22 +1286,55 @@ function* person(out, x, y0, d, r, o = {}) {
   }
   if (out.due()) yield;
 }
+// A four-legged beast seen from the side: its body a silhouette filled with small splats in
+// columns, three rows to a column (the back lit, the flank in its own colour, the belly in shade),
+// between a top line and a belly line that are functions of u (-1 at the tail, 1 at the chest). So
+// the outline has a rump, a back, withers and a belly instead of being a lozenge; the legs are
+// struts that stand clear below the belly (near pair lit, far pair dark and set a little inboard),
+// and a soft shadow lies under it. P is in metres at life size; K scales it.
+function beastBody(out, x, y0, z, dir, K, P, mv) {
+  const n = P.n, hl = P.len / 2, K_ = KIND.OTHER;
+  out(x, y0 + 0.05, z, (hl + 0.15) * K, 0.02, P.depth * 1.5 * K, 0.07, 0.09, 0.06, 0.5, 0, 0, 0, 1, KIND.GROUND);
+  if (P.legs) {
+    const lr = limb(P.legR * K, -z);
+    for (const far of [1, 0]) for (const lu of P.legs) {
+      const u = lu + (far ? -0.1 * Math.sign(lu) : 0), lx = x + dir * u * hl * K, top = y0 + (P.bot(u) + 0.08) * K;
+      const c = far ? mul3(P.leg, 0.6) : P.leg;
+      strutM(out, lx, top, z + (far ? -1 : 1) * P.depth * 0.5 * K, lx + dir * (P.legLean || 0) * K, y0 + 0.02, z + (far ? -1 : 1) * P.depth * 0.5 * K, far ? lr * 0.85 : lr, c, 2, K_, mv);
+    }
+  }
+  const sx = (P.len / n) * 0.6 * K;
+  for (let k = 0; k < n; k++) {
+    const u = ((k + 0.5) / n) * 2 - 1, t = P.top(u), b = P.bot(u), h = t - b, sy = (h / 3) * 0.6;
+    const endK = 1 - 0.1 * u * u * (u < 0 ? 1 : 0.4);
+    for (let j = 0; j < 3; j++) {
+      const c = j === 2 ? P.lit : j === 1 ? P.coat : P.shadeC;
+      out(x + dir * u * (hl - 0.5 * P.len / n * 0.5) * K, y0 + (b + sy * 0.9 + (h - 1.8 * sy) * (j / 2)) * K, z, sx, sy * K, P.depth * K, c[0] * endK, c[1] * endK, c[2] * endK, 1, 0, 0, 0, 1, K_, mv);
+    }
+  }
+}
 // A sheep: a cream fleece on dark legs, a black face (the Blackface of the islands) or a white one;
-// sometimes lying down. About twice life size. Its fleece is a few soft splats, its legs struts.
+// sometimes lying down. About twice life size. (The fleece was ten splats in a rectangle: a white
+// box. Now a rounded back that falls to the rump and the neck, a belly line the legs stand clear
+// of, a head with ears on a neck, and a shadow.)
 function sheep(out, x, y0, d, r, o = {}) {
   const K = KIND.OTHER, S = (o.k || 1.9) * (o.lamb ? 0.6 : 1) * clamp(d / 70, 0.62, 1), z = -d, dir = r() < 0.5 ? -1 : 1;
   const fl = jitter(o.lamb ? [0.8, 0.79, 0.74] : [0.76, 0.74, 0.66], r, 0.06), face = r() < 0.7 ? [0.1, 0.09, 0.09] : [0.72, 0.7, 0.64];
   const lie = r() < 0.25;
-  const by = y0 + (lie ? 0.32 : 0.62) * S;
-  if (!lie) for (const [lx, lz] of [[0.28, 0.12], [-0.25, 0.12], [0.28, -0.12], [-0.25, -0.12]]) strutM(out, x + dir * lx * S, y0 + 0.42 * S, z + lz * S, x + dir * lx * S, y0 + 0.02, z + lz * S, limb(0.045 * S, d), [0.12, 0.11, 0.1], 1, K, F);
-  // (the fleece was two splats the size of the sheep: a white puff with a halo and no edge. Ten
-  // small ones in two rows, the lower in shade, fill the same outline and give it one.)
-  const flTop = mul3(fl, 1.03), flLow = shade(fl, 0, 0.2, 0.85, 0.62, 0.3);
-  for (let k = 0; k < 5; k++) for (const up of [1, -1])
-    out(x + dir * (k - 2) * 0.21 * S, by + 0.03 * S + up * 0.15 * S, z, 0.145 * S, 0.145 * S, 0.2 * S, (up > 0 ? flTop : flLow)[0], (up > 0 ? flTop : flLow)[1], (up > 0 ? flTop : flLow)[2], 1, 0, 0, 0, 1, K, F);
   const graze = !lie && r() < 0.6;
-  const hx = x + dir * 0.52 * S, hy = graze ? y0 + 0.22 * S : by + 0.18 * S;
-  ell(out, hx, hy, z, 0.13 * S, 0.09 * S, 0.08 * S, dir, graze ? -0.8 : -0.2, 0, face, K, F);
+  const drop = lie ? 0.3 : 0;
+  const P = {
+    n: 5, len: 1.12, depth: 0.2, legR: 0.042, leg: mul3(face, face[0] > 0.5 ? 0.75 : 1.3), legs: lie ? null : [0.62, -0.66],
+    top: (u) => 0.86 - drop - 0.1 * u * u - (u < -0.5 ? 0.1 * (-u - 0.5) : 0), bot: (u) => (lie ? 0.02 : 0.42 + 0.05 * u * u),
+    lit: mul3(fl, 1.04), coat: mul3(fl, 0.9), shadeC: [fl[0] * 0.58, fl[1] * 0.6, fl[2] * 0.64],
+  };
+  beastBody(out, x, y0, z, dir, S, P, F);
+  // the head: down in the grass, or carried a little above the back on a short neck
+  const hx = x + dir * (graze ? 0.66 : 0.7) * S, hy = y0 + (graze ? 0.2 : 0.84 - drop) * S;
+  if (!graze) ell(out, x + dir * 0.56 * S, hy - 0.1 * S, z, 0.13 * S, 0.1 * S, 0.1 * S, dir, 0.9, 0, mul3(fl, 0.92), K, F);
+  else ell(out, x + dir * 0.6 * S, y0 + 0.36 * S, z, 0.15 * S, 0.08 * S, 0.09 * S, dir * 0.4, -1, 0, mul3(fl, 0.8), K, F);
+  ell(out, hx, hy, z, 0.12 * S, 0.075 * S, 0.075 * S, dir, graze ? -1.1 : -0.35, 0, face, K, F);
+  if (!graze) ell(out, hx - dir * 0.09 * S, hy + 0.07 * S, z + 0.05 * S, 0.07 * S, 0.028 * S, 0.03 * S, -dir, 0.25, 0, mul3(face, 1.2), K, F);   // an ear
 }
 // A seal hauled out on a rock, in the banana pose they hold there: a fat tapered body, the head
 // and the hind flippers both lifted clear of the rock; grey seals dark or pale and spotted, common
@@ -1307,26 +1366,53 @@ function seal(out, x, y0, d, r, inWater, S = 2.0, dir0 = 0) {
   // the hind flippers, lifted
   ell(out, x - dir * 0.74 * S, y0 + (0.28 + 0.22 * lift * arch) * S, z, 0.17 * S, 0.06 * S, 0.13 * S, -dir, 1.1 * arch, 0, mul3(c, 0.62), K, F);
 }
-// A collie: black and white, low and quick.
+// A collie: black and white, low and quick, its tail carried out behind.
 function dog(out, x, y0, d, r) {
-  const K = KIND.OTHER, S = 1.8, z = -d, dir = r() < 0.5 ? -1 : 1;
-  for (const lx of [0.22, -0.2]) strutM(out, x + dir * lx * S, y0 + 0.32 * S, z, x + dir * lx * S, y0 + 0.02, z, limb(0.03 * S, d), [0.1, 0.1, 0.1], 1, K, F);
-  ell(out, x, y0 + 0.4 * S, z, 0.3 * S, 0.12 * S, 0.11 * S, dir, 0, 0, [0.08, 0.08, 0.08], K, F);
-  ell(out, x + dir * 0.12 * S, y0 + 0.36 * S, z + 0.06 * S, 0.12 * S, 0.08 * S, 0.06 * S, dir, 0, 0, [0.78, 0.77, 0.72], K, F);
-  ell(out, x + dir * 0.36 * S, y0 + 0.5 * S, z, 0.1 * S, 0.08 * S, 0.07 * S, dir, 0.3, 0, [0.1, 0.1, 0.1], K, F);
-  strutM(out, x - dir * 0.28 * S, y0 + 0.42 * S, z, x - dir * 0.5 * S, y0 + 0.3 * S, z, limb(0.035 * S, d), [0.1, 0.1, 0.1], 1, K, F);
+  const K = KIND.OTHER, S = 1.8, z = -d, dir = r() < 0.5 ? -1 : 1, bl = [0.08, 0.08, 0.085];
+  const P = {
+    n: 4, len: 0.8, depth: 0.1, legR: 0.03, leg: [0.6, 0.59, 0.55], legs: [0.72, -0.75], legLean: 0.04,
+    top: (u) => 0.56 + 0.03 * u, bot: (u) => 0.33 + 0.04 * (u < 0 ? -u : 0),
+    lit: [0.17, 0.17, 0.18], coat: bl, shadeC: [0.05, 0.05, 0.05],
+  };
+  beastBody(out, x, y0, z, dir, S, P, F);
+  ell(out, x + dir * 0.34 * S, y0 + 0.42 * S, z + 0.05 * S, 0.09 * S, 0.1 * S, 0.06 * S, dir * 0.3, 1, 0, [0.78, 0.77, 0.72], K, F);       // the white chest
+  ell(out, x + dir * 0.46 * S, y0 + 0.64 * S, z, 0.11 * S, 0.075 * S, 0.07 * S, dir, 0.25, 0, bl, K, F);                               // the head
+  ell(out, x + dir * 0.59 * S, y0 + 0.62 * S, z, 0.07 * S, 0.035 * S, 0.04 * S, dir, -0.1, 0, [0.7, 0.69, 0.64], K, F);                // the muzzle
+  ell(out, x + dir * 0.4 * S, y0 + 0.72 * S, z + 0.03 * S, 0.035 * S, 0.05 * S, 0.02 * S, dir * 0.2, 1, 0, bl, K, F);                   // an ear, pricked
+  strutM(out, x - dir * 0.4 * S, y0 + 0.52 * S, z, x - dir * 0.72 * S, y0 + 0.36 * S, z, limb(0.04 * S, d), bl, 2, K, F);
+  ell(out, x - dir * 0.74 * S, y0 + 0.35 * S, z, 0.05 * S, 0.035 * S, 0.03 * S, dir, 0.4, 0, [0.76, 0.75, 0.7], K, F);                 // the tail's white tip
 }
-// A Highland cow: shaggy ginger (or black), long swept horns.
+// A Highland cow: shaggy ginger (or black, or dun), long horns swept out and up. (It was twelve
+// splats in a rectangle on four stubs: a lozenge. Now a level back from a square rump to the
+// withers, the coat hanging to a ragged belly line that the legs stand well clear of, a low heavy
+// head under its fringe, and horns that show from the side because they sweep up as well as out.)
 function cow(out, x, y0, d, r) {
   const K = KIND.OTHER, S = 1.6, z = -d, dir = r() < 0.5 ? -1 : 1;
   const c = jitter(r() < 0.7 ? [0.58, 0.32, 0.14] : [0.2, 0.15, 0.12], r, 0.08);
-  for (const [lx, lz] of [[0.6, 0.25], [-0.55, 0.25], [0.6, -0.25], [-0.55, -0.25]]) strutM(out, x + dir * lx * S, y0 + 0.7 * S, z + lz * S, x + dir * lx * S, y0 + 0.02, z + lz * S, limb(0.08 * S, d), mul3(c, 0.6), 1, K, F);
-  // (the body was one splat the size of the cow: an orange glow. Twelve in two rows, as the sheep.)
-  const cTop = shade(c, 0, 0.6, 0.8, 0.7, 0.4), cLow = mul3(c, 0.62);
-  for (let k = 0; k < 6; k++) for (const up of [1, -1])
-    out(x + dir * (k - 2.5) * 0.4 * S, y0 + 0.95 * S + up * 0.28 * S, z, 0.26 * S, 0.25 * S, 0.3 * S, (up > 0 ? cTop : cLow)[0], (up > 0 ? cTop : cLow)[1], (up > 0 ? cTop : cLow)[2], 1, 0, 0, 0, 1, K, F);
-  ell(out, x + dir * 1.05 * S, y0 + 0.9 * S, z, 0.3 * S, 0.24 * S, 0.24 * S, dir, -0.3, 0, mul3(c, 1.1), K, F);
-  for (const sg of [-1, 1]) strutM(out, x + dir * 1.1 * S, y0 + 1.08 * S, z + sg * 0.15 * S, x + dir * 1.2 * S, y0 + 1.35 * S, z + sg * 0.6 * S, limb(0.04 * S, d), [0.75, 0.7, 0.58], 2, K, F);
+  const wxi = Math.floor(((out.ctx ? out.ctx.x0 : 0) + x) * 3), hv = h2(wxi, 5), down = h2(wxi, 6) < 0.45;
+  const P = {
+    n: 8, len: 2.1, depth: 0.3, legR: 0.075, leg: mul3(c, 0.7), legs: [0.66, -0.7],
+    top: (u) => 1.42 + 0.06 * Math.exp(-((u - 0.55) ** 2) / 0.05) - (u < -0.6 ? 0.9 * (-u - 0.6) ** 2 * 6 * 0.1 : 0) - (u > 0.8 ? 0.5 * (u - 0.8) : 0) + 0.03 * Math.sin(u * 9 + hv * 6),
+    bot: (u) => 0.62 + 0.07 * Math.sin(u * 7 + hv * 9) - 0.1 * Math.exp(-((u - 0.1) ** 2) / 0.2) + (u < -0.75 ? 0.5 * (-u - 0.75) : 0),
+    lit: shade(mul3(c, 1.12), 0, 0.75, 0.6, 0.72, 0.42), coat: mul3(c, 0.92), shadeC: mul3(c, 0.5),
+  };
+  beastBody(out, x, y0, z, dir, S, P, F);
+  // the tail, hanging behind the rump to a tuft
+  strutM(out, x - dir * 1.1 * S, y0 + 1.3 * S, z, x - dir * 1.16 * S, y0 + 0.62 * S, z, limb(0.035 * S, d), mul3(c, 0.6), 2, K, F);
+  // the head: carried low ahead of the chest, or down in the grass; the neck joins it to the withers
+  const hx = x + dir * (down ? 1.22 : 1.32) * S, hy = y0 + (down ? 0.5 : 1.08) * S;
+  ell(out, x + dir * 1.08 * S, (hy + y0 + 1.22 * S) / 2, z, 0.3 * S, 0.24 * S, 0.24 * S, dir * (hx - x - dir * 0.95 * S) * dir, hy - y0 - 1.25 * S, 0, mul3(c, 0.84), K, F);
+  ell(out, hx, hy, z, 0.24 * S, 0.19 * S, 0.19 * S, dir, down ? -1.4 : -0.5, 0, mul3(c, 1.0), K, F);
+  ell(out, hx + dir * (down ? 0.08 : 0.2) * S, hy - (down ? 0.2 : 0.1) * S, z, 0.12 * S, 0.1 * S, 0.11 * S, dir, -0.6, 0, mul3(c, 0.62), K, F);   // the muzzle
+  ell(out, hx - dir * 0.02 * S, hy + 0.15 * S, z + 0.06 * S, 0.2 * S, 0.09 * S, 0.16 * S, dir, -0.25, 0, mul3(c, 1.28), K, F);                    // the fringe over the eyes, catching the light
+  // the horns: out to each side, then up to a point
+  for (const sg of [-1, 1]) {
+    const ax = hx - dir * 0.06 * S, ay = hy + 0.2 * S, az = z + sg * 0.12 * S;
+    const mx = ax + dir * 0.06 * S + sg * 0.1 * S, my = ay + 0.12 * S, mz = z + sg * 0.42 * S;
+    const hc = sg > 0 ? [0.78, 0.74, 0.62] : [0.6, 0.57, 0.48];
+    strutM(out, ax, ay, az, mx, my, mz, limb(0.04 * S, d), hc, 2, K, F);
+    strutM(out, mx, my, mz, mx + dir * 0.08 * S + sg * 0.1 * S, my + 0.3 * S, z + sg * 0.5 * S, limb(0.028 * S, d), hc, 2, K, F);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1406,7 +1492,9 @@ function washing(out, x, y0, d, r) {
   const n = 4 + Math.floor(r() * 4);
   for (let k = 0; k < n; k++) {
     const c = cols[Math.floor(r() * cols.length)], u = (k + 0.5) / n - 0.5;
-    out(x + u * span, y0 + 1.95, -d, 0.3 + 0.1 * r(), 0.32 + 0.12 * r(), 0.03, c[0], c[1], c[2], 1, 0, 0, 0, 1, K, MOVE.FLAG);
+    const gw = 0.3 + 0.1 * r(), gh = 0.32 + 0.12 * r(), sheet = (k * 7 + n) % 3 === 0, hw = sheet ? Math.min(gw * 1.6, span / n * 0.42) : gw * 0.8, hh = sheet ? gh * 1.5 : gh * 1.15;
+    for (const [ux, uy, kk] of [[-0.45, 0.25, 1], [0.45, 0.25, 1], [-0.45, 0.75, 0.84], [0.45, 0.75, 0.84]])
+      out(x + u * span + ux * hw, y0 + 2.26 - uy * hh * 2, -d, hw * 0.48, hh * 0.44, 0.03, c[0] * kk, c[1] * kk, c[2] * kk, 1, 0, 0, 0, 1, K, MOVE.FLAG);
   }
 }
 
@@ -1568,6 +1656,53 @@ function* wrackLine(ctx, out, W, X, dLo, dHi) {
     }
     x += st;
     if (out.due()) yield;
+  }
+}
+
+// --- what stands in the turf -------------------------------------------------------------------
+// The first sixty metres of the crofts and the cliff tops were a plain green carpet. Now rushes
+// stand in it in clumps (stiff dark stems with brown flower tufts; they sway), thick where the
+// ground is boggy and thin elsewhere, and knobs of grey gneiss break through it, lichened, with a
+// dark foot. From world cells, so both bands draw their own share of the same things.
+const TURFCELL = 5;
+function* turfThings(ctx, out, W, X, dLo, dHi) {
+  for (const { i, wx0 } of cellsAround(ctx, TURFCELL, 3)) {
+    const r = makeRng(hashInts(W.ws, 741, i));
+    for (let k = 0; k < 4; k++) {
+      const wx = wx0 + TURFCELL * r(), x = wx - ctx.x0, u = r(), v = r(), w = r();
+      if (x < -2 || x > ctx.length + 2) continue;
+      const croft = xv(X, 'croft', wx), cliff = xv(X, 'cliff', wx);
+      if ((croft < 0.5 && cliff < 0.5) || xv(X, 'harb', wx) > 0.5 || xv(X, 'dune', wx) > 0.5) continue;
+      const top = Math.min(64, croft > 0.5 ? xv(X, 'shore', wx) - 16 : xv(X, 'e', wx) - 1.6);
+      const d = 7.5 + (top - 7.5) * u;
+      if (top < 10 || !inD(d, dLo, dHi)) continue;
+      const y0 = W.H(wx, d), bog = noise2(wx / 20, d / 16, W.ws + 63), knoll = noise2(wx / 33, d / 21, W.ws + 77);
+      if (k === 3) {
+        // an outcrop: a low knob or two of gneiss
+        if (v > 0.25 + 0.6 * smooth(0.45, 0.7, knoll)) continue;
+        const R = 0.7 + 1.5 * w * w;
+        facetRock(out, x, y0 - 0.2 * R, d, R * (1.1 + 0.5 * v), R * 0.8, R * 0.8, { color: C.gneiss, rng: makeRng(hashInts(W.ws, 742, i)), n: Math.round(150 + 110 * R), lichen: 0.7, moss: 0.25, slab: 0.3 });
+        out(x, y0 + 0.06, -(d - R * 0.7), R * 1.3, 0.05, R * 0.4, 0.1, 0.15, 0.07, 0.8, 0, 0, 0, 1, KIND.GROUND);
+      } else {
+        if (v > 0.42 + 0.55 * smooth(0.5, 0.75, bog)) continue;
+        // a clump of rushes
+        const hb = (0.85 + 0.6 * w) * (1 + 0.012 * Math.min(d, 60)), rr = limb(0.03, d * 1.3), nc = 1 + Math.floor(w * 17 % 3);
+        for (let q = 0; q < nc; q++) {
+          const cx = x + (q ? (h2(i * 11 + k, q) - 0.5) * 1.8 : 0), cz = -(d + (q ? (h2(i * 11 + k, q + 9) - 0.5) * 1.2 : 0)), id = i * 7 + k + q * 131;
+          const hq = hb * (q ? 0.7 + 0.25 * h2(id, 3) : 1), nb = 9 + Math.floor(h2(id, 4) * 5);
+          const base = mul3(C.rush, 0.45);
+          out(cx, y0 + 0.14, cz, 0.3 + 0.1 * w, 0.15, 0.24, base[0], base[1], base[2], 1, 0, 0, 0, 1, KIND.GROUND);
+          for (let b = 0; b < nb; b++) {
+            const a = ((b + 0.5) / nb - 0.5) * 0.8 + (h2(id, b) - 0.5) * 0.2, hh = hq * (0.7 + 0.4 * h2(id, b + 20));
+            const tx = cx + Math.sin(a) * hh * 0.6, ty = y0 + hh, tz = cz + (h2(id, b + 40) - 0.5) * 0.5;
+            const c = mul3(b & 1 ? [0.2, 0.27, 0.12] : [0.29, 0.36, 0.16], 0.8 + 0.4 * h2(id, b + 60));
+            swayStrut(out, cx + Math.sin(a) * 0.15, y0 + 0.05, cz, tx, ty, tz, rr, c, 2, y0);
+            if (b % 3 === 0) swayStrut(out, cx + Math.sin(a) * hh * 0.43, y0 + hh * 0.72, tz, cx + Math.sin(a) * hh * 0.52, y0 + hh * 0.86, tz, rr * 1.9, [0.2, 0.16, 0.09], 1, y0);
+          }
+        }
+      }
+      if (out.due()) yield;
+    }
   }
 }
 
@@ -2551,6 +2686,7 @@ function* trackside(ctx0, emit) {
   yield* flowers(ctx, out, W, X, 5, 30, 900);
   yield* foreshore(ctx, out, W, X, 6, 30);
   yield* life(ctx, out, W, X, 8, 30);
+  yield* turfThings(ctx, out, W, X, 7, 30);
   yield* shrubs(ctx, out, W, X, 8, 30);
   yield* harbour(ctx, out, W, X, 6, 30, lightsOn(ctx));
   yield* birds(ctx, out, W, X, 6, 30);
@@ -2584,6 +2720,7 @@ function* near(ctx0, emit) {
   yield* lighthouses(ctx, out, W, lo, hi, night, 2600);
   yield* crofts(ctx, out, W, X, lo, hi, night);
   yield* life(ctx, out, W, X, lo, hi);
+  yield* turfThings(ctx, out, W, X, lo, hi);
   yield* shrubs(ctx, out, W, X, lo, hi);
   yield* crags(ctx, out, W, lo, hi, 2600);
   yield* foreshore(ctx, out, W, X, lo, hi);

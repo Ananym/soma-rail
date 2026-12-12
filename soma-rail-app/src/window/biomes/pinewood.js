@@ -36,7 +36,7 @@ import {
   KIND, MOVE, makeOut, worldSeed, worldRng, worldHash, cellsAround, stick, blob, house, church,
   overheadLine, fence, lamp, floatingIsland, wires, jitter, mul3, mix3, shade, smooth, clamp, lerp,
   quatYaw, quatRoll, quatUpTo, quatXTo, quatMul, quatAxis, strut, norm3, Q_ID, SUN,
-  flightCell, flyBody, flyWing, FLY_CELL, FLIGHT, grove, chorus, facetRock,
+  flightCell, flyBody, flyWing, FLY_CELL, FLIGHT, grove, chorus, facetRock, swayStrut, swayBlob,
 } from './kit.js';
 
 const PAL = {
@@ -887,12 +887,14 @@ function* snowFence(ctx, out, W, d) {
     if (noise1(wx / 140, W.ws + 611) < 0.3 || cuttingAt(W, wx)) continue;    // gaps
     const y0 = ctx.terrain.height(wx, d);
     const k = 0.8 + 0.3 * worldHash(ctx, 612, Math.floor(wx / P));            // boards weather panel by panel
+    // (boards 0.09 thick at 0.36 m apart ran together into one grey band: they are thinner now, each
+    // weathered its own grey, so the dark between them shows)
     for (let b = 0; b < 5; b++) {
-      const c = mul3([0.32, 0.3, 0.27], k * (0.9 + 0.04 * b));
-      out(x, y0 + 0.55 + b * 0.36, -d, step * 0.7, 0.09, 0.03, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.FENCE);
+      const c = mul3([0.4, 0.38, 0.35], k * (0.8 + 0.3 * worldHash(ctx, 613, Math.floor(wx / P), b)) * (0.92 + 0.04 * b));
+      out(x, y0 + 0.55 + b * 0.36, -d, step * 0.7, 0.062, 0.03, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.FENCE);
     }
     if (Math.abs(wx / P - Math.round(wx / P)) * P < step / 2) {
-      out(x, y0 + 1.1, -(d + 0.1), 0.08, 1.15, 0.08, 0.18, 0.16, 0.13, 1, 0, 0, 0, 1, KIND.FENCE);
+      out(x, y0 + 1.15, -(d - 0.06), 0.075, 1.2, 0.08, 0.15, 0.13, 0.11, 1, 0, 0, 0, 1, KIND.FENCE);
       const qs = quatXTo(0, 0.8, -0.6);       // the slanted strut behind each post
       out(x, y0 + 0.9, -(d + 0.9), 0.95, 0.05, 0.05, 0.18, 0.16, 0.13, 1, qs[0], qs[1], qs[2], qs[3], KIND.FENCE);
     }
@@ -991,15 +993,58 @@ function* cabin(ctx, out, W, wx, d, rng, opts = {}) {
   // (on the beat in turns, the whole cabin on one group: see buildingOut; the dreamlike level's
   // repeating copy, which carries a kind of its own, stays as it was)
   if (opts.kind == null) out = buildingOut(out, wx, d);
-  yield* house(ctx, out, x, d, { w, depth: dep, h, roofH: dep * 0.42, wall, roof, yaw, rng, y, windowColor: [0.1, 0.11, 0.12], kind: opts.kind });
-  // white corner boards and window frames read from afar on a red house
-  const trim = [0.74, 0.73, 0.68];
-  const [ex, ez] = [Math.cos(yaw), -Math.sin(yaw)];
-  for (const sg of [-1, 1]) for (let t = 0.3; t < h; t += 0.4) out(x + ex * sg * w / 2, y + 0.4 + t, -(d - dep / 2 - 0.05) + ez * sg * w / 2, 0.09, 0.3, 0.07, trim[0], trim[1], trim[2], 1, 0, 0, 0, 1, opts.kind != null ? opts.kind : KIND.BUILDING);
+  // (The cabin was kit house() as it comes: dull red, its windows a few dark cells of the wall's own
+  // grid, nothing white but the corner boards. At 100 to 270 m across a lake that is a dim red smudge.
+  // The wall is a stronger falu red now, and everything that makes such a cabin a drawing of itself is
+  // laid over it in thin white members: framed windows with a glazing cross, a framed door, corner
+  // boards, bargeboards up both verges and a fascia along the eaves, on a dark stone footing; a
+  // stove pipe on the ridge, and from most of them a thread of wood smoke that billows.)
+  const red = wall[0] > 0.3 && wall[1] < 0.2, wallK = red ? 1.3 : 1.12;
+  yield* house(ctx, out, x, d, { w, depth: dep, h, roofH: dep * 0.42, wall: mul3(wall, wallK), roof, yaw, rng, y, windows: false, chimney: false, kind: opts.kind });
+  const bk = opts.kind != null ? opts.kind : KIND.BUILDING;
+  const trim = [0.78, 0.77, 0.72], hh = h + 0.4, rh = dep * 0.42;
+  const cyw = Math.cos(yaw), syw = Math.sin(yaw), qy = quatYaw(yaw);
+  const Pt = (lx, ly, lz) => [x + cyw * lx + syw * lz, y + ly, -d - syw * lx + cyw * lz];
+  const fr = Math.max(0.05, 0.0011 * d);
+  const bar = (a, b, r, c, n = 2) => { const p = Pt(a[0], a[1], a[2]), q = Pt(b[0], b[1], b[2]); strut(out, p[0], p[1], p[2], q[0], q[1], q[2], r, c, n, 1, bk); };
+  const fz = dep / 2 + 0.08;
+  // the stone footing
+  bar([-w / 2, 0.22, fz], [w / 2, 0.22, fz], Math.max(0.16, fr * 1.6), [0.24, 0.24, 0.23], 4);
+  // corner boards, the fascia and the bargeboards
+  for (const sg of [-1, 1]) {
+    bar([sg * w / 2, 0.4, fz], [sg * w / 2, hh, fz], fr * 1.2, trim, 3);
+    bar([sg * (w / 2 + 0.3), hh - 0.12, dep / 2 + 0.3], [sg * (w / 2 + 0.3), hh + rh + 0.05, 0], fr * 1.2, mul3(trim, sg < 0 ? 1 : 0.8), 3);
+    bar([sg * (w / 2 + 0.3), hh - 0.12, -dep / 2 - 0.3], [sg * (w / 2 + 0.3), hh + rh + 0.05, 0], fr * 1.2, mul3(trim, 0.7), 3);
+  }
+  bar([-w / 2 - 0.3, hh - 0.14, dep / 2 + 0.32], [w / 2 + 0.3, hh - 0.14, dep / 2 + 0.32], fr, trim, 4);
+  // windows (and a door in the last bay of a cabin with three or more)
+  const cols = Math.max(2, Math.floor(w / 2.6)), ww = Math.min(0.62, w / cols * 0.24), wy0 = 1.35, wh = Math.min(1.25, h - 1.9);
+  const lit = opts.lit || rng() < 0.6, night = ctx.hour != null && (ctx.hour < 6.5 || ctx.hour > 19) && lit;
+  const flat = (lx, ly, hw, hy, c) => { const p = Pt(lx, ly, fz); out(p[0], p[1], p[2], hw, hy, 0.03, c[0], c[1], c[2], 1, qy[0], qy[1], qy[2], qy[3], bk); };
+  for (let k = 0; k < cols; k++) {
+    const lx = ((k + 0.5) / cols - 0.5) * w;
+    if (k === cols - 1 && cols >= 3) {
+      for (const uy of [0.2, 0.5, 0.8]) flat(lx, 0.4 + uy * 2.0, 0.4, 0.3, mul3(trim, 0.92));
+      bar([lx - 0.5, 0.4, fz + 0.02], [lx - 0.5, 2.45, fz + 0.02], fr * 0.8, mul3(wall, 0.5), 2); bar([lx + 0.5, 0.4, fz + 0.02], [lx + 0.5, 2.45, fz + 0.02], fr * 0.8, mul3(wall, 0.5), 2);
+      continue;
+    }
+    if (!(night && k === 0)) for (const ux of [-0.5, 0.5]) for (const uy of [0.25, 0.75]) flat(lx + ux * ww, wy0 + uy * wh, ww * 0.42, wh * 0.21, uy > 0.5 ? [0.16, 0.2, 0.25] : [0.08, 0.09, 0.1]);
+    for (const sg of [-1, 1]) bar([lx + sg * ww, wy0, fz + 0.03], [lx + sg * ww, wy0 + wh, fz + 0.03], fr, trim);
+    for (const uy of [0, 0.5, 1]) bar([lx - ww, wy0 + uy * wh, fz + 0.03], [lx + ww, wy0 + uy * wh, fz + 0.03], uy === 0.5 ? fr * 0.7 : fr, trim);
+  }
+  // the stove pipe and its smoke
+  const px = (rng() < 0.5 ? -1 : 1) * w * 0.22, smoky = rng() < 0.7;
+  bar([px, hh + rh - 0.2, 0], [px, hh + rh + 1.0, 0], Math.max(0.13, fr * 1.5), [0.14, 0.14, 0.15], 2);
+  if (smoky && opts.kind == null) {
+    const p0 = Pt(px, hh + rh + 1.1, 0), dr = 0.5 + 0.8 * rng();
+    for (let i = 0; i < 9; i++) {
+      const f = i / 8, sz = (0.3 + 1.5 * f) * (1 + 0.004 * d), wob = Math.sin(i * 2.4 + dr * 9) * 0.5 * f;
+      lampOut(p0[0] + dr * f * f * 9 + wob, p0[1] + 0.3 + f * 8, p0[2] - 0.3 * f, sz, sz * 0.85, sz * 0.7, 0.62 + 0.12 * f, 0.64 + 0.12 * f, 0.66 + 0.12 * f, 0.42 - 0.3 * f, 0, 0, 0, 1, KIND.OTHER, MOVE.VAPOUR);
+    }
+  }
   // a lit window at night
-  const hour = ctx.hour;
-  if (hour != null && (hour < 6.5 || hour > 19) && (opts.lit || rng() < 0.6)) {
-    yield* lamp(ctx, lampOut, x + ex * w * 0.2, y + 0.4 + h * 0.5, d - dep / 2 - 0.1, [1, 0.78, 0.45], { size: 0.35, halo: 0.6, chase: false });
+  if (night) {
+    yield* lamp(ctx, lampOut, x + cyw * (0.5 / cols - 0.5) * w + syw * (fz + 0.04), y + wy0 + wh * 0.5, d - (-syw * (0.5 / cols - 0.5) * w + cyw * (fz + 0.04)), [1, 0.78, 0.45], { size: 0.35, halo: 0.6, chase: false });
   }
 }
 function* jetty(ctx, out, wx, d0, d1, y, rng) {
@@ -1044,7 +1089,11 @@ function* lakeProps(ctx, out, W, dLo, dHi) {
             const dd = sd + (side ? -1 : 1) * (0.5 + 4 * rng());
             const hh = 1 + 0.8 * rng();
             const c = jitter(rng() < 0.45 ? [0.42, 0.41, 0.24] : [0.26, 0.32, 0.14], rng, 0.15);
-            out(x + (rng() - 0.5) * step, lk.level + hh * 0.5, -dd, Math.max(0.05, step * 0.35), hh * 0.5, 0.06, c[0], c[1], c[2], 0.95, 0, 0, 0, 1, KIND.HEDGE);
+            // (each reed was one upright splat that stood frozen: now a stem in two pieces that leans
+            // with the music's sway, MOVE.SWAY, and every third one carries a brown head)
+            const rx = x + (rng() - 0.5) * step, rr = Math.max(0.05, step * 0.3);
+            swayStrut(out, rx, lk.level, -dd, rx + (k - 1.5) * 0.06 * hh, lk.level + hh, -dd, rr, c, 2, lk.level, KIND.HEDGE);
+            if (k === 0 && sd < 260) swayBlob(out, rx - 0.09 * hh, lk.level + hh * 0.95, -dd, rr * 1.3, hh * 0.11, [0.3, 0.2, 0.11], lk.level, KIND.HEDGE);
           }
           if (out.due()) yield;
         }
@@ -1155,10 +1204,15 @@ function* pylon(ctx, out, x, d, y0) {
   if (out.due()) yield;
 }
 
-// Mist: big, faint, pale splats lying low in hollows and over water, in stretches that come and go
-// with a slow world noise. Never a uniform veil.
+// Mist: pale banks lying low over water, bog and the hollows of the land, in stretches that come
+// and go with a slow world noise. (Each bank was one splat up to 190 m long and 19 m thick at up
+// to 0.18 opacity, and open heath a little lower than its surroundings counted as a hollow: where
+// several overlapped, the mid band wore an even grey veil with a ruled top edge. Now a bank is a
+// run of thin wisps at slightly different heights, dense in the middle and ragged at the ends,
+// with clear air between banks; it keeps to water, bog and real hollows; and it billows
+// (MOVE.VAPOUR).)
 function* mist(ctx, out, W, dLo, dHi, cell, size) {
-  const g0 = Math.floor((ctx.x0 - size) / cell), g1 = Math.floor((ctx.x0 + ctx.length + size) / cell);
+  const g0 = Math.floor((ctx.x0 - 2 * size) / cell), g1 = Math.floor((ctx.x0 + ctx.length + 2 * size) / cell);
   for (let gk = Math.floor(dLo / cell); gk * cell < dHi; gk++) {
     for (let gx = g0; gx <= g1; gx++) {
       const r = worldRng(ctx, 641, gx, gk, cell);
@@ -1169,11 +1223,15 @@ function* mist(ctx, out, W, dLo, dHi, cell, size) {
       const s = surface(W, wx, d);
       // hollows: lower than the ground round about
       const around = (W.H(wx - 3 * size, d) + W.H(wx + 3 * size, d) + W.H(wx, d + 3 * size)) / 3;
-      const hollow = s.t === T.WATER ? 1 : s.t === T.BOG ? 0.7 : smooth(0, size * 0.15, around - s.h);
+      const hollow = s.t === T.WATER ? 1 : s.t === T.BOG ? 0.7 : s.t === T.FOREST ? 0 : smooth(size * 0.06, size * 0.2, around - s.h);
       if (hollow * amt < 0.25 || r() > hollow * amt * 1.5) continue;
-      const sx = size * (0.8 + 0.8 * r()), sy = size * (0.1 + 0.06 * r());
-      const c = jitter(C.mist, r, 0.03);
-      out(wx - ctx.x0, s.y + sy * 0.9, -d, sx, sy, sx * 0.5, c[0], c[1], c[2], (0.08 + 0.1 * r()) * Math.min(1, hollow * amt * 1.6), 0, 0, 0, 1, KIND.OTHER);
+      const len = size * (1.2 + 1.2 * r()), thick = size * (0.035 + 0.03 * r()), n = 5 + Math.floor(r() * 4), op = (0.1 + 0.1 * r()) * Math.min(1, hollow * amt * 1.6);
+      for (let k = 0; k < n; k++) {
+        const t = (k + 0.5) / n - 0.5, e = 1 - 4 * t * t;                      // 1 in the middle, 0 at the ends
+        const px = wx + t * len * 2 + (r() - 0.5) * len * 0.2 - ctx.x0, sx = (len / n) * (0.9 + 0.6 * r());
+        const y = s.y + thick * (0.8 + 1.6 * r() * e), c = jitter(C.mist, r, 0.03);
+        out(px, y, -(d + (r() - 0.5) * size * 0.5), sx, thick * (0.45 + 0.55 * e), sx * 0.4, c[0], c[1], c[2], op * (0.45 + 0.55 * e), 0, 0, 0, 1, KIND.OTHER, MOVE.VAPOUR);
+      }
       if (out.due()) yield;
     }
   }
@@ -1218,6 +1276,20 @@ function beastFrame(out, x, y, z, yaw, k, slope = 0, kind = KIND.OTHER) {
       let q = qy;
       if (pitch) q = quatMul(q, quatRoll(pitch));
       if (tilt) q = quatMul(q, quatAxis(1, 0, 0, tilt));
+      // A big part of the body (a barrel, a haunch, a shoulder) was one splat its own size: a soft
+      // glow with no edge and no light on it. It is now seven: a core and a ring of six smaller
+      // ones that fill the same outline and fall off twice as fast at the rim, the upper ones
+      // lit and the lower ones in the body's own shade, so a back and a belly show.
+      if (ru >= 0.17 && rh >= 0.12 && !tilt) {
+        const cp = Math.cos(pitch), sp = Math.sin(pitch);
+        for (let j = 0; j < 7; j++) {
+          const a = (j * Math.PI) / 3, e = j === 6 ? 0 : 0.7, eu = e * ru * Math.cos(a), eh = e * rh * Math.sin(a);
+          const du = eu * cp - eh * sp, dh = eu * sp + eh * cp, lk = j === 6 ? 1 : 1 + 0.2 * (dh / rh) - (dh < 0 ? 0.12 : 0), sz = j === 6 ? 0.62 : 0.46;
+          const p = F.P(u + du, h + dh, v);
+          out(p[0], p[1], p[2], ru * sz * k, rh * sz * k, rv * (j === 6 ? 1 : 0.8) * k, c[0] * lk, c[1] * lk, c[2] * lk, 1, q[0], q[1], q[2], q[3], kind, FLASH);
+        }
+        return;
+      }
       const p = F.P(u, h, v);
       out(p[0], p[1], p[2], ru * k, rh * k, rv * k, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], kind, FLASH);
     },
@@ -1374,8 +1446,8 @@ function drawWolf(out, x, y, z, a, r) {
 function drawBear(out, x, y, z, a, r) {
   const k = a.k * (a.cub ? 0.46 : 1);
   const F = beastFrame(out, x, y, z, a.yaw, k, a.pose === 'up' ? 0 : a.slope);
-  const col = jitter(a.cub ? [0.42, 0.28, 0.16] : [0.39, 0.25, 0.14], r, 0.1);
-  const dark = mul3(col, 0.55), lit = mix3(col, [0.6, 0.45, 0.28], 0.55), tan = [0.6, 0.47, 0.3];
+  const col = jitter(a.cub ? [0.36, 0.25, 0.15] : [0.3, 0.2, 0.125], r, 0.1);
+  const dark = mul3(col, 0.55), lit = mix3(col, [0.56, 0.44, 0.3], 0.55), tan = [0.6, 0.47, 0.3];
   const head = (Hd, hp) => {
     const ax = Math.cos(hp), ay = Math.sin(hp);
     Hd.E(ax * 0.14, ay * 0.14, 0, 0.2, 0.18, 0.17, col, hp);
@@ -1723,6 +1795,10 @@ function* wildlife(ctx, out, W, dLo, dHi) {
       for (const a of g.list) {
         const x = a.wx - ctx.x0;
         if (a.d < dLo || a.d >= dHi || x < -8 || x > ctx.length + 8) continue;
+        if (kind !== 'eagle' && a.level == null) {
+          const sl = { deer: 0.8, moose: 1.1, wolf: 0.7, bear: 1.0, fox: 0.5 }[kind] * a.k * (a.calf || a.cub ? 0.6 : 1), cy = Math.abs(Math.cos(a.yaw));
+          out(x, a.y + 0.05, -a.d, sl * (0.45 + 0.55 * cy), 0.02, sl * (0.45 + 0.55 * (1 - cy)), 0.03, 0.04, 0.03, 0.55, 0, 0, 0, 1, KIND.GROUND);
+        }
         K.draw(out, x, a.y, -a.d, a, makeRng(a.seed));
         if (log && x >= 0 && x < ctx.length) log.push({ kind, at: g.at, wx: Math.round(a.wx), d: Math.round(a.d) });
         if (out.due()) yield;
@@ -2046,7 +2122,19 @@ function* trackside(ctx, emit) {
   const inSiding = (wx) => !!sidingAt(W, wx);
 
   // the railway boundary: a post-and-wire fence in stretches, a snow fence further out in others
-  if (noise1(ctx.x0 / 3000, W.ws + 651) > 0.4) yield* fence(ctx, out, 7.4, { spacing: 3, height: 1.1, strands: 3, postColor: [0.28, 0.24, 0.2] });
+  const fenced = (x0) => noise1(x0 / 3000, W.ws + 651) > 0.4;
+  if (fenced(ctx.x0)) {
+    yield* fence(ctx, out, 7.4, { spacing: 3, height: 1.1, strands: 3, postColor: [0.28, 0.24, 0.2] });
+    // (the wire fence's ends: kit fence() is laid chunk by chunk, so where a stretch of it begins or
+    // ends its wires stopped in the air. A stout straining post with a brace stands at each end now.)
+    for (const [open, ex, sg] of [[!fenced(ctx.x0 - ctx.length), 0.12, 1], [!fenced(ctx.x0 + ctx.length), ctx.length - 0.12, -1]]) {
+      if (!open) continue;
+      const y0 = ctx.terrain.height(ctx.x0 + ex, 7.4), pc = [0.24, 0.2, 0.16];
+      strut(out, ex, y0 - 0.1, -7.4, ex, y0 + 1.35, -7.4, 0.075, pc, 4, 1, KIND.FENCE);
+      strut(out, ex, y0 + 1.05, -7.4, ex + sg * 1.5, y0 + 0.05, -7.4, 0.045, pc, 4, 1, KIND.FENCE);
+      out(ex, y0 + 1.38, -7.4, 0.09, 0.03, 0.09, 0.34, 0.3, 0.25, 1, 0, 0, 0, 1, KIND.FENCE);
+    }
+  }
   if (noise1(ctx.x0 / 1700, W.ws + 652) > 0.7) yield* snowFence(ctx, out, W, 15);
 
   // saplings and young trees close to the line: birch and spruce in dense stretches (they streak)
@@ -2081,6 +2169,7 @@ function* trackside(ctx, emit) {
   // the forest edge where the forest comes close
   forestPlan(ctx, out, W, plan, 12, ctx.zFar, 4.2, { inner: 0.2, under: 0.25, edge: true });
   heathPlan(ctx, out, W, plan, 12, ctx.zFar);
+  yield* bogLife(ctx, out, W, 8.5, ctx.zFar);
   yield* drawPlan(ctx, out, plan, Math.max(0, out.limit - out.n));
 
   // ground: ballast, cess, a dark ditch, then the cover (heather, bilberry, grass) and the surface
@@ -2138,6 +2227,7 @@ function* near(ctx, emit) {
   }
   yield* stumps(ctx, out, W, ctx.zNear, 160);
   yield* fireweed(ctx, out, W, ctx.zNear, 260, ctx.count * 0.04);
+  yield* bogLife(ctx, out, W, ctx.zNear, 170);
   if ((dz.logic || 0) > 0) yield* repeatingCabin(ctx, out, W, dz.logic);
   if ((dz.scale || 0) > 0) yield* giantSpruces(ctx, out, W, 80, ctx.zFar, 700, dz.scale);
   yield* mist(ctx, out, W, 40, ctx.zFar, 45, 30);
@@ -2146,6 +2236,41 @@ function* near(ctx, emit) {
   heathPlan(ctx, out, W, plan, ctx.zNear, 240);
   yield* drawPlan(ctx, out, plan, Math.max(0, out.limit - out.n));
   yield* fillSurface(ctx, out, W, { power: 1.5, cover: 3.2, mass: true, massFrom: 5 });
+}
+
+// The bog. Its pools were flat dark shapes and nothing stood on it but a juniper now and then. Now
+// cotton grass grows round the pools and in drifts over the moss: white tufts on thin stalks, which
+// sway (MOVE.SWAY) and whose white answers the beat in chorus groups by place; and each pool carries
+// a streak or two of the sky's light, so it reads as water lying in the peat and not as a hole.
+function* bogLife(ctx, out, W, dLo, dHi) {
+  const sp = 3.5;
+  const g0 = Math.floor(ctx.x0 / sp), g1 = Math.floor((ctx.x0 + ctx.length) / sp);
+  for (let gk = Math.floor(dLo / sp); gk <= Math.floor(dHi / sp); gk++) {
+    for (let gx = g0; gx <= g1; gx++) {
+      const cx = (gx + 0.5) * sp, cd = (gk + 0.5) * sp;
+      if (bogVal(W, cx, cd) <= 0.77) continue;
+      const r = worldRng(ctx, 761, gx, gk);
+      const wx = (gx + r()) * sp, d = (gk + r()) * sp, u = r(), v = r();
+      if (d < dLo || d >= dHi || !inXw(ctx, wx)) continue;
+      const s = surface(W, wx, d);
+      if (s.t !== T.BOG) continue;
+      const pool = noise2(wx / 14, d / 9, W.ws + 33), x = wx - ctx.x0;
+      if (pool > 0.7) {
+        if (u < 0.6) out(x, s.y + 0.16, -d, 0.9 + 1.8 * v, 0.015, 0.07 + 0.0025 * d, C.waterStreak[0], C.waterStreak[1], C.waterStreak[2], 0.75, 0, 0, 0, 1, KIND.GROUND);
+        continue;
+      }
+      // thick round the pools, thin drifts elsewhere
+      if (u > 0.12 + 0.7 * smooth(0.52, 0.66, pool)) continue;
+      const K = 1 + 0.6 * smooth(30, 160, d), m = 4 + Math.floor(v * 6), rr = Math.max(0.02, 0.0007 * d), mv = chorus(1 + 2 * (hashInts(gx >> 2, gk >> 2, 762) & 3));
+      for (let k = 0; k < m; k++) {
+        const px = x + (r() - 0.5) * 1.8, pd = d + (r() - 0.5) * 1.4, hh = (0.42 + 0.25 * r()) * K, ln = (r() - 0.5) * 0.2;
+        swayStrut(out, px, s.y, -pd, px + ln, s.y + hh, -pd, rr, [0.4, 0.42, 0.24], 1, s.y);
+        const ts = Math.max(0.04 * K, 0.001 * pd);
+        out(px + ln, s.y + hh + ts * 0.5, -pd, ts, ts * 0.85, ts, 0.74, 0.74, 0.7, 1, 0, 0, 0, 1, KIND.OTHER, mv);
+      }
+      if (out.due()) yield;
+    }
+  }
 }
 
 // Stumps and slash in clearings and clear-cuts.

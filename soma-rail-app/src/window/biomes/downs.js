@@ -28,7 +28,7 @@ import { makeTerrain } from '../terrain.js';
 import {
   KIND, makeOut, worldSeed, worldRng, worldHash, cellsAround, groundY, fillGround, strip, blob, broadleaf, conifer,
   bush, hedge, house, treeSplats, church, overheadLine, fence, floatingIsland, monolith, stick, jitter, mul3, mix3, shade, smooth, clamp, lerp, MOVE,
-  detail, quatXTo, quatYaw, quatAxis, quatMul, swayBlob, swayStrut, grove,
+  detail, quatXTo, quatYaw, quatAxis, quatMul, swayBlob, swayStrut, grove, strut,
 } from './kit.js';
 
 // ---------------------------------------------------------------------------------------------
@@ -710,20 +710,72 @@ function* fieldContents(ctx, out, L, dLo, dHi, margin, opts = {}) {
           // a third over life size so a flock reads from the train, and it answers the beat.
           const sheep = f.flock === 1, B = MOVE.FLASH, S = 1.35;
           const c = sheep ? [0.74, 0.72, 0.64] : rng() < 0.5 ? [0.12, 0.1, 0.09] : [0.38, 0.24, 0.15];
-          const bl = (sheep ? 0.55 : 1.0) * S, bh = (sheep ? 0.36 : 0.58) * S, leg = (sheep ? 0.36 : 0.68) * S;
           const dir = rng() < 0.5 ? -1 : 1, grazing = rng() < 0.6;
-          const hc = sheep ? [0.16, 0.14, 0.13] : [c[0] * 0.8, c[1] * 0.8, c[2] * 0.8];
-          out(x, y + leg + bh * 0.85, -d, bl, bh, bh * 0.9, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER, B);
-          out(x + dir * bl * 1.1, y + leg + (grazing ? -0.15 * leg : bh * 1.5), -d, bh * 0.55, bh * 0.45, bh * 0.42, hc[0], hc[1], hc[2], 1, 0, 0, 0, 1, KIND.OTHER, B);
-          if (!sheep && rng() < 0.4) out(x - dir * bl * 0.2, y + leg + bh * 0.95, -(d - bh * 0.5), bl * 0.45, bh * 0.6, bh * 0.4, 0.76, 0.75, 0.72, 1, 0, 0, 0, 1, KIND.OTHER, B);   // a white flank
-          if (d < 260) {
-            const lr = Math.max(sheep ? 0.05 : 0.08, 0.0012 * d);
-            for (const lx of [-0.62, 0.62]) for (const lz of [-0.45, 0.45])
-              out(x + lx * bl, y + leg * 0.5, -(d + lz * bh), lr, leg * 0.55, lr, hc[0] * 0.8, hc[1] * 0.8, hc[2] * 0.8, 1, 0, 0, 0, 1, KIND.OTHER, B);
-          }
+          const patchy = !sheep && rng() < 0.4;
+          beast(out, x, y, d, sheep, c, dir, grazing, patchy, S * (1 + 0.5 * smooth(60, 300, d)));
+          if (out.due()) yield;
         }
         if (out.due()) yield;
       }
+    }
+  }
+}
+
+// One sheep or one cow, side on. (It was a single splat the size of the body with a second for
+// the head: a splat shows to twice its scale, so a sheep was a cotton ball and a cow a brown smear
+// with no back, belly or legs to it.) The body is filled inside its outline, columns of three
+// between a back line and a belly line: lit along the back, the coat, and the belly in shade. The
+// legs stand clear below it, the far pair darker; the neck goes down to graze or up; a cow has a
+// tail, ears and a pale muzzle, a sheep a dark face with ears; and a shadow lies on the grass.
+// K is the scale (over life size, more so far off). Every piece of the animal is MOVE.FLASH.
+function beast(out0, x, y, d, sheep, c, dir, grazing, patchy, K) {
+  const out = withMove(out0, MOVE.FLASH), z = -d, far = d > 300, KO = KIND.OTHER;
+  const len = sheep ? 1.05 : 2.0, hl = len / 2, dep = sheep ? 0.2 : 0.27;
+  const top = sheep ? (u) => 0.74 - 0.09 * u * u - (u < -0.5 ? 0.08 * (-u - 0.5) : 0) : (u) => 1.34 + 0.05 * smooth(0.45, 0.85, u) - 0.07 * smooth(-0.6, -1, u) - 0.03 * (1 - u * u);
+  const bot = sheep ? (u) => 0.34 + 0.05 * u * u : (u) => 0.66 + 0.09 * u * u - 0.07 * smooth(0.1, -0.5, u) * smooth(-1, -0.6, u);
+  const lit = mul3(c, sheep ? 1.06 : 1.3), sh = [c[0] * 0.56, c[1] * 0.58, c[2] * 0.64];
+  const dark = sheep ? [0.13, 0.115, 0.105] : mul3(c, 0.62);
+  // the shadow on the grass
+  out0(x, y + 0.05, z, (hl + 0.2) * K, 0.02, dep * 1.7 * K, 0.06, 0.1, 0.05, 0.5, 0, 0, 0, 1, KIND.GROUND);
+  // legs: the far pair first, a little inboard and darker
+  if (d < 420) {
+    const lr = Math.max((sheep ? 0.04 : 0.065) * K, 0.0011 * d);
+    for (const fp of far ? [0] : [1, 0]) for (const lu of sheep ? [0.6, -0.64] : [0.66, -0.7]) {
+      const u = lu - (fp ? 0.13 * Math.sign(lu) : 0), lx = x + dir * u * hl * K, zz = z + (fp ? -1 : 1) * dep * 0.5 * K;
+      strut(out, lx, y + (bot(u) + 0.1) * K, zz, lx + dir * (lu < 0 ? -0.03 : 0.02) * K, y + 0.03, zz, fp ? lr * 0.85 : lr, fp ? mul3(dark, 0.6) : dark, 2, 1, KO);
+    }
+  }
+  // the body
+  const n = far ? 3 : d < 120 ? 6 : 5, rows = far ? 2 : 3, sx = (len / n) * 0.6 * K;
+  for (let k = 0; k < n; k++) {
+    const u = ((k + 0.5) / n) * 2 - 1, t = top(u), b = bot(u), h = t - b, sy = (h / rows) * 0.6;
+    const endK = 1 - 0.1 * u * u * (u < 0 ? 1 : 0.4);
+    for (let j = 0; j < rows; j++) {
+      const f = rows === 1 ? 0.5 : j / (rows - 1);
+      let cc = f > 0.75 ? lit : f > 0.25 ? c : sh;
+      // (a Friesian's white: a saddle behind the shoulder and a patch on the rump)
+      if (patchy && ((k === Math.floor(n * 0.55) && j > 0) || (k === 0 && j < rows - 1) || (k === Math.floor(n * 0.55) - 1 && j === rows - 1))) cc = f > 0.75 ? [0.84, 0.83, 0.79] : [0.7, 0.69, 0.66];
+      out(x + dir * u * (hl - 0.25 * len / n) * K, y + (b + sy * 0.9 + (h - 1.8 * sy) * f) * K, z, sx, sy * K, dep * K, cc[0] * endK, cc[1] * endK, cc[2] * endK, 1, 0, 0, 0, 1, KO);
+    }
+  }
+  // neck and head
+  const sx0 = x + dir * (hl - 0.12) * K, sy0 = y + (top(0.8) - (sheep ? 0.12 : 0.22)) * K;
+  const hx = x + dir * (hl + (sheep ? 0.2 : grazing ? 0.42 : 0.5)) * K, hy = y + (grazing ? (sheep ? 0.14 : 0.2) : sheep ? 0.84 : 1.42) * K;
+  const ang = Math.atan2(hy - sy0, (hx - sx0) * dir), qn = quatAxis(0, 0, 1, dir * ang), nl = Math.hypot(hx - sx0, hy - sy0);
+  const neckC = sheep ? mul3(c, 0.9) : c;
+  out((sx0 + hx) / 2, (sy0 + hy) / 2, z, nl * 0.36, (sheep ? 0.11 : 0.17) * K, dep * 0.7 * K, neckC[0], neckC[1], neckC[2], 1, qn[0], qn[1], qn[2], qn[3], KO);
+  const ha = grazing ? -1.15 : -0.4, qh = quatAxis(0, 0, 1, dir * ha), hd = sheep ? dark : patchy ? [0.1, 0.09, 0.085] : mul3(c, 0.85);
+  out(hx + dir * 0.04 * K, hy, z, (sheep ? 0.13 : 0.23) * K, (sheep ? 0.075 : 0.12) * K, (sheep ? 0.075 : 0.12) * K, hd[0], hd[1], hd[2], 1, qh[0], qh[1], qh[2], qh[3], KO);
+  if (!far) {
+    // ears; a cow's pale muzzle and its tail
+    const ex = hx - dir * (sheep ? 0.07 : 0.1) * K, ey = hy + (sheep ? 0.07 : 0.13) * K, ec = mul3(hd, 1.25);
+    out(ex, ey, z + 0.06 * K, (sheep ? 0.06 : 0.09) * K, (sheep ? 0.026 : 0.04) * K, 0.03 * K, ec[0], ec[1], ec[2], 1, 0, 0, 0, 1, KO);
+    if (!sheep) {
+      const mx = hx + dir * 0.2 * Math.cos(ha) * K, my = hy + 0.2 * Math.sin(ha) * K;
+      out(mx, my, z, 0.075 * K, 0.07 * K, 0.08 * K, 0.6, 0.52, 0.47, 1, 0, 0, 0, 1, KO);
+      const tx = x - dir * (hl + 0.02) * K;
+      strut(out, tx, y + (top(-1) - 0.05) * K, z, tx - dir * 0.07 * K, y + 0.55 * K, z, Math.max(0.028 * K, 0.0009 * d), mul3(c, 0.7), 2, 1, KO);
+      out(tx - dir * 0.075 * K, y + 0.47 * K, z, 0.045 * K, 0.09 * K, 0.04 * K, c[0] * 0.45, c[1] * 0.45, c[2] * 0.45, 1, 0, 0, 0, 1, KO);
     }
   }
 }
@@ -1248,6 +1300,12 @@ function* fieldBales(ctx, out, L, dLo, dHi) {
 // pane kit house() draws, at the same place (its windowAt), on the front wall only. Lights do not
 // hop with a grove, so a house with its lights on keeps still (MOVE.STILL) and the lights answer
 // the beat instead.
+// Whether the bay (row ri, column ci) of a house front w wide has the door in it and no window.
+function doorBay(w, cols, ri, ci) {
+  if (ri !== 0) return false;
+  if (cols % 2) return ci === (cols - 1) / 2;
+  return Math.abs(-w / 2 + ((ci + 0.5) / cols) * w) < 0.8 + Math.min(0.18 * (w / cols), 0.56);
+}
 function lightsOn(ctx) { const h = ctx.hour != null ? ((ctx.hour % 24) + 24) % 24 : 12; return h > 18.8 || h < 6.6; }
 function windowLights(ctx, out, x, d, o, seed) {
   const w = o.w, dep = o.depth, h = o.h, yaw = o.yaw || 0, cy = Math.cos(yaw), sy = Math.sin(yaw);
@@ -1260,7 +1318,68 @@ function windowLights(ctx, out, x, d, o, seed) {
     if (r() > 0.55) continue;
     const lx = -w / 2 + ((ci + 0.5) / cols) * w, ly = 0.6 + ((ri + 0.525) / rows) * (h - 0.6), lz = dep / 2 + 0.1;
     const k = 0.75 + 0.25 * r();
+    if (doorBay(w, cols, ri, ci)) continue;            // (the door is there: see dressHouse)
     out(x + cy * lx + sy * lz, base + ly, -d - sy * lx + cy * lz, sx, sv, 0.05, 1, 0.8 * k, 0.42 * k, 1, q[0], q[1], q[2], q[3], KIND.LIGHT);
+  }
+}
+
+// The windows and the door of a house, laid over kit house() drawn with none. (Its windows are
+// cells of the wall's own jittered grid coloured dark: from the train, ragged dark blotches, no two
+// alike, some run together.) Each window here is a sash in a white frame on a stone sill, the upper
+// panes holding the sky and the lower ones dark, a bar between; the door a coloured leaf in a frame
+// under a lintel with a step; and one small window high in each gable end. They stand where kit's
+// were, so windowLights() still lights the same windows after dark. `o` is the house's own options.
+const DOORS = [[0.1, 0.2, 0.13], [0.36, 0.09, 0.07], [0.09, 0.13, 0.26], [0.2, 0.13, 0.08], [0.05, 0.05, 0.06]];
+function dressHouse(ctx, out, x, d, o) {
+  const w = o.w, dep = o.depth, h = o.h, yaw = o.yaw || 0, cy = Math.cos(yaw), sy = Math.sin(yaw);
+  let base = Infinity;
+  for (const [cx, cd] of [[-w / 2, -dep / 2], [w / 2, -dep / 2], [-w / 2, dep / 2], [w / 2, dep / 2]]) base = Math.min(base, groundY(ctx, x + cy * cx + sy * cd, d - (-sy * cx + cy * cd)));
+  const Pt = (lx, ly, lz) => [x + cy * lx + sy * lz, base + ly, -d - sy * lx + cy * lz];
+  const B = KIND.BUILDING, fine = d < 170, farOff = d >= 300, mn = 0.0011 * d;
+  const fr = Math.max(0.045, mn * 0.55), trim = [0.8, 0.79, 0.74], sill = [0.66, 0.64, 0.58];
+  const hs = hashInts(Math.round((ctx.x0 + x) * 8), Math.round(d * 8), 7719);
+  const bar = (a, b, r, c) => { const p = Pt(a[0] + (b[0] - a[0]) * 0.1, a[1] + (b[1] - a[1]) * 0.1, a[2]), q = Pt(b[0] + (a[0] - b[0]) * 0.1, b[1] + (a[1] - b[1]) * 0.1, b[2]); strut(out, p[0], p[1], p[2], q[0], q[1], q[2], r, c, 2, 1, B); };
+  // one sash, in the plane lz = const (front) or lx = const (a gable end)
+  const sash = (at, q, cx, cyy, hw, hh2, seed) => {
+    const flat = (u, v, su, sv, c) => { const p = at(cx + u, cyy + v, 0.06); out(p[0], p[1], p[2], Math.max(su, mn), Math.max(sv, mn), 0.03, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], B); };
+    const k = 0.8 + 0.5 * ((hashInts(hs, seed) >>> 8) / 16777216);
+    const up = [0.2 * k, 0.25 * k, 0.32 * k], lo = [0.075 * k, 0.085 * k, 0.1 * k];
+    if (farOff) { flat(0, 0, hw * 0.5, hh2 * 0.5, mul3(lo, 1.3)); return; }
+    if (fine) for (const su of [-0.5, 0.5]) { flat(su * hw, hh2 * 0.5, hw * 0.42, hh2 * 0.42, up); flat(su * hw, -hh2 * 0.5, hw * 0.42, hh2 * 0.42, lo); }
+    else { flat(0, hh2 * 0.5, hw * 0.6, hh2 * 0.42, up); flat(0, -hh2 * 0.5, hw * 0.6, hh2 * 0.42, lo); }
+    const A = (u, v) => at(cx + u, cyy + v, 0.09), ln = (a, b, r, c) => strut(out, a[0] + (b[0] - a[0]) * 0.1, a[1] + (b[1] - a[1]) * 0.1, a[2] + (b[2] - a[2]) * 0.1, b[0] + (a[0] - b[0]) * 0.1, b[1] + (a[1] - b[1]) * 0.1, b[2] + (a[2] - b[2]) * 0.1, r, c, 2, 1, B);
+    for (const sg of [-1, 1]) ln(A(sg * hw, -hh2), A(sg * hw, hh2), fr, trim);
+    ln(A(-hw, hh2), A(hw, hh2), fr, trim);
+    if (fine) ln(A(-hw, 0), A(hw, 0), fr * 0.6, trim);
+    ln(A(-hw - 0.12, -hh2 - 0.04), A(hw + 0.12, -hh2 - 0.04), fr * 1.25, sill);
+  };
+  if (cy > -0.25) {
+    const q = quatYaw(yaw), fz = dep / 2, at = (u, v, pr) => Pt(u, v, fz + pr);
+    const rows = Math.max(1, Math.floor(h / 2.7)), cols = Math.max(1, Math.floor(w / 2.6));
+    const hw = Math.min(0.18 * (w / cols), 0.56), hh2 = Math.min(0.225 * ((h - 0.6) / rows), 0.72);
+    for (let ri = 0; ri < rows; ri++) for (let ci = 0; ci < cols; ci++) {
+      if (doorBay(w, cols, ri, ci)) continue;
+      const lx = -w / 2 + ((ci + 0.5) / cols) * w;
+      sash(at, q, lx, 0.6 + ((ri + 0.525) / rows) * (h - 0.6), hw, hh2, ri * 16 + ci);
+    }
+    // the door
+    const dH = Math.min(2.1, h * 0.62), dc = DOORS[hs % DOORS.length];
+    const leaf = (v, sv, c) => { const p = at(0, v, 0.06); out(p[0], p[1], p[2], Math.max(0.3, mn), Math.max(sv, mn), 0.03, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], B); };
+    if (farOff) leaf(dH * 0.5, dH * 0.3, dc);
+    else {
+      for (const v of [0.22, 0.5, 0.78]) leaf(v * dH, dH * 0.16, mul3(dc, 0.85 + 0.3 * v));
+      for (const sg of [-1, 1]) bar([sg * 0.56, 0.05, fz + 0.09], [sg * 0.56, dH, fz + 0.09], fr, trim);
+      bar([-0.66, dH + 0.04, fz + 0.09], [0.66, dH + 0.04, fz + 0.09], fr * 1.2, trim);
+      bar([-0.75, 0.06, fz + 0.3], [0.75, 0.06, fz + 0.3], Math.max(0.09, mn), sill);
+    }
+  }
+  // the gable ends
+  if (dep >= 5 && !farOff) {
+    const hh = h + 0.4, qs = quatMul(quatYaw(yaw), quatYaw(Math.PI / 2));
+    for (const sg of [-1, 1]) {
+      if (sg * sy > 0.25 || Math.abs(sy) < 0.1 && cy < 0) continue;       // (that end is turned away)
+      sash((u, v, pr) => Pt(sg * (w / 2 + pr), v, u), qs, 0, hh * 0.74 - 0.4, Math.min(0.09 * dep, 0.5), hh * 0.12, 90 + sg);
+    }
   }
 }
 
@@ -1275,7 +1394,8 @@ function* farmstead(ctx, out0, x, d, rng, scale = 1, wrong = 0) {
   const lit = lightsOn(ctx);
   const out = lit ? withMove(out0, MOVE.STILL) : groveOut(ctx, out0, 1, 0, 0, hf), barnOut = groveOut(ctx, out0, 1, 0, 0, 1 - hf);
   const ho = { w: 10 * scale, depth: 7 * scale, h: 6 * scale, wall, roof: wrong ? mix3(roof, [0.2, 0.3, 0.45], wrong) : roof, yaw, rng };
-  yield* house(ctx, out, x, d, ho);
+  yield* house(ctx, out, x, d, { ...ho, windows: false });
+  dressHouse(ctx, out, x, d, ho);
   if (lit) windowLights(ctx, out0, x, d, ho, hashInts(worldSeed(ctx), 995, Math.floor(wx), Math.floor(d)));
   const bx = x + (rng() < 0.5 ? -1 : 1) * (16 + 6 * rng()) * scale, bd = d + (4 + 10 * rng()) * scale;
   const barnWall = rng() < 0.6 ? [0.17, 0.15, 0.13] : [0.5, 0.48, 0.44];
@@ -1316,7 +1436,9 @@ function* villages(ctx, out, L, dLo, dHi, opts = {}) {
       // houses on 1 and 3, next-door neighbours along the street (and front and back rows) apart
       const hg = ((si >> 1) + si) & 1;
       const ho = { w: 7 + 4 * hr(), depth: 6 + 2 * hr(), h: 5 + 1.8 * hr(), wall: WALLS[Math.floor(hr() * WALLS.length)], roof: ROOFS[Math.floor(hr() * ROOFS.length)], yaw: yaw + (hr() - 0.5) * 0.15, rng: hr };
-      yield* house(ctx, lit ? withMove(out, MOVE.STILL) : groveOut(ctx, out, 1, 0, 0, hg), wx - ctx.x0, dd, ho);
+      const hOut = lit ? withMove(out, MOVE.STILL) : groveOut(ctx, out, 1, 0, 0, hg);
+      yield* house(ctx, hOut, wx - ctx.x0, dd, { ...ho, windows: false });
+      dressHouse(ctx, hOut, wx - ctx.x0, dd, ho);
       if (lit) windowLights(ctx, out, wx - ctx.x0, dd, ho, hashInts(v.seed, 977, si));
       if (hr() < 0.35) yield* broadleaf(ctx, groveOut(ctx, out, 0, 0, 0, hg), wx - ctx.x0 + (hr() - 0.5) * 12, dd + 9, { height: 8 + 6 * hr(), rng: hr });
       if (opts.capAt && out.n > opts.capAt) return;

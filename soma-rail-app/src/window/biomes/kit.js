@@ -503,8 +503,93 @@ export function* stick(ctx, out, x, y, d, h, r, opts = {}) {
   }
 }
 
-// A broadleaf tree (oak, ash, beech): trunk and a crown of several lumps.
-//   opts: { height (m, default 12), crown (width, default 0.75*height), color, n (total splats), rng, kind, squash }
+// Leaf masses. A crown drawn as blob()s (a few lumps, each of round splats a third of its own
+// width) was an out-of-focus ball at 60 to 200 m: every splat showed to twice its scale, the lumps
+// ran together, and nothing was dark enough to give the lit parts an edge. leafMass() draws one
+// mass of foliage as a dark opaque core with small flat leaf strokes laid evenly over it (a
+// spiral over the sphere, not random directions, so a mass of eight strokes is covered as well as
+// one of eighty), each about half the size blob() would give it, wider than it is tall, lit from
+// the sun's side and from above and dark underneath. The core shows between the strokes: that is
+// the shade inside the tree. broadleaf(), conifer() and bush() are built from it.
+// These draw exactly the random numbers blob() drew for the same count of splats, in the same
+// order (leafDraw), and emit the same number of splats, so a caller that goes on to use the same
+// rng, or budgets by count, finds everything after the tree where it was.
+const LD = [0, 0, 0, 0, 0, 0];
+function leafDraw(rng) {
+  let ux = rng() * 2 - 1, uy = rng() * 2 - 1, uz = rng() * 2 - 1;
+  const l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
+  if (uz < -0.3 && rng() < 0.7) uz = -uz;
+  LD[0] = ux; LD[1] = uy; LD[2] = uz; LD[3] = rng(); LD[4] = rng(); LD[5] = rng();
+}
+// The number of pieces stick() makes of a trunk h tall and r thick asked for in n.
+function stickCount(h, r, n) { const seg = Math.max(r * 2.2, h / Math.max(1, n)); return Math.max(1, Math.ceil(h / seg)); }
+// One mass of m splats about (cx, cy, cd), radii rx, ry, rz. The first `reserve` splats are drawn
+// from rng but not emitted: the caller spends them on something else (a shadow, a bough).
+//   K: { X, Y, D, RX, RY, RZ, blend: the whole crown, for the share of the light that falls on the
+//        crown as one form (its sunward masses lit, the others in its shade);
+//        yMin (-1): how far under its middle the mass has leaves (a bush sits on the ground);
+//        footY, footH: darken toward the ground from footY + footH down; cover; amb; sun }
+function* leafMass(out, rng, cx, cy, cd, rx, ry, rz, m, col, kind, reserve, K) {
+  const salt = Math.floor(rng() * 1000);
+  const rMin = Math.min(rx, ry, rz);
+  const core = m - reserve >= 4;
+  const nl = Math.max(1, m - reserve - (core ? 1 : 0));
+  const bl = K.blend || 0;
+  const amb = K.amb != null ? K.amb : 0.56, sunK = K.sun != null ? K.sun : 0.85;
+  // (never under about 0.0006 * d: the GPU dims splats much under a pixel)
+  // (a mass of few strokes has them larger for its size, and its core less dark, so that it stays a lit
+  // form and not a dark ball with specks on it)
+  const few = 1 - smooth(8, 40, nl), ck = 0.36 + 0.16 * few;
+  // (and none of them spent on the underside or the far side, which the core stands for)
+  const yMin = Math.max(K.yMin != null ? K.yMin : -1, -1 + 0.55 * few), front = 0.7 + 0.3 * few;
+  const s = Math.max(Math.min(Math.sqrt(rx * ry) * (K.cover || 1.1 + 0.45 * few) / Math.sqrt(nl), rMin * 0.62), Math.min(0.0006 * cd, rMin));
+  let j = 0;
+  for (let i = 0; i < m; i++) {
+    leafDraw(rng);
+    if (i < reserve) continue;
+    if (i === reserve && core) {
+      out(cx, cy - ry * 0.18, -cd, rx * 0.4, ry * 0.36, rz * 0.4, col[0] * ck * 0.92, col[1] * ck, col[2] * ck * 1.08, 1, 0, 0, 0, 1, kind);
+      continue;
+    }
+    const yv = 1 - (1 - yMin) * (j + 0.5) / nl, rr = Math.sqrt(Math.max(0, 1 - yv * yv)), ph = j * 2.399963 + salt * 0.731;
+    let dx = rr * Math.cos(ph) + 0.45 * LD[0], dy = yv + 0.3 * LD[1], dz = rr * Math.sin(ph) + 0.45 * LD[2];
+    const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l;
+    if (dz < -0.3) { const h = j * 0.6180339 + salt * 0.37; if (h - Math.floor(h) < front) dz = -dz; }   // most of the far side comes round to the window's
+    if (dy < yMin) dy = yMin;
+    const k = 0.8 + 0.45 * LD[5], sx = s * 1.3 * k, sy = s * 0.72 * k, sz = s * k, rad = 0.8 + 0.2 * LD[3];
+    // set in by the stroke's own reach, so the mass keeps its size
+    const px = cx + dx * Math.max(rx * 0.3, rx - sx * 0.7) * rad, py = cy + dy * Math.max(ry * 0.3, ry - sy * 0.7) * rad, pd = cd - dz * Math.max(rz * 0.3, rz - sz * 0.7) * rad;
+    let nx = dx, ny = dy, nz = dz;
+    if (bl) {
+      nx += ((px - K.X) / K.RX - nx) * bl; ny += ((py - K.Y) / K.RY - ny) * bl; nz += ((K.D - pd) / K.RZ - nz) * bl;
+      const ln = Math.hypot(nx, ny, nz) || 1; nx /= ln; ny /= ln; nz /= ln;
+    }
+    const lit = Math.max(0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2]);
+    const cl = noise2(dx * 2.3 + 7, dy * 2.3 + dz * 1.7, salt);
+    let kk = (amb + sunK * lit) * (0.6 + 0.4 * smooth(-0.7, 0.2, dy)) * (0.86 + 0.28 * cl) * (1 + 0.12 * (LD[4] * 2 - 1));
+    if (K.footH) kk *= 0.55 + 0.45 * smooth(K.footY, K.footY + K.footH, py);
+    const w = lit - 0.4;                                  // lit leaves a little yellower, shaded ones bluer
+    out(px, py, -pd, sx, sy, sz, col[0] * kk * (1 + 0.14 * w), col[1] * kk * (1 + 0.07 * w), col[2] * kk * (1 - 0.16 * w), 1, 0, 0, 0, 1, kind);
+    j++;
+    if (out.due()) yield;
+  }
+}
+// The shade on the ground under a tree: one dark splat, to the east of the foot and a little behind
+// it (the sun stands to the west, on the window's side). Thick enough to show edge-on from the
+// window, which at 100 m sees the ground at a degree and a half. Never moves on the beat.
+const TREE_SHADE = [0.05, 0.065, 0.045];
+function treeShade(ctx, out, x, gy, d, w, kind, slope) {
+  const sx = x + w * 0.1, sd = d + w * 0.06;
+  let q = Q_ID, y = gy;
+  if (slope) { y = groundY(ctx, sx, sd); const nn = groundNormal(ctx, sx, sd, Math.max(0.5, w * 0.3), y); q = quatUpTo(nn[0], nn[1], nn[2]); }
+  out(sx, y + 0.06, -sd, w * 0.42, Math.max(0.05, 0.0011 * d), w * 0.26, TREE_SHADE[0], TREE_SHADE[1], TREE_SHADE[2], 0.6, q[0], q[1], q[2], q[3], kind === KIND.TREE ? KIND.GROUND : kind, MOVE.STILL);
+}
+
+// A broadleaf tree (oak, ash, beech): a trunk that forks into boughs, and a crown of several leaf
+// masses round a dark middle, the back ones standing a little higher than the front ones and the
+// ones at the sides lower, with the tree's shade on the ground (from 40 splats up).
+//   opts: { height (m, default 12), crown (width, default 0.75*height), color, n (total splats), rng, kind, squash, trunk (colour), y }
+// Under 8 splats it is the single blob() it always was.
 export function* broadleaf(ctx, out, x, d, opts = {}) {
   out = asOut(ctx, out);
   const rng = opts.rng || ctx.rng;
@@ -513,28 +598,61 @@ export function* broadleaf(ctx, out, x, d, opts = {}) {
   const n = Math.max(4, Math.round(opts.n || treeSplats(out, d, W)));
   const color = opts.color || ctx.palette.foliage || [0.2, 0.32, 0.14];
   const kind = opts.kind != null ? opts.kind : KIND.TREE;
+  const sq = opts.squash || 0.85;
+  const cy = y0 + H - W * 0.5 * sq;
+  if (n < 8) {
+    rng();
+    const ly = cy + (rng() - 0.3) * W * 0.18;
+    yield* blob(ctx, out, x, ly, d, W * 0.5, W * 0.5 * sq, W * 0.5, { n, color: jitter(color, rng, 0.1), rng, kind, inner: 0.4 });
+    return;
+  }
   const trunkH = H - W * 0.55;
   const trunkR = Math.max(0.12, H * 0.022, 0.0005 * d);   // never thinner than the GPU can draw at this distance
-  // The trunk's pieces are soft-ended and each reaches well past its own length, so a trunk drawn
-  // as one or two long pieces pokes out of the top of the crown as a thin spike. Enough pieces that
-  // none is longer than 0.6 of the crown's width keeps its top inside the leaves.
-  const trunkN = Math.max(1, Math.round(n * 0.05), Math.ceil(trunkH / Math.max(0.5, 0.6 * W)));
-  if (n >= 12) yield* stick(ctx, out, x, y0, d, trunkH, trunkR, { color: opts.trunk || [0.2, 0.17, 0.13], n: trunkN, kind });
+  // (as many pieces as stick() made of it: enough that none is longer than 0.6 of the crown's width,
+  // so the soft end of the top one stays inside the leaves)
+  const hasTrunk = n >= 12;
+  const tN = hasTrunk ? stickCount(trunkH, trunkR, Math.max(1, Math.round(n * 0.05), Math.ceil(trunkH / Math.max(0.5, 0.6 * W)))) : 0;
+  const tc = opts.trunk || [0.2, 0.17, 0.13];
   const lumps = n < 20 ? 1 : 3 + Math.floor(rng() * 3);
-  const cy = y0 + H - W * 0.5 * (opts.squash || 0.85);
-  const leafN = n - (n >= 12 ? Math.max(1, Math.round(n * 0.05)) : 0);
+  const nB = lumps > 1 && tN >= 5 ? (tN >= 8 ? 3 : 2) : 0, nV = tN - nB;
+  // the trunk: wider at the foot, lit there and in the crown's shade higher up
+  const topV = nB ? trunkH * 0.8 : trunkH, seg = nV ? topV / nV : 0;
+  for (let i = 0; i < nV; i++) {
+    const t = (i + 0.5) / nV, r = trunkR * (1.3 - 0.45 * t + (i === 0 && nV > 1 ? 0.3 : 0)), k = 1.25 - 0.5 * t;
+    out(x, y0 + t * topV, -d, r, seg * 0.72, r, tc[0] * k, tc[1] * k, tc[2] * k, 1, 0, 0, 0, 1, kind);
+  }
+  const leafN = n - (hasTrunk ? Math.max(1, Math.round(n * 0.05)) : 0);
+  const m = Math.max(1, Math.round(leafN / lumps));
+  const shade1 = n >= 40 ? 1 : 0, mid = lumps > 1 && m - shade1 >= 6 ? 1 : 0;
+  const K = { X: x, Y: cy, D: d, RX: W * 0.68, RY: W * 0.6 * sq, RZ: W * 0.55, blend: lumps > 1 ? 0.45 : 0 };
+  const bx = [0, 0, 0], by = [0, 0, 0], bd = [0, 0, 0];
   for (let i = 0; i < lumps; i++) {
-    const a = (i / lumps) * Math.PI * 2 + rng();
-    const off = lumps === 1 ? 0 : W * 0.22;
-    const lx = x + Math.cos(a) * off, lz = d + Math.sin(a) * off * 0.6;
-    const ly = cy + (rng() - 0.3) * W * 0.18;
-    const lr = W * (lumps === 1 ? 0.5 : 0.36 + 0.08 * rng());
-    yield* blob(ctx, out, lx, ly, lz, lr, lr * (opts.squash || 0.85), lr, { n: Math.round(leafN / lumps), color: jitter(color, rng, 0.1), rng, kind, inner: 0.4 });
+    const a = (i / lumps) * Math.PI * 2 + rng(), u = rng();
+    const lr = W * (lumps === 1 ? 0.62 : 0.33 + 0.08 * rng());
+    const col = jitter(color, rng, 0.1);
+    const ca = Math.cos(a), sa = Math.sin(a), off = lumps === 1 ? 0 : W * 0.3;
+    const lx = x + ca * off, lz = d + sa * off * 0.6;
+    const ly = lumps === 1 ? cy + (u - 0.1) * W * 0.18 : cy + W * (0.1 + 0.09 * sa - 0.07 * Math.abs(ca) + (u - 0.4) * 0.18) * (sq / 0.85);
+    if (i === 0) {
+      if (shade1) treeShade(ctx, out, x, y0 + 0.2, d, W, kind, opts.y == null);
+      // the dark middle of the crown, behind and between the masses
+      if (mid) out(x, cy - W * 0.08, -d, W * 0.26, W * 0.2 * sq, W * 0.22, color[0] * 0.3, color[1] * 0.34, color[2] * 0.38, 1, 0, 0, 0, 1, kind);
+    }
+    // boughs go to masses about a third of the way round from each other
+    for (let b = 0; b < nB; b++) if (i === Math.floor((b * lumps) / nB)) { bx[b] = lx; by[b] = ly - lr * sq * 0.35; bd[b] = lz; }
+    yield* leafMass(out, rng, lx, ly, lz, lr, lr * sq * (lumps === 1 ? 1.1 : 1), lr, m, col, kind, i === 0 ? shade1 + mid : 0, K);
+  }
+  for (let b = 0; b < nB; b++) {
+    const fy = y0 + trunkH * 0.74;
+    strut(out, x, fy, -d, x + (bx[b] - x) * 0.9, Math.max(fy + 0.2, by[b]), -bd[b], trunkR * 0.62, [tc[0] * 0.8, tc[1] * 0.8, tc[2] * 0.8], 1, 1, kind);
   }
 }
 
-// A conifer: a stack of shrinking, dark, slightly drooping tiers.
-//   opts: { height, width, color, n, rng, kind }
+// A conifer (spruce, fir): tiers that narrow to a point, each a skirt of drooping strokes that is
+// widest at its foot and dark where it goes in under the skirt above, lit from the sun's side, on
+// a short bare trunk (from 16 splats up), with its shade on the ground (from 40).
+//   opts: { height, width, color, n, rng, kind, y }
+// Under 8 splats it is the blob()s it always was.
 export function* conifer(ctx, out, x, d, opts = {}) {
   out = asOut(ctx, out);
   const rng = opts.rng || ctx.rng;
@@ -544,20 +662,66 @@ export function* conifer(ctx, out, x, d, opts = {}) {
   const color = opts.color || [0.1, 0.2, 0.13];
   const kind = opts.kind != null ? opts.kind : KIND.TREE;
   const tiers = clamp(Math.round(n / 12), 1, 7);
+  if (n < 8) {
+    for (let t = 0; t < tiers; t++) {
+      const f = (t + 0.5) / tiers;                     // 0 bottom .. 1 top
+      const ty = y0 + H * (0.15 + 0.8 * f);
+      const tw = W * (1 - f * 0.85) * 0.5;
+      yield* blob(ctx, out, x, ty, d, tw, H / tiers * 0.55, tw, { n: Math.round(n / tiers), color: mul3(color, 0.9 + 0.25 * f), rng, kind, inner: 0.45, amb: 0.55 });
+    }
+    return;
+  }
+  const m = Math.max(1, Math.round(n / tiers));
+  const yb = y0 + H * 0.13, span = (y0 + H - yb) / tiers;
   for (let t = 0; t < tiers; t++) {
-    const f = (t + 0.5) / tiers;                     // 0 bottom .. 1 top
-    const ty = y0 + H * (0.15 + 0.8 * f);
-    const tw = W * (1 - f * 0.85) * 0.5;
-    yield* blob(ctx, out, x, ty, d, tw, H / tiers * 0.55, tw, { n: Math.round(n / tiers), color: mul3(color, 0.9 + 0.25 * f), rng, kind, inner: 0.45, amb: 0.55 });
+    const last = t === tiers - 1, f = (t + 0.5) / tiers;
+    const col = mul3(color, 0.9 + 0.25 * f);
+    const salt = Math.floor(rng() * 1000);
+    const yA = yb + span * t, yB = last ? y0 + H : yA + span * 1.3;
+    const wA = 0.56 * W * (1 - 0.8 * t / tiers), wB = last ? 0.03 * W : 0.56 * W * (1 - 0.8 * (t + 1) / tiers) * 0.5;
+    const trunk = t === 0 && n >= 16 ? 1 : 0, shade1 = t === 0 && n >= 40 ? 1 : 0, reserve = trunk + shade1;
+    const core = m - reserve >= 4, nl = Math.max(1, m - reserve - (core ? 1 : 0));
+    const s = Math.max(Math.min(Math.sqrt((Math.PI * 0.5 * (wA + wB) * (yB - yA)) / nl) * 0.6, wA * 0.6), Math.min(0.0006 * d, wA));
+    let j = 0;
+    for (let i = 0; i < m; i++) {
+      leafDraw(rng);
+      if (i < reserve) {
+        if (i === 0 && trunk) { const r = Math.max(0.1, H * 0.016, 0.0005 * d); out(x, y0 + H * 0.12, -d, r, H * 0.11, r, 0.15, 0.12, 0.1, 1, 0, 0, 0, 1, kind); }
+        else treeShade(ctx, out, x, y0 + 0.2, d, W * 1.3, kind, opts.y == null);
+        continue;
+      }
+      if (i === reserve && core) {
+        out(x, (yA + yB) / 2 - (yB - yA) * 0.08, -d, (wA + wB) * 0.3, (yB - yA) * 0.34, (wA + wB) * 0.3, col[0] * 0.36, col[1] * 0.4, col[2] * 0.44, 1, 0, 0, 0, 1, kind);
+        continue;
+      }
+      const v = clamp((j + 0.5 + 0.4 * LD[1]) / nl, 0, 1), hsh = j * 0.6180339 + salt * 0.37;
+      let ph = j * 2.399963 + salt * 0.731 + 0.3 * LD[0];
+      let cp = Math.cos(ph);
+      const sp = Math.sin(ph);
+      if (cp < -0.3 && hsh - Math.floor(hsh) < 0.7) cp = -cp;
+      const k = 0.8 + 0.45 * LD[5], sx = s * 1.35 * k, sy = s * 0.6 * k;
+      const R = Math.max(0, lerp(wA, wB, v) - sx * 0.6) * (0.85 + 0.15 * LD[3]);
+      const lit = Math.max(0, sp * 0.82 * SUN[0] + 0.45 * SUN[1] + cp * 0.82 * SUN[2]);
+      // lit along the skirt, dark where it goes in under the tier above
+      const kk = (0.4 + 0.8 * lit) * (last ? 1.05 : 1.12 - 0.55 * smooth(0.5, 1, v)) * (1 + 0.12 * (LD[4] * 2 - 1));
+      const qz = Math.sin(-sp * 0.24), qw = Math.cos(-sp * 0.24);          // the stroke droops outward
+      out(x + sp * R, lerp(yA, yB, v), -(d - cp * R), sx, sy, s * k, col[0] * kk, col[1] * kk, col[2] * kk, 1, 0, 0, qz, qw, kind);
+      j++;
+      if (out.due()) yield;
+    }
   }
 }
 
-// A low bush or bramble clump sitting on the ground. opts: { color, n, rng, kind }
+// A low bush or bramble clump sitting on the ground: one leaf mass, dark at the foot.
+//   opts: { color, n, rng, kind }
 export function* bush(ctx, out, x, d, w, h, opts = {}) {
   out = asOut(ctx, out);
-  const y = groundY(ctx, x, d) + h * 0.3;
+  const g = groundY(ctx, x, d), y = g + h * 0.3;
   const n = opts.n || Math.max(3, Math.round(treeSplats(out, d, w) * 0.6));
-  yield* blob(ctx, out, x, y, d, w / 2, h * 0.7, w / 2 * 0.7, { n, color: opts.color || ctx.palette.scrub || [0.2, 0.28, 0.12], rng: opts.rng, kind: opts.kind != null ? opts.kind : KIND.HEDGE, inner: 0.4 });
+  const color = opts.color || ctx.palette.scrub || [0.2, 0.28, 0.12], kind = opts.kind != null ? opts.kind : KIND.HEDGE;
+  const m = Math.max(1, Math.round(n || 30));
+  if (m < 6) { yield* blob(ctx, out, x, y, d, w / 2, h * 0.7, w / 2 * 0.7, { n, color, rng: opts.rng, kind, inner: 0.4 }); return; }
+  yield* leafMass(out, opts.rng || ctx.rng, x, y, d, w / 2, h * 0.7, w / 2 * 0.7, m, color, kind, 0, { yMin: -0.35, footY: g, footH: h * 0.45 });
 }
 
 // How many splats a crown of width w at distance d deserves at this budget.
@@ -586,7 +750,7 @@ export function* hedge(ctx, out, path, len, opts = {}) {
   const qh = quatYaw(yawA);
   const n = Math.max(2, Math.round(opts.n || (len * H * 1.4) / (rx * ry * 2.4)));
   const ws = worldSeed(ctx), salt = opts.wobbleSalt || 0;
-  const gaps = opts.gaps || 0;
+  const gaps = opts.gaps || 0, bayLen = Math.max(2.6, rx * 3);
   for (let i = 0; i < n; i++) {
     const t = (i + rng()) / n;
     const [x, d] = path(t);
@@ -599,9 +763,14 @@ export function* hedge(ctx, out, path, len, opts = {}) {
     const dd = d + (rng() - 0.5) * Wd;
     const ny = v, nz = 0.6 * (1 - v);
     let c = shade(color, 0, ny, nz, 0.52, 0.55);
-    c = jitter(mul3(c, 0.75 + 0.3 * v), rng, 0.15);
+    // A hedge is a row of bushes: lighter and darker bays along it (a few metres each, or three
+    // splats where those are longer), a lit top course, and a dark foot whose splats run together
+    // into a line where it meets the ground. (It was one even tone from end to end.)
+    const bay = noise1(wx / bayLen, ws + salt + 5), top = v > 0.82, low = v < 0.2;
+    c = jitter(mul3(c, (0.75 + 0.3 * v) * (0.78 + 0.44 * bay) * (low ? 0.7 : top ? 1.12 : 1)), rng, 0.15);
+    if (top) { c[0] *= 1.06; c[2] *= 0.9; }
     const k = 0.8 + 0.5 * rng();
-    out(x + (rng() - 0.5) * r, yb + Math.max(h * v, ry * 0.6), -dd, rx * k, ry * k * 0.9, Math.min(rx, Wd) * k, c[0], c[1], c[2], 0.95, qh[0], qh[1], qh[2], qh[3], opts.kind != null ? opts.kind : KIND.HEDGE);
+    out(x + (rng() - 0.5) * r, yb + Math.max(h * v, ry * 0.6), -dd, rx * k * (low ? 1.45 : 1), ry * k * 0.9, Math.min(rx, Wd) * k, c[0], c[1], c[2], 0.95, qh[0], qh[1], qh[2], qh[3], opts.kind != null ? opts.kind : KIND.HEDGE);
     if (out.due()) yield;
   }
 }
@@ -629,7 +798,17 @@ function* face(out, o, ux, uy, uz, vx, vy, vz, U, V, s, colorAt, q, kind, rng) {
 // A box building with a pitched roof, front facing the track (rotated by yaw).
 //   x, d: centre of the footprint. opts: {
 //     w (along track), depth, h (eaves height), roofH, wall, roof, yaw, windows (true/false),
-//     windowColor, door, chimney, rng, s (splat size), y (base height, default: lowest ground) }
+//     windowColor, door (false for none, or a colour; a house with windows has one), chimney, rng,
+//     s (splat size), y (base height, default: lowest ground),
+//     lit (after dark: true, or the share of windows with a light on, 0..1; default off),
+//     litColor (default a warm [1, 0.8, 0.42]) }
+// The walls darken to a foot at the ground and under the eaves, the roof at its eaves and ridge.
+// `lit` adds one warm light (KIND.LIGHT, which the time-of-day tint leaves alone) just proud of each
+// chosen window of the front wall, and of the gable window that faces the line on a house turned
+// end-on: without it a house is black at night, its panes being natural colours. Which windows are
+// lit comes from the house's place, not from rng, and the lights are extra splats (about 0.55 of
+// rows x cols). Lights never hop or swell with a grove, so give a lit house MOVE.STILL (as downs
+// does), not a grove group; and do not also draw your own lights over it.
 export function* house(ctx, out, x, d, opts = {}) {
   out = asOut(ctx, out);
   const rng = opts.rng || ctx.rng;
@@ -654,6 +833,12 @@ export function* house(ctx, out, x, d, opts = {}) {
   const [fx, fz] = rotY(0, 1, yaw);       // outward from the front (toward camera when yaw = 0)
   const P = (lx, ly, lz) => [x + ex * lx + fx * lz, base + ly, -d + ez * lx + fz * lz];
   const win = opts.windowColor || [0.12, 0.13, 0.15];
+  // a number of the house's own (from its place: the same in every chunk that draws it), for the
+  // things that vary from house to house and from window to window without touching rng
+  const hseed = hashInts(Math.round((ctx.x0 + x) * 8), Math.round(d * 8), 7717);
+  const hv = (i, j, k) => hashInts(hseed, i, j, k) / 4294967296;
+  const lancets = !!opts.lancets;                           // (church(): tall pointed windows in bays)
+  const hasWin = opts.windows !== false || lancets;
   // The three faces a passing train sees get clearly different tones, so both corners read in
   // motion: first the front with the approach-side (west, -x) end, then the front with the far
   // (east, +x) end. Plain sun shading made the west end almost the same tone as the front, and the
@@ -661,20 +846,39 @@ export function* house(ctx, out, x, d, opts = {}) {
   const wallF = mul3(wall, 0.8);
   const wallS = mul3(wall, 0.98);     // west end: in full sun
   const wallS2 = mul3(wall, 0.56);    // east end: in shade
-  const rows = Math.max(1, Math.floor(h / 2.7));
-  const cols = Math.max(1, Math.floor(w / 2.6));
+  const rows = lancets ? 1 : Math.max(1, Math.floor(h / 2.7));
+  const cols = lancets ? Math.max(2, Math.floor(w / 3.3)) : Math.max(1, Math.floor(w / 2.6));
+  // the door: in the middle of the front, in place of the ground-floor window there if there is one
+  const door = hasWin && !lancets && opts.door !== false;
+  const doorHalf = 0.55 / w, doorCol = cols % 2 ? (cols - 1) / 2 : -1;
+  let wc = 0, wr = 0;                                       // the window windowAt() last found
   const windowAt = (a, b) => {
-    if (opts.windows === false) return false;
+    if (!hasWin) return false;
     const yy = b * hh - 0.4;
+    if (lancets) {
+      const fxx = a * cols, ix = Math.abs(fxx - Math.floor(fxx) - 0.5), t = yy / h;
+      wc = Math.floor(fxx); wr = 0;
+      return t > 0.3 && t < 0.8 && ix < 0.12 * (1 - smooth(0.66, 0.82, t));
+    }
     if (yy < 0.6) return false;
     const fy = (yy - 0.6) / (h - 0.6) * rows, fxx = a * cols;
     const ix = fxx - Math.floor(fxx), iy = fy - Math.floor(fy);
+    wc = Math.floor(fxx); wr = Math.floor(fy);
+    if (door && wr === 0 && wc === doorCol) return false;
     return ix > 0.32 && ix < 0.68 && iy > 0.3 && iy < 0.75;
   };
+  const doorH = Math.min(2.1, h * 0.62);
+  const doorAt = (a, b) => door && Math.abs(a - 0.5) < doorHalf && b * hh - 0.4 < doorH;
+  const dh = hv(1, 2, 3);
+  const doorC = Array.isArray(opts.door) ? opts.door : dh < 0.3 ? [0.1, 0.14, 0.11] : dh < 0.5 ? [0.22, 0.1, 0.08] : dh < 0.65 ? [0.1, 0.12, 0.17] : [0.15, 0.1, 0.07];   // old paint: dark green, oxblood, navy, or bare wood
+  // a pane: some a little lighter than others (a curtain, the sky in the glass)
+  const pane = (f) => mul3(win, 0.72 + 0.75 * hv(wc, wr, f));
+  // the foot of a wall: damp, and in the shade of whatever grows against it
+  const foot = (b, H2) => (b * H2 - 0.4 < 0.45 ? 0.72 : 1);
   const wj = jitter([1, 1, 1], rng, 0.05)[0];
   // front wall
   // (the top of the front wall is darkened: the shadow under the eaves)
-  yield* face(out, P(-w / 2, 0, dep / 2), ex, 0, ez, 0, 1, 0, w, hh, s, (a, b) => (windowAt(a, b) ? win : mul3(wallF, wj * (0.95 + 0.1 * b) * (b > 0.9 ? 0.72 : 1))), q, kind, rng);
+  yield* face(out, P(-w / 2, 0, dep / 2), ex, 0, ez, 0, 1, 0, w, hh, s, (a, b) => (windowAt(a, b) ? pane(0) : doorAt(a, b) ? doorC : mul3(wallF, wj * (0.95 + 0.1 * b) * (b > 0.9 ? 0.72 : 1) * foot(b, hh))), q, kind, rng);
   // gable ends (sides), with the triangle up to the ridge
   const side = (sgn, col) => {
     const qs = quatMul(q, quatYaw(Math.PI / 2));
@@ -683,7 +887,7 @@ export function* house(ctx, out, x, d, opts = {}) {
       if (yy > hh && Math.abs(a - 0.5) * 2 > 1 - (yy - hh) / rh) return null;   // outside the gable triangle
       // one small window high in the gable of a house, so the end wall reads as a wall
       if (opts.windows !== false && dep >= 5 && Math.abs(a - 0.5) < 0.09 && yy > hh * 0.62 && yy < hh * 0.86) return win;
-      return mul3(col, wj * (0.92 + 0.12 * b));
+      return mul3(col, wj * (0.92 + 0.12 * b) * foot(b, hh + rh));
     }, qs, kind, rng);
   };
   yield* side(-1, wallS);
@@ -693,7 +897,7 @@ export function* house(ctx, out, x, d, opts = {}) {
   const turned = Math.cos(yaw) < 0.78;
   if (turned) {
     const wallB = mul3(wall, 0.68);
-    yield* face(out, P(-w / 2, 0, -dep / 2), ex, 0, ez, 0, 1, 0, w, hh, s, (a, b) => (windowAt(a, b) ? win : mul3(wallB, wj * (0.95 + 0.1 * b) * (b > 0.9 ? 0.72 : 1))), q, kind, rng);
+    yield* face(out, P(-w / 2, 0, -dep / 2), ex, 0, ez, 0, 1, 0, w, hh, s, (a, b) => (windowAt(a, b) ? pane(1) : mul3(wallB, wj * (0.95 + 0.1 * b) * (b > 0.9 ? 0.72 : 1) * foot(b, hh))), q, kind, rng);
   }
   // roof: the front pitch, plus a strip of the back pitch showing above the ridge from below
   const pitch = Math.atan2(rh, dep / 2);
@@ -701,23 +905,51 @@ export function* house(ctx, out, x, d, opts = {}) {
   const qr = quatMul(q, quatPitch(-(Math.PI / 2 - pitch)));
   const roofF = shade(roof, 0, Math.cos(pitch), Math.sin(pitch), 0.6, 0.5);
   const ov = 0.3;   // eaves overhang
+  // a roof is not one tone: a dark line along the eaves and another along the ridge, a little
+  // lighter toward the ridge (more of the sky in it), and weathered in patches
+  const rsalt = hseed % 9973;
+  const roofTone = (a, b) => (b * slopeLen < 0.5 ? 0.76 : (1 - b) * slopeLen < 0.45 ? 0.82 : 0.93 + 0.12 * b) * (0.93 + 0.14 * noise2(a * (w + 0.6) / 2.4, b * slopeLen / 1.3, rsalt));
   yield* face(out, P(-w / 2 - ov, hh - 0.1, dep / 2 + 0.25), ex, 0, ez, -fx * Math.cos(pitch), Math.sin(pitch), -fz * Math.cos(pitch), w + 2 * ov, slopeLen, s,
-    () => jitter(roofF, rng, 0.07), qr, kind, rng);
+    (a, b) => mul3(jitter(roofF, rng, 0.07), roofTone(a, b)), qr, kind, rng);
   if (turned) {
     const qrB = quatMul(q, quatPitch(Math.PI / 2 - pitch));
     const roofB = mul3(roof, 0.82);
     yield* face(out, P(-w / 2 - ov, hh - 0.1, -dep / 2 - 0.25), ex, 0, ez, fx * Math.cos(pitch), Math.sin(pitch), fz * Math.cos(pitch), w + 2 * ov, slopeLen, s,
-      () => jitter(roofB, rng, 0.07), qrB, kind, rng);
+      (a, b) => mul3(jitter(roofB, rng, 0.07), roofTone(a, b)), qrB, kind, rng);
   }
   if (opts.chimney !== false && w > 6 && rng() < 0.8) {
     const cxl = (rng() < 0.5 ? -1 : 1) * (w / 2 - 0.8);
     const col = shade(opts.chimneyColor || wall, 0, 0.3, 1, 0.6, 0.5);
-    const [px, py, pz] = P(cxl, hh + rh * 0.6, 0);
-    const cs = Math.max(0.3, s);
-    for (let k = 0; k < 4; k++) out(px, py + k * 0.45, pz, cs, 0.3, cs, col[0], col[1], col[2], 1, q[0], q[1], q[2], q[3], kind);
+    // a stack of three courses standing a metre clear of the ridge, sooty toward the top, and a pot
+    // (it was four round splats as wide as the house's own splats, which far off is a ball on the roof)
+    const [px, py, pz] = P(cxl, hh + Math.max(rh * 0.6, rh - 0.55), 0);
+    const cs = clamp(s * 0.7, 0.26, 0.55);
+    for (let k = 0; k < 3; k++) { const t = 1 - 0.09 * k; out(px, py + k * 0.5, pz, cs, 0.31, cs * 0.8, col[0] * t, col[1] * t, col[2] * t, 1, q[0], q[1], q[2], q[3], kind); }
+    out(px, py + 1.42, pz, cs * 0.55, 0.2, cs * 0.5, 0.4, 0.23, 0.16, 1, q[0], q[1], q[2], q[3], kind);
+  }
+  // lights in the windows (see `lit` above)
+  const litK = opts.lit === true ? 0.55 : opts.lit > 0 ? Math.min(1, opts.lit) : 0;
+  if (litK && hasWin) {
+    const lc = opts.litColor || [1, 0.8, 0.42], cyw = Math.cos(yaw);
+    const one = (lx, ly, lz, sx, sy, qq, i, j) => {
+      const k = 0.75 + 0.25 * hv(i, j, 11), [px, py, pz] = P(lx, ly + 0.4, lz);
+      out(px, py, pz, Math.max(sx, 0.0011 * d), Math.max(sy, 0.0011 * d), 0.05, Math.max(lc[0], 0.98), lc[1] * k, lc[2] * k, 1, qq[0], qq[1], qq[2], qq[3], KIND.LIGHT);
+    };
+    if (cyw >= 0.5) {
+      for (let ri = 0; ri < rows; ri++) for (let ci = 0; ci < cols; ci++) {
+        if (hv(ci, ri, 9) > litK || (door && ri === 0 && ci === doorCol)) continue;
+        if (lancets) one(-w / 2 + ((ci + 0.5) / cols) * w, 0.54 * h, dep / 2 + 0.1, 0.07 * (w / cols), 0.15 * h, q, ci, ri);
+        else one(-w / 2 + ((ci + 0.5) / cols) * w, 0.6 + ((ri + 0.525) / rows) * (h - 0.6), dep / 2 + 0.1, 0.12 * (w / cols), 0.13 * ((h - 0.6) / rows), q, ci, ri);
+      }
+    } else if (opts.windows !== false && dep >= 5 && Math.abs(Math.sin(yaw)) > 0.5 && hv(0, 0, 13) < Math.max(litK, 0.7)) {
+      // gable-on to the line: the one window high in the end wall that faces it
+      const sgn = Math.sin(yaw) > 0 ? -1 : 1;
+      one(sgn * (w / 2 + 0.1), hh * 0.74 - 0.4, 0, 0.07 * dep, 0.1 * hh, quatMul(q, quatYaw(Math.PI / 2)), 0, 0);
+    }
   }
 }
 
+const ONE = [1, 1, 1];
 // A square tower (church, castle, folly). opts: { w, h, color, rng, spire (height or 0), battlements, s, yaw }
 export function* tower(ctx, out, x, d, opts = {}) {
   out = asOut(ctx, out);
@@ -731,15 +963,27 @@ export function* tower(ctx, out, x, d, opts = {}) {
   const P = (lx, ly, lz) => [x + ex * lx + fx * lz, base + ly, -d + ez * lx + fz * lz];
   // as for house(): three clearly different tones, so both corners read from a passing train
   const front = mul3(col, 0.8), sideL = mul3(col, 0.98), sideR = mul3(col, 0.56);
+  // (the old pair of slits: where one was, the front face still draws no random number, so that
+  // whatever the caller takes from the same rng afterwards is what it was)
   const slit = (a, b) => Math.abs(a - 0.5) < 0.08 && ((b > 0.62 && b < 0.72) || (b > 0.82 && b < 0.9));
-  yield* face(out, P(-w / 2, 0, w / 2), ex, 0, ez, 0, 1, 0, w, h, s, (a, b) => (slit(a, b) ? [0.1, 0.1, 0.11] : jitter(front, rng, 0.05)), q, kind, rng);
+  // a belfry opening high in each face, a slit below it; the wall darkens to
+  // its foot and under the parapet, with a string course between the stages
+  const DARK = [0.09, 0.09, 0.1];
+  const hole = (a, b) => {
+    const u = Math.abs(a - 0.5) * w, y = b * h;
+    return (y > h * 0.71 && y < h * 0.87 && u < Math.min(0.7, w * 0.14)) || (y > h * 0.42 && y < h * 0.52 && u < 0.2);
+  };
+  const tone = (a, b) => (b * h < 0.9 ? 0.74 : b > 0.965 ? 0.8 : Math.abs(b - 0.62) < 0.012 ? 0.8 : 0.94 + 0.1 * b);
+  const wallAt = (c, a, b, j) => (hole(a, b) ? DARK : [c[0] * j * tone(a, b), c[1] * j * tone(a, b), c[2] * j * tone(a, b)]);
+  yield* face(out, P(-w / 2, 0, w / 2), ex, 0, ez, 0, 1, 0, w, h, s, (a, b) => wallAt(front, a, b, slit(a, b) ? 1 : jitter(ONE, rng, 0.05)[0]), q, kind, rng);
   const qs = quatMul(q, quatYaw(Math.PI / 2));
-  yield* face(out, P(-w / 2, 0, w / 2), -fx, 0, -fz, 0, 1, 0, w, h, s, () => jitter(sideL, rng, 0.05), qs, kind, rng);
-  yield* face(out, P(w / 2, 0, w / 2), -fx, 0, -fz, 0, 1, 0, w, h, s, () => jitter(sideR, rng, 0.05), qs, kind, rng);
+  yield* face(out, P(-w / 2, 0, w / 2), -fx, 0, -fz, 0, 1, 0, w, h, s, (a, b) => wallAt(sideL, a, b, jitter(ONE, rng, 0.05)[0]), qs, kind, rng);
+  yield* face(out, P(w / 2, 0, w / 2), -fx, 0, -fz, 0, 1, 0, w, h, s, (a, b) => wallAt(sideR, a, b, jitter(ONE, rng, 0.05)[0]), qs, kind, rng);
   if (opts.battlements !== false && !opts.spire) {
     for (let i = 0; i < 4; i++) {
-      const [px, py, pz] = P(-w / 2 + (i + 0.5) * w / 4, h + 0.5, w / 2);
-      out(px, py, pz, w / 10, 0.45, 0.2, front[0], front[1], front[2], 1, q[0], q[1], q[2], q[3], kind);
+      // (set down onto the wall head, so the merlons are teeth on its edge and not four puffs over it)
+      const [px, py, pz] = P(-w / 2 + (i + 0.5) * w / 4, h + 0.18, w / 2 - 0.1);
+      out(px, py, pz, w / 11, 0.34, 0.16, front[0], front[1], front[2], 1, q[0], q[1], q[2], q[3], kind);
     }
   }
   if (opts.spire) {
@@ -767,14 +1011,15 @@ export function* tower(ctx, out, x, d, opts = {}) {
   }
 }
 
-// A village church: nave with a steep roof and a west tower. opts as house()/tower() plus { spire }
+// A village church: nave with a steep roof and tall pointed windows along it, and a west tower.
+//   opts as house()/tower() plus { spire, lit (after dark: the nave's windows glow; see house()), litColor }
 export function* church(ctx, out, x, d, opts = {}) {
   out = asOut(ctx, out);
   const rng = opts.rng || ctx.rng;
   const stone = opts.color || [0.56, 0.53, 0.46];
   const yaw = opts.yaw || 0;
   const [tx, tz] = rotY(-8.5, 0, yaw);
-  yield* house(ctx, out, x + 2, d, { w: 14, depth: 7, h: 6.5, roofH: 4.5, wall: stone, roof: opts.roof || [0.32, 0.31, 0.32], windows: false, chimney: false, rng, yaw, s: opts.s });
+  yield* house(ctx, out, x + 2, d, { w: 14, depth: 7, h: 6.5, roofH: 4.5, wall: stone, roof: opts.roof || [0.32, 0.31, 0.32], windows: false, lancets: true, windowColor: [0.1, 0.11, 0.15], lit: opts.lit, litColor: opts.litColor || [1, 0.74, 0.4], chimney: false, rng, yaw, s: opts.s });
   yield* tower(ctx, out, x + tx, d - tz, { w: 5.2, h: opts.h || 17, color: mul3(stone, 0.97), rng, spire: opts.spire || 0, yaw, s: opts.s });
 }
 

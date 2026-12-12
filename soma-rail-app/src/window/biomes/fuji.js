@@ -75,7 +75,7 @@ import { makeTerrain } from '../terrain.js';
 import {
   KIND, MOVE, makeOut, worldSeed, cellsAround, detail, shade, jitter, mul3, mix3, smooth, clamp, lerp,
   norm3, quatYaw, quatUpTo, quatXTo, overheadLine, blob, strut, conifer, treeSplats, SUN, rideCell,
-  grove, chorus, facetRock, flightCell, flyBody, flyWing, FLIGHT, FLY_CELL,
+  grove, chorus, facetRock, flightCell, flyBody, flyWing, FLIGHT, FLY_CELL, swayStrut, swayBlob,
 } from './kit.js';
 
 const PAL = {
@@ -1065,8 +1065,32 @@ function* bamboo(ctx, out, x, d, opts = {}) {
 }
 const W0H = (ctx, x, d) => ctx.terrain.height(ctx.x0 + x, d);
 
+// A mass of foliage drawn in strokes: a dark heart, and over it n small elongated splats lying
+// round its surface, lit above and on the sun's side (top), in shade beneath (low). Kit blob()'s
+// round splats, sized to cover, made soft cushions of the placed trees at 40 to 200 m; a stroke
+// half as wide as it is long has an edge, and its direction is the tree's habit: style 0 leaves
+// every way (maple, cherry), 1 needles standing up off a pad (pine), 2 sprays drooping (sugi).
+function* sprays(out, x, y, d, rx, ry, rz, n, top, low, rng, style = 0) {
+  const hc = mul3(low, 0.6);
+  out(x, y - ry * 0.12, -d, rx * 0.5, ry * 0.5, rz * 0.5, hc[0], hc[1], hc[2], 1, 0, 0, 0, 1, KIND.TREE);
+  const m = Math.max(3, Math.round(n) - 1), area = 2 * Math.PI * (rx * ry + ry * rz + rx * rz) / 3 * 1.2;
+  const sl = clamp(Math.sqrt(area / m) * 0.85, Math.max(0.06, 0.0007 * d), Math.max(0.06, Math.min(rx, ry, rz) * 0.9)), sw = sl * (style === 1 ? 0.34 : 0.46);
+  for (let i = 0; i < m; i++) {
+    let ux = rng() * 2 - 1, uy = rng() * 2 - 1, uz = rng() * 2 - 1;
+    const l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
+    if (uz < -0.2 && rng() < 0.75) uz = -uz;
+    if (uy < -0.35 && rng() < 0.5) uy = -uy;
+    const rad = 0.74 + 0.3 * rng(), lt = clamp(0.42 + 0.6 * uy - 0.16 * ux + 0.1 * uz, 0, 1);
+    const c = mul3(mix3(low, top, lt), 0.88 + 0.26 * rng());
+    const q = style === 1 ? quatDir(ux * 0.8 + (rng() - 0.5) * 0.7, 0.55 + 0.4 * rng(), uz * 0.3)
+      : style === 2 ? quatDir(ux + (rng() - 0.5) * 0.3, -0.5 - 0.4 * rng(), uz * 0.3)
+        : quatDir(ux * 0.6 + (rng() - 0.5), -0.25 + (rng() - 0.5) * 0.8, (rng() - 0.5) * 0.6);
+    out(x + ux * rx * rad, y + uy * ry * rad, -d + uz * rz * rad, sl * (0.75 + 0.5 * rng()), sw, sw, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.TREE);
+    if (out.due()) yield;
+  }
+}
 // A near sugi cedar, drawn whole: a straight red-brown trunk and a tall narrow crown of drooping
-// tiers, each tier a dark mass with its lit upper edge on the sun's side.
+// tiers, each tier a dark mass under sprays that hang outward, lit along their upper side.
 function* sugi(ctx, out, x, d, y0, rng, H = 24) {
   const w = H * (0.2 + 0.05 * rng());
   bole(out, x, y0, d, y0 + H * 0.5, BARK.cedar, 1.3);
@@ -1074,23 +1098,26 @@ function* sugi(ctx, out, x, d, y0, rng, H = 24) {
   const per = Math.max(3, Math.round(treeSplats(out, d, w) * 1.2 / nt));
   for (let t = 0; t < nt; t++) {
     const f = t / (nt - 1), ty = y0 + H * (0.38 + 0.58 * f), tw = w * (1 - 0.75 * f) * 0.55;
-    yield* blob(ctx, out, x, ty, d, tw, H * 0.06 + tw * 0.25, tw * 0.9, { n: per, color: mix3(C.cedar, [0.14, 0.22, 0.13], 0.4 * f), rng, inner: 0.5, amb: 0.5, clump: 0.7 });
+    yield* sprays(out, x, ty, d, tw, H * 0.06 + tw * 0.25, tw * 0.9, per, mix3([0.15, 0.25, 0.15], [0.2, 0.3, 0.16], f), [0.04, 0.08, 0.06], rng, 2);
   }
   out(x, y0 + H, -d, w * 0.06, H * 0.05, w * 0.06, 0.12, 0.2, 0.13, 1, 0, 0, 0, 1, KIND.TREE);
 }
-// A near maple: a low spreading dome in the season's colour, held up on a short grey trunk that
-// shows for a third of the tree's height under it.
+// A near maple: tiers of leaves spread flat, one above another, in the season's colour, on boughs
+// from a low fork in a short grey trunk that shows for a third of the tree's height.
 function* maple(ctx, out, x, d, y0, rng, season) {
   const H = 6 + 3 * rng(), Wc = H * (1.3 + 0.3 * rng());
   const cols = crownCols(SP.MAPLE, season === 1 ? 2 : season, rng());
-  bole(out, x, y0, d, y0 + H * 0.52, BARK.grey, 1, 0.4);
-  const n = Math.max(6, Math.round(treeSplats(out, d, Wc)));
-  for (let i = 0; i < 3; i++) {
-    const f = i - 1;
-    yield* blob(ctx, out, x + 0.4 + f * Wc * 0.25, y0 + H * (0.78 - Math.abs(f) * 0.08), d + (rng() - 0.5) * 2, Wc * 0.33, Wc * 0.17, Wc * 0.3, { n: Math.round(n / 3), color: mix3(cols[0], cols[1], 0.3 * rng()), rng, inner: 0.3, amb: 0.7, clump: 0.6 });
+  const tr = Math.max(0.2, 0.0011 * d), fork = y0 + H * 0.44;
+  bole(out, x, y0, d, fork + 0.5, BARK.grey, 1, 0.4);
+  const n = Math.max(8, Math.round(treeSplats(out, d, Wc)));
+  const L = n < 40 ? [[0, 0.76, 0.46, 1]] : [[-0.31, 0.6, 0.27, 0.2], [0.3, 0.64, 0.28, 0.2], [0, 0.7, 0.28, 0.18], [-0.13, 0.8, 0.29, 0.22], [0.15, 0.87, 0.26, 0.2]];
+  const top = mul3(cols[0], 1.04), low = mul3(cols[1], 0.72);
+  for (const [fx, fy, fr, share] of L) {
+    const lx = x + 0.4 + fx * Wc + (rng() - 0.5) * 0.6, ly = y0 + H * fy, lr = Wc * fr;
+    if (fx) strut(out, x + 0.4, fork, -d, lx, ly - lr * 0.15, -d, tr * 0.45, BARK.grey, 2, 1, KIND.TREE);
+    yield* sprays(out, lx, ly, d + (rng() - 0.5) * 2, lr, lr * 0.38, lr * 0.8, n * share, top, low, rng, 0);
   }
 }
-
 // ---------------------------------------------------------------------------------------------
 // Fuji: the one mountain
 // ---------------------------------------------------------------------------------------------
@@ -1616,12 +1643,13 @@ function* cherry(ctx, out, x, d, y0, rng, k = 1, season = 0) {
   bole(out, x, y0, d, y0 + H * 0.42, BARK.cherry, k, lean);
   for (const sg of [-1, 1]) strut(out, x + lean, y0 + H * 0.4, -d, x + lean + sg * Wc * 0.28, y0 + H * 0.66, -d - (rng() - 0.5), tr * 0.6, BARK.cherry, 2, 1, KIND.TREE);
   const n = Math.max(6, Math.round(treeSplats(out, d, Wc) * 1.1));
-  const lumps = n < 30 ? 1 : 4;
+  // (a broad dome of five clouds of blossom or leaf, each in strokes: see sprays())
+  const lumps = n < 30 ? 1 : 5, cols = CHERRY_LEAF[season], top = mul3(cols[0], 1.03), low = mul3(cols[1], season === 0 ? 0.86 : 0.7);
   for (let i = 0; i < lumps; i++) {
     const f = lumps === 1 ? 0 : i / (lumps - 1) - 0.5;
-    const lx = x + lean + f * Wc * 0.55, ly = y0 + H * (0.7 - Math.abs(f) * 0.15), ld = d + (rng() - 0.5) * Wc * 0.2;
-    const lr = Wc * (lumps === 1 ? 0.5 : 0.32);
-    yield* blob(ctx, out, lx, ly, ld, lr, lr * 0.62, lr * 0.85, { n: Math.round(n / lumps), color: mix3(CHERRY_LEAF[season][0], CHERRY_LEAF[season][1], 0.35 * rng()), rng, inner: 0.25, amb: 0.72, clump: 0.55 });
+    const lx = x + lean + f * Wc * 0.62, ly = y0 + H * (0.74 - Math.abs(f) * 0.22 + (i % 2 ? 0.07 : 0)), ld = d + (rng() - 0.5) * Wc * 0.2;
+    const lr = Wc * (lumps === 1 ? 0.5 : 0.25);
+    yield* sprays(out, lx, ly, ld, lr, lr * 0.62, lr * 0.85, n / lumps, top, low, rng, 0);
   }
 }
 function* persimmon(ctx, out, x, d, y0, rng) {
@@ -1629,7 +1657,7 @@ function* persimmon(ctx, out, x, d, y0, rng) {
   bole(out, x, y0, d, y0 + H * 0.5, BARK.grey, 0.9, 0.3);
   const n = Math.max(6, Math.round(treeSplats(out, d, Wc) * 0.8));
   const cy = y0 + H * 0.72;
-  yield* blob(ctx, out, x + 0.3, cy, d, Wc * 0.5, H * 0.28, Wc * 0.45, { n, color: [0.2, 0.25, 0.11], rng, inner: 0.35, opacity: 0.9 });
+  yield* sprays(out, x + 0.3, cy, d, Wc * 0.5, H * 0.28, Wc * 0.45, n, [0.3, 0.36, 0.14], [0.1, 0.14, 0.07], rng, 0);
   // the fruit, hanging all over the crown
   const m = 26 + Math.floor(rng() * 20), fr = Math.max(0.13, detail(out, d, 0.45));
   for (let i = 0; i < m; i++) {
@@ -1640,16 +1668,20 @@ function* persimmon(ctx, out, x, d, y0, rng) {
     out(x + 0.3 + ux * Wc * 0.5, cy + uy * H * 0.3, -(d - uz * Wc * 0.45), fr, fr, fr, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE);
   }
 }
+// A black pine as the gardeners and the sea wind leave it: a leaning trunk in grey-brown plates,
+// boughs reaching out from it, and on each a flat pad of needles standing up, lit along its top
+// and dark beneath, with the bough and the sky showing between one pad and the next.
 function* pine(ctx, out, x, d, y0, rng) {
   const H = 6 + 5 * rng(), lean = (rng() - 0.5) * 3;
   const tr = Math.max(0.2, 0.0011 * d);
   bole(out, x, y0, d, y0 + H * 0.5, BARK.pine, 1, lean * 0.5);
-  strut(out, x + lean * 0.5, y0 + H * 0.5, -d, x + lean, y0 + H * 0.85, -d, tr * 0.75, BARK.pine, 2, 1, KIND.TREE);
-  const pads = 3 + Math.floor(rng() * 3), n = Math.max(4, Math.round(treeSplats(out, d, H * 0.6) * 0.5));
+  strut(out, x + lean * 0.5, y0 + H * 0.5, -d, x + lean, y0 + H * 0.88, -d, tr * 0.75, BARK.pine, 3, 1, KIND.TREE);
+  const pads = 3 + Math.floor(rng() * 3), n = Math.max(6, Math.round(treeSplats(out, d, H * 0.6) * 0.8));
   for (let i = 0; i < pads; i++) {
     const t = 0.45 + 0.55 * (i / (pads - 1 || 1));
-    const px = x + lean * t + (rng() - 0.5) * H * 0.5, py = y0 + H * t + 0.3, rr = H * (0.26 - 0.1 * t) + 0.6;
-    yield* blob(ctx, out, px, py, d + (rng() - 0.5) * 1.5, rr, rr * 0.3, rr * 0.8, { n: Math.round(n / pads) + 3, color: C.pine, rng, inner: 0.4, amb: 0.55 });
+    const px = x + lean * t + (rng() - 0.5) * H * 0.5, py = y0 + H * t + 0.3, rr = H * (0.24 - 0.1 * t) + 0.6, pd = d + (rng() - 0.5) * 1.5;
+    if (n >= 40) strut(out, x + lean * t, y0 + H * t - 0.4, -d, px, py - rr * 0.16, -pd, tr * 0.42, mul3(BARK.pine, 0.85), 2, 1, KIND.TREE);
+    yield* sprays(out, px, py, pd, rr, rr * 0.26, rr * 0.8, n / pads + 3, [0.2, 0.31, 0.15], [0.045, 0.085, 0.055], rng, 1);
   }
 }
 function* treeOf(ctx, out, t, d, y, rng) {
@@ -1661,13 +1693,14 @@ function* treeOf(ctx, out, t, d, y, rng) {
     case 'cherry': yield* cherry(ctx, out, x, d, y, rng); break;
     case 'cedar': yield* conifer(ctx, out, x, d, { rng, height: 18 + 9 * rng(), width: 4.5 + 2 * rng(), color: C.cedar, y }); break;
     default: {
-      const H = 8 + 5 * rng();
-      yield* blob(ctx, out, x, y + H * 0.62, d, H * 0.45, H * 0.36, H * 0.4, { n: Math.max(6, treeSplats(out, d, H * 0.9)), color: jitter([0.15, 0.25, 0.11], rng, 0.1), rng, inner: 0.4 });
-      if (treeSplats(out, d, H) > 20) strut(out, x, y - 0.2, -d, x, y + H * 0.4, -d, Math.max(0.15, 0.0006 * d), C.bark, 2, 1, KIND.TREE);
+      // a garden broadleaf: a trunk, and three clouds of leaf in strokes
+      const H = 8 + 5 * rng(), n = Math.max(6, treeSplats(out, d, H * 0.9)), base = jitter([0.15, 0.25, 0.11], rng, 0.1);
+      if (n > 20) strut(out, x, y - 0.2, -d, x, y + H * 0.45, -d, Math.max(0.15, 0.0006 * d), C.bark, 2, 1, KIND.TREE);
+      if (n < 30) yield* sprays(out, x, y + H * 0.62, d, H * 0.45, H * 0.36, H * 0.4, n, mul3(base, 1.5), mul3(base, 0.6), rng, 0);
+      else for (const [fx, fy, fr] of [[-0.2, 0.55, 0.3], [0.2, 0.6, 0.3], [0, 0.78, 0.3]]) yield* sprays(out, x + fx * H, y + H * fy, d, H * fr, H * fr * 0.7, H * fr * 0.85, n / 3, mul3(base, 1.5), mul3(base, 0.6), rng, 0);
     }
   }
 }
-
 // Carp streamers (koinobori) on a tall pole: the five-coloured streamer, then a black carp, a red one
 // and a blue one, blowing out along the line (MOVE.FLAG). k scales the whole thing.
 function* koinobori(ctx, out, x, y0, d, seed, k = 1, kind = KIND.OTHER) {
@@ -2691,6 +2724,67 @@ function* coastPines(ctx, out, W, dLo, dHi) {
     yield* pine(ctx, groveOut(out, placedGroup(true, wx, d)), wx - ctx.x0, d, W.H(wx, d), r);
   }
 }
+// The coast's foreground, between the line and the rocks: the bank was a plain lawn. Now susuki
+// (pampas grass) stands on it in drifts, arching blades under silver plumes that sway with the
+// music (kit MOVE.SWAY); and here and there along the top of the shore, the fishermen's things:
+// nets hung to dry on a pole rack, their floats along the top (the nets flutter, MOVE.FLAG), or a
+// boat hauled out and turned over on trestles, its red bottom to the sky.
+const SUSUKI = [0.76, 0.72, 0.6];
+function* coastGrass(ctx, out, W, dLo, dHi) {
+  for (const { i, wx0 } of cellsAround(ctx, 5, 3)) {
+    const r = makeRng(hashInts(W.ws, 931, i));
+    const wx = wx0 + 5 * r(), u = r();
+    if (u > 0.3 + 0.6 * smooth(0.4, 0.62, noise1(wx / 60, W.ws + 932))) continue;
+    if (wOf(W, wx, K.COAST) < 0.7 || !inX(ctx, wx, 2)) continue;
+    const ds = shoreD(W, wx), hb = harbourNear(W, wx);
+    if (hb && Math.abs(wx - hb.hx) < 200) continue;
+    const d = 10 + Math.max(2, ds - 17) * r();
+    if (!inD(d, dLo, dHi)) continue;
+    const y = W.H(wx, d), x = wx - ctx.x0, H = 1.3 + 1.1 * r(), nb = 7 + Math.floor(r() * 5), tr = Math.max(0.05, 0.0009 * d);
+    for (let k = 0; k < nb; k++) {
+      const a = (k / nb - 0.5) * 1.5 + (r() - 0.5) * 0.3, h = H * (0.6 + 0.4 * r()), c = jitter(mix3([0.3, 0.42, 0.16], [0.52, 0.5, 0.26], r()), r, 0.1);
+      const bx = x + (r() - 0.5) * 0.5, tx = bx + Math.sin(a) * h * 0.55, dz = (r() - 0.5) * 0.6;
+      swayStrut(out, bx, y - 0.05, -d - dz, tx, y + h * 0.9, -d - dz, tr, c, 2, y, KIND.HEDGE);
+      if (k % 2 === 0) swayBlob(out, tx + Math.sin(a) * 0.14, y + h * 0.9 + 0.26, -d - dz, 0.11 + tr, 0.36, jitter(SUSUKI, r, 0.06), y, KIND.HEDGE);
+    }
+    if (out.due()) yield;
+  }
+  for (const { i, wx0 } of cellsAround(ctx, 45, 8)) {
+    const r = makeRng(hashInts(W.ws, 933, i));
+    const u = r(), wx = wx0 + 10 + 25 * r();
+    if (u > 0.7 || wOf(W, wx, K.COAST) < 0.9) continue;
+    const ds = shoreD(W, wx), hb = harbourNear(W, wx);
+    if ((hb && Math.abs(wx - hb.hx) < 210) || ds < 38) continue;
+    const d = ds - 11 - 4 * r();
+    if (!inD(d, dLo, dHi) || !inX(ctx, wx, 7)) continue;
+    const y = W.H(wx, d), x = wx - ctx.x0, tr = Math.max(0.06, 0.0009 * d), ST = MOVE.STILL;
+    if (u < 0.36) {
+      // a rack of poles with nets hung over it to dry
+      const hw = 3.2 + 1.6 * r(), top = y + 2.1;
+      for (const px of [-hw, 0, hw]) strutM(out, x + px, y - 0.1, -d, x + px, top, -d, tr * 1.2, WOODC, 3, KIND.OTHER, ST);
+      strutM(out, x - hw - 0.3, top, -d, x + hw + 0.3, top, -d, tr, WOODC, 6, KIND.OTHER, ST);
+      const nc = Math.round(hw * 2 / 0.9);
+      for (let k = 0; k < nc; k++) {
+        const px = x - hw + (k + 0.5) * (2 * hw / nc), nt = k % 3 === 1 ? [0.2, 0.36, 0.3] : [0.13, 0.28, 0.33], drop = 1.1 + 0.6 * noise1(k * 0.9, i);
+        for (let j = 0; j < 2; j++) out(px, top - 0.1 - drop * (0.25 + 0.5 * j), -d + 0.04, 0.42, drop * 0.3, 0.03, nt[0], nt[1], nt[2], 0.82, 0, 0, 0, 1, KIND.OTHER, MOVE.FLAG);
+        const fc = k % 2 ? [0.8, 0.38, 0.08] : [0.78, 0.76, 0.7];
+        out(px, top + 0.06, -d + 0.06, 0.14, 0.14, 0.14, fc[0], fc[1], fc[2], 1, 0, 0, 0, 1, KIND.OTHER, ST);
+      }
+    } else {
+      // a boat hauled out and turned over on trestles
+      const L = 2.3 + 0.6 * r(), lean = (r() - 0.5) * 0.3, paint = r() < 0.5 ? [0.5, 0.15, 0.11] : [0.14, 0.26, 0.42];
+      out(x, y + 0.05, -d, L * 1.05, 0.03, 0.9, 0.06, 0.09, 0.05, 0.5, 0, 0, 0, 1, KIND.GROUND, ST);
+      for (const px of [-L * 0.55, L * 0.55]) strutM(out, x + px, y, -d + 0.5, x + px, y + 0.45, -d + 0.5, tr * 1.3, WOODC, 1, KIND.OTHER, ST);
+      for (let k = 0; k < 8; k++) {
+        const t = (k + 0.5) / 8 * 2 - 1, px = x + t * L, hh = 0.62 * (1 - 0.65 * Math.pow(Math.abs(t), 2.2)), bw = 0.62 * (1 - 0.6 * t * t), by = y + 0.45 + lean * t;
+        out(px, by + hh * 0.3, -d, L / 8 * 1.15, hh * 0.3, bw, 0.76, 0.75, 0.71, 1, 0, 0, 0, 1, KIND.OTHER, ST);
+        out(px, by + hh * 0.78, -d, L / 8 * 1.15, hh * 0.24, bw * 0.75, paint[0], paint[1], paint[2], 1, 0, 0, 0, 1, KIND.OTHER, ST);
+      }
+      strutM(out, x - L * 0.85, y + 1.02 - lean * 0.85, -d, x + L * 0.85, y + 1.02 + lean * 0.85, -d, tr, mul3(paint, 0.6), 4, KIND.OTHER, ST);
+    }
+    if (out.due()) yield;
+  }
+}
 // A torii standing in the sea, a little way out: one in most coast sections.
 function seaToriiOf(W, s) {
   return site(W, 'stor', s, () => {
@@ -3281,10 +3375,13 @@ function* flowers(ctx, out, W, dLo, dHi) {
     if (k === K.VALLEY && r() < 0.6) { const d0 = valleyFoot(W, wx), sd = streamD(W, wx, d0), sw = streamW(W, wx); d = sd + (r() < 0.5 ? -1 : 1) * (sw / 2 + 0.8 + r()); }
     if (!inD(d, dLo, dHi)) continue;
     const se = seasonAt(W, wx), list = BLOOMS[se], c0 = list[Math.floor(r() * list.length)], g = chorus(hashInts(Math.floor(wx / 5), Math.round(d), 3) & 7);
-    const sz = Math.max(se === 1 ? 0.35 : 0.22, 0.0014 * d), y = W.H(wx, d), n = se === 1 ? 3 : 5;
+    // (each a head on its own green stalk, twice as many and half the size they were: three balls
+    // a third of a metre across were red blobs lying on the verge)
+    const sz = Math.max(se === 1 ? 0.2 : 0.14, 0.001 * d), y = W.H(wx, d), n = se === 1 ? 6 : 9, tr = Math.max(0.03, 0.0005 * d);
     for (let j = 0; j < n; j++) {
-      const c = jitter(c0, r, 0.1);
-      out(wx - ctx.x0 + (r() - 0.5) * 1.6, y + 0.3 + 0.35 * r(), -(d + (r() - 0.5) * 0.8), sz, sz * 0.8, sz, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER, g);
+      const c = jitter(c0, r, 0.1), fx = wx - ctx.x0 + (r() - 0.5) * 2, fz = -(d + (r() - 0.5) * 0.9), fh = 0.4 + 0.4 * r();
+      strutM(out, fx, y, fz, fx + (r() - 0.5) * 0.15, y + fh, fz, tr, [0.24, 0.4, 0.14], 1, KIND.OTHER, g);
+      out(fx, y + fh + sz * 0.4, fz, sz * (se === 1 ? 1.25 : 1), sz * 0.7, sz, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER, g);
     }
   }
 }
@@ -3437,8 +3534,22 @@ function* fillFar(ctx, out, W) {
     // (the woods on the ridges: a darker mottle, crowns too small to draw one by one)
     if (hl > 0.5 && rng() < 0.4) { c0 *= 0.75; c1 *= 0.8; c2 *= 0.8; }
     const lt = (0.45 + 0.7 * Math.max(0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2])) * (0.95 + 0.1 * rng());
+    // The skyline. A disc lying in a slope stands up past its own middle by its radius times the
+    // slope, and these discs are tens of metres across: where a ridge tops out, the ones on the
+    // crest and just behind it stood over it as slanting wisps, a jagged edge against the sky and
+    // against Fuji. So: where nothing behind a sample rises above the line of sight through it
+    // (it is on a crest, or behind one), it is drawn level and low, a flat lens whose top is the
+    // crest; everywhere else the disc hangs from its sample by what it would stand up.
+    let crest = true;
+    for (let m = 2; m <= 8 && crest; m += 2) {
+      const b = b0 + m;
+      if (b >= ND - 1) break;
+      const yb = gy[a0 * ND + b] * (1 - ua) + gy[a0 * ND + ND + b] * ua;
+      if ((yb - CAMY) / dOf(b) > (y - CAMY) / d - 0.002) crest = false;
+    }
+    if (crest) { out(x, y - r * 0.62, -d, r * 1.05, r * 0.36, r * 0.5, c0 * lt, c1 * lt, c2 * lt, 1, 0, 0, 0, 1, KIND.GROUND); if (out.due()) yield; continue; }
     const w = 1 + ny, ql = Math.hypot(nz, nx, w);
-    out(x, y, -d, r * 1.2, r * 0.15, r * 0.7, c0 * lt, c1 * lt, c2 * lt, 1, nz / ql, 0, -nx / ql, w / ql, KIND.GROUND);
+    out(x, y - 1.3 * r * (1.2 * Math.abs(nx) + 0.7 * Math.abs(nz)), -d, r * 1.2, r * 0.15, r * 0.7, c0 * lt, c1 * lt, c2 * lt, 1, nz / ql, 0, -nx / ql, w / ql, KIND.GROUND);
     if (out.due()) yield;
   }
 }
@@ -3465,6 +3576,7 @@ function* trackside(ctx0, emit) {
   yield* poles(ctx, out, W, ctx.zNear, ctx.zFar);
   yield* flowers(ctx, out, W, 8, ctx.zFar);
   yield* coastPines(ctx, out, W, 8, ctx.zFar);
+  yield* coastGrass(ctx, out, W, 9, ctx.zFar);
   yield* streamTrees(ctx, out, W, 20, ctx.zFar, dz.matter || 0);
   yield* town(ctx, out, W, 26, ctx.zFar, {});
   yield* harbour(ctx, out, W, 20, ctx.zFar);
@@ -3503,6 +3615,7 @@ function* near(ctx0, emit) {
   yield* islets(ctx, out, W, lo, hi, dz.topology || 0);
   yield* shoreline(ctx, out, W, lo, hi);
   yield* coastPines(ctx, out, W, lo, hi);
+  yield* coastGrass(ctx, out, W, lo, hi);
   yield* seaBoats(ctx, out, W, lo, hi);
   yield* town(ctx, out, W, lo, hi, { scale: 0 });
   yield* mist(ctx, out, W, lo, hi, 90);

@@ -19,7 +19,7 @@ import {
   KIND, MOVE, makeOut, worldSeed, worldRng, worldHash, cellsAround, groundY, fillGround, blob, stick, wires, rock,
   house, monolith, lamp, detail, jitter, mul3, mix3, shade, smooth, clamp, lerp, quatYaw, quatRoll, quatUpTo, norm3,
   strut, quatXTo, blade,
-  facetRock, grove, chorus,
+  facetRock, grove, chorus, swayStrut,
 } from './kit.js';
 
 
@@ -120,14 +120,63 @@ function country(wsd, wx, d) {
 // How much of a spot lies under the wild country's sheet of water (0..1). It begins a little way
 // from the line, with a broken shore, and bars of crust stand out of it here and there.
 function floodAmount(wsd, wx, d) {
-  if (d < 15) return 0;
+  if (d < 9.5 || d > 4300) return 0;
   const w = country(wsd, wx, d)[2];
-  if (w <= 0.02) return 0;
+  if (w <= 0.28) return 0;
   const n = noise2(wx / (90 + 0.4 * d), d / (14 + 0.12 * d), wsd + 223);
-  // the shore swings in and out along the line, 17 to 60 m off
-  const shore = 17 + 43 * smooth(0.3, 0.8, noise1(wx / 190, wsd + 225));
-  return smooth(0.36, 0.5, w * (0.5 + 1.1 * n) * smooth(shore, shore + 14, d + 16 * n));
+  // the shore swings in and out along the line, 10 to 30 m off: the water comes in past the old
+  // pole line, so half of what the window shows below the horizon is mirror
+  const shore = 10 + 18 * smooth(0.3, 0.8, noise1(wx / 190, wsd + 225));
+  return smooth(0.36, 0.5, w * (0.5 + 1.1 * n) * smooth(shore, shore + 7, d + 6 * (n - 0.5))) * smooth(0.28, 0.34, w) * (1 - smooth(3900, 4300, d));
 }
+
+// ---------------------------------------------------------------------------------------------
+// THE MIRROR. The wild country's water is a level sheet at LVL, a few centimetres deep, and a
+// level sheet of still water is a mirror: what stands in it and beyond it is drawn a second time,
+// reflected through the water plane (y' = LVL - (y - LVL), the splat's turn reflected with it, see
+// mirrorOut), which is right from every place the train sees it from and at every distance. Four
+// things make the picture:
+//   the ground is levelled to LVL under the wild country (levelTerrain), out to the foot of the
+//     range, so the sheet is a plane and what stands in it stands on it;
+//   the water itself is a thin veil (veilOut) over that mirror world, not a painted floor: as
+//     opaque as Fresnel's law makes the pale bottom show at the angle the eye looks down at it
+//     (most of it close by, next to nothing from 100 m out), thicker where wind ruffles it;
+//   dry ground stays opaque, so an image shows only where water lies between it and the eye;
+//   behind every image, at the far edge of the far band, hangs the sky's own image (skyMirror):
+//     a curtain below the plane that the haze turns to the colour of the sky at the horizon.
+// Images are splats like any other and come out of the allowance of the band their thing is in.
+// ---------------------------------------------------------------------------------------------
+const LVL = -0.85;                    // the sheet's height: the flat beside the line's bank
+const EYE_W = 2.6 - LVL;              // the eye above it
+// How far the ground at a spot is drawn down (or up) to the sheet's level: all the way wherever
+// floodAmount() can be above zero, easing back to the terrain's own height across the rest of a
+// border with dry country and at the foot of the range.
+function levelAmount(wsd, wx, d) {
+  if (d < 6 || d > 5800) return 0;
+  const k = Math.floor(wx / STRETCH), t = wx - k * STRETCH;     // (a border wanders 150 m and blends over 160)
+  if (stretchKind(wsd, k) !== 2 && !(t < 330 && stretchKind(wsd, k - 1) === 2) && !(t > STRETCH - 330 && stretchKind(wsd, k + 1) === 2)) return 0;
+  return smooth(0.04, 0.28, country(wsd, wx, d)[2]) * smooth(6, 10, d) * (1 - smooth(4300, 5800, d));
+}
+// Whether a wild stretch (or the blend at its ends) lies anywhere between xa and xb.
+function wildNear(wsd, xa, xb) {
+  for (let k = Math.floor((xa - 330) / STRETCH); k <= Math.floor((xb + 330) / STRETCH); k++) if (stretchKind(wsd, k) === 2) return true;
+  return false;
+}
+const levelCache = new WeakMap();
+function levelTerrain(terrain, wsd) {
+  let t = levelCache.get(terrain);
+  if (t) return t;
+  const base = terrain.height;
+  t = { ...terrain, height: (wx, d) => { const h = base(wx, d), f = levelAmount(wsd, wx, d); return f > 0 ? h + (LVL - h) * f : h; } };
+  levelCache.set(terrain, t);
+  return t;
+}
+// A chunk's ctx with the levelled terrain in place of the shared one (every generator starts with
+// it, so the kit's props and the fill stand on the same ground as everything drawn here).
+function levelled(ctx) { return { ...ctx, terrain: levelTerrain(ctx.terrain, worldSeed(ctx)) }; }
+// Set by flatColor() for the spot it has just coloured: how far under the sheet it lies (0..1), and
+// how much thicker than calm water the veil is there. veilOut reads them for the fill's next splat.
+let VEIL = 0, VEIL_K = 1;
 const WATER_NEAR = [0.56, 0.67, 0.8], WHITE = [0.79, 0.79, 0.77], STEPPE = [0.6, 0.52, 0.4], STEPPE2 = [0.7, 0.63, 0.47];
 
 function poolNoise(wsd, wx, d) {
@@ -161,6 +210,7 @@ function flatColor(ctx, wx, d, rng, o = {}) {
   const st = noise2(wx / (60 + 0.2 * d), d / (2.5 + 0.02 * d), wsd + 8);
   let c = mix3(SALT, DUST, smooth(0.45, 0.8, pa) * 0.6);
   let k = (0.9 + 0.2 * pb) * (0.94 + 0.12 * st);
+  VEIL = 0;
   // the country: white salt in the record stretches, straw-and-dust steppe by the road
   const cw = country(wsd, wx, d), wSteppe = cw[1], wWhite = cw[3], wFlood = cw[2];
   if (wWhite > 0) { c = mix3(c, WHITE, wWhite); k = lerp(k, 0.955 + 0.045 * pb + 0.03 * (st - 0.5), wWhite); }
@@ -185,8 +235,13 @@ function flatColor(ctx, wx, d, rng, o = {}) {
   if (wFlood > 0.02) {
     const fl = floodAmount(wsd, wx, d);
     if (fl > 0) {
-      const wc = mul3(mix3(WATER_NEAR, SKY_LOW, smooth(25, 700, d)), 0.97 + 0.06 * st);
-      c = mix3(mix3(c, [0.5, 0.48, 0.44], 0.5 * smooth(0, 0.3, fl)), wc, smooth(0.15, 0.9, fl) * 0.96);
+      // (the sheet is a veil over the mirror world, see THE MIRROR: its own colour is the pale wet
+      // bottom seen through it, and the sky's where a breath of wind ruffles it in long bands)
+      const fw = smooth(0.15, 0.9, fl);
+      const ruf = smooth(0.6, 0.82, noise2(wx / (80 + 0.6 * d), d / (5 + 0.07 * d), wsd + 227)) * (0.4 + 0.6 * smooth(0.35, 0.65, noise2(wx / 700, d / 300, wsd + 228)));
+      const bottom = mix3(mix3(c, [0.62, 0.71, 0.8], 0.6), SKY_LOW, 0.75 * ruf);
+      c = mix3(mix3(c, [0.5, 0.48, 0.44], 0.5 * smooth(0, 0.3, fl)), bottom, fw);
+      VEIL = fw; VEIL_K = 1 + 3 * ruf;
     }
   }
   // pools
@@ -295,6 +350,7 @@ function* tyreTracks(ctx, out) {
       const dc = (q === 0 ? 10.6 : 12.0) + 0.7 * (noise1(wx / 55, wsd + 30) - 0.5);
       const ang = Math.atan2(0.7 * (noise1((wx + 1) / 55, wsd + 30) - noise1(wx / 55, wsd + 30)), 1);
       const qq = quatYaw(ang);
+      if (floodAmount(wsd, wx, dc) > 0.3) continue;       // (under the wild country's water)
       const broken = noise1(wx / 25, wsd + 31) < 0.12 ? 0.4 : 1;
       const c = mul3([0.5, 0.44, 0.36], 0.9 + 0.2 * noise1(wx * 1.7, wsd + 32));
       out(x, groundY(ctx, x, dc) + lift(dc), -dc, step * 0.8, 0.008, 0.11, c[0], c[1], c[2], 0.85 * broken, qq[0], qq[1], qq[2], qq[3], KIND.GROUND);
@@ -312,6 +368,7 @@ function* streaks(ctx, out, n) {
     const wid = (0.1 + 0.3 * rng()) * (0.4 + d / 16);
     const pale = rng() < 0.5;
     const c = mul3(flatColor(ctx, wx, d, rng, { noCells: true }), pale ? 1.08 : 0.88);
+    if (VEIL > 0.3) continue;                  // none on the water
     out(x, groundY(ctx, x, d) + lift(d) * 0.7, -d, len * 0.5, 0.006, wid * 0.5, c[0], c[1], c[2], 0.65, 0, 0, 0, 1, KIND.GROUND);
     if (out.due()) yield;
   }
@@ -353,6 +410,126 @@ function withMove(out, move) {
   Object.defineProperty(m, 'n', { get: () => out.n });
   Object.defineProperty(m, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
   return m;
+}
+// An `out` that draws every splat standing above the sheet a second time, as its image in the
+// water (see THE MIRROR): the same x and distance, y' = LVL - (y - LVL), and its turn reflected (a
+// reflection in a level plane takes a quaternion (x, y, z, w) to (-x, y, -z, w)). The image is a
+// little dimmer and bluer than the thing, keeps the thing's motion class (so it lights and swells
+// with it on the beat, and a flag's image flutters), and a light's image is a light, fainter and
+// drawn out downward. Ground splats have no image unless they lie above out.gmin (dunes, the
+// foothills). An image is left out where nobody could see it: when no wild stretch lies within
+// reach of the thing along the line (the eye must be over water, and it sees a thing at most its
+// own distance to either side), or, for low things with o.low, when the spot of the sheet their
+// image would be seen in is dry.
+//   out.mir   false switches the images off for a while        out.wild  a wild stretch is in reach
+//   out.img   an `out` that draws only the image (for an image drawn coarser than its thing)
+const SKY_IN = [0.66, 0.74, 0.84];
+function mirrorOut(out, ctx, o = {}) {
+  const wsd = worldSeed(ctx), reach = ctx.zFar + 300, iv = [], x0 = ctx.x0;
+  for (let k = Math.floor((x0 - reach) / STRETCH); k <= Math.floor((x0 + ctx.length + reach) / STRETCH); k++) if (stretchKind(wsd, k) === 2) iv.push(k * STRETCH - 250, (k + 1) * STRETCH + 250);
+  out.wild = iv.length > 0; out.mir = false; out.gmin = Infinity; out.img = null;
+  if (!iv.length) return out;
+  const image = (x, y, z, sx, sy, sz, r, g, b, a = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, mv = 0) => {
+    const h = y - LVL;
+    if (h < 0.03) return false;
+    const wx = x0 + x, D = -z;
+    let seen = false;
+    for (let i = 0; i < iv.length; i += 2) if (wx + D > iv[i] && wx - D < iv[i + 1]) { seen = true; break; }
+    if (!seen) return false;
+    if (o.low && h < 2.5 && floodAmount(wsd, wx, D * EYE_W / (EYE_W + h)) < 0.15 && floodAmount(wsd, wx, D) < 0.15) return false;
+    if (kind === KIND.LIGHT && Math.max(r, g, b) >= 0.97) return out(x, LVL - h * 1.04, z, sx, sy * 1.5, sz, r, g, b, a * 0.6, -qx, qy, -qz, qw, KIND.LIGHT, mv);
+    return out(x, LVL - h, z, sx, sy, sz, r * 0.74 + SKY_IN[0] * 0.1, g * 0.74 + SKY_IN[1] * 0.1, b * 0.74 + SKY_IN[2] * 0.1, a, -qx, qy, -qz, qw, kind === KIND.SURREAL ? KIND.SURREAL : KIND.OTHER, mv);
+  };
+  const wrap = (fn) => {
+    fn.q = (x, y, z, sx, sy, sz, c, op, q, k) => fn(x, y, z, sx, sy, sz, c[0], c[1], c[2], op, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, k);
+    fn.due = out.due; fn.left = out.left; fn.density = out.density; fn.detailK = out.detailK; fn.ctx = out.ctx;
+    Object.defineProperty(fn, 'n', { get: () => out.n });
+    Object.defineProperty(fn, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
+    return fn;
+  };
+  const m = wrap((x, y, z, sx, sy, sz, r, g, b, a = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, mv = 0) => {
+    const kept = out(x, y, z, sx, sy, sz, r, g, b, a, qx, qy, qz, qw, kind, mv);
+    if (kept && m.mir && (kind !== KIND.GROUND || y > m.gmin)) image(x, y, z, sx, sy, sz, r, g, b, a, qx, qy, qz, qw, kind, mv);
+    return kept;
+  });
+  m.wild = true; m.mir = true; m.gmin = Infinity; m.img = wrap(image); m.raw = out;
+  m.seen = (wx, D) => { for (let i = 0; i < iv.length; i += 2) if (wx + D > iv[i] && wx - D < iv[i + 1]) return true; return false; };
+  return m;
+}
+// An `out` for the ground fill that turns the splats of flooded spots (VEIL, set by flatColor) into
+// the water's veil: level at LVL, paper thin, and only as opaque as the bottom shows through the
+// reflection at the angle the eye looks down at it (Schlick's Fresnel term for water). The fill's
+// discs overlap `cover` deep, so a splat's own opacity is the veil's spread over about twice that
+// many layers, less where a disc seen at a graze is drawn no thinner than a pixel.
+function veilOut(out, cover) {
+  const raw = out.raw || out;
+  const v = (...a) => out(...a);
+  v.q = (x, y, z, sx, sy, sz, c, op, q, kind) => {
+    const fw = VEIL;
+    VEIL = 0;
+    if (fw <= 0.02) return out.q(x, y, z, sx, sy, sz, c, op, q, kind);
+    const d = -z, sn = EYE_W / Math.hypot(EYE_W, d), m = 1 - sn, R = 0.02 + 0.98 * m * m * m * m * m;
+    const pv = sz * sn * 1158 / d;                      // the disc's height on a 1080p screen, pixels
+    const O = (1 - R) * (1 - R) * 0.8;                  // (squared: a picture, not a simulation; the mirror wins)
+    const a = clamp(-Math.log(1 - O) / (2 * cover) * VEIL_K * (pv / Math.hypot(pv, 0.5)), 0.0015, 1);
+    return raw(x, LVL + 0.01, z, sx, Math.min(sy, 0.02), sz, c[0], c[1], c[2], lerp(1, a, fw), 0, 0, 0, 1, kind);
+  };
+  v.due = out.due; v.left = out.left; v.density = out.density; v.detailK = out.detailK; v.ctx = out.ctx;
+  Object.defineProperty(v, 'n', { get: () => out.n });
+  Object.defineProperty(v, 'limit', { get: () => out.limit, set: (val) => { out.limit = val; } });
+  return v;
+}
+// The sky's image: a curtain hanging below the sheet at the far edge of the far band, behind every
+// other image. Out there the haze has taken three quarters of any colour, so it shows as the sky
+// does at the horizon at any hour; its own colour deepens downward, as the sky does upward. Dry
+// ground hides it; only the veil lets it through. Big soft splats: about 150 a chunk.
+function* skyMirror(ctx, out) {
+  const D = ctx.zFar * 1.032;
+  let top = LVL - 1, h = 14;
+  while (top > -2700) {
+    const sy = h * 0.7, n = Math.max(3, Math.ceil(ctx.length / Math.max(420, h * 1.1)));
+    const c = mix3([0.7, 0.77, 0.86], [0.03, 0.22, 0.76], smooth(-300, 2600, -top));
+    for (let i = 0; i < n; i++) out(((i + 0.5) / n) * ctx.length, top - sy * 1.5, -D, (ctx.length / n) * 0.8, sy, 20, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
+    top -= h * 0.9; h *= 1.45;
+  }
+  if (out.due()) yield;
+}
+// Glints: short pale strokes lying on the sheet where the wind ruffles it, thin lines drawn out
+// along the line (so the train's speed does not smear them) that cross the images and break them
+// a little. Each row of them is a chorus group by its distance, so on the hats and snares a
+// different three rows of eight flash and lift: the water sparkles in bands.
+function* glints(ctx, out, n) {
+  const wsd = worldSeed(ctx), rng = ctx.rng, dn = Math.max(ctx.zNear, 10), k = Math.log(Math.min(ctx.zFar, 260) / dn);
+  for (let i = 0; i < n; i++) {
+    const d = dn * Math.exp(k * Math.pow(rng(), 1.5)), x = rng() * ctx.length, wx = ctx.x0 + x, u = rng(), v = rng();
+    if (floodAmount(wsd, wx, d) < 0.7) continue;
+    const ruf = noise2(wx / (80 + 0.6 * d), d / (5 + 0.07 * d), wsd + 227);
+    if (u > 0.04 + 0.96 * smooth(0.55, 0.8, ruf)) continue;
+    const len = (0.2 + 0.5 * v) * (0.5 + d / 40), row = Math.floor(d / (2.5 + 0.05 * d));
+    out(x, LVL + 0.03, -d, len, 0.004, Math.max(0.02, 0.0009 * d), 0.8, 0.8, 0.79, 1, 0, 0, 0, 1, KIND.GROUND, chorus(row & 7));
+    if (out.due()) yield;
+  }
+}
+// A pool of lamplight on the ground: a flat faint light splat (a light keeps its colour at night,
+// so this is the lit ground painted by hand).
+function glowOn(ctx, out, x, d, rx, rz, col, a = 0.2) {
+  out(x, groundY(ctx, x, d) + 0.07, -d, rx, 0.02, rz, col[0], col[1], col[2], a, 0, 0, 0, 1, KIND.LIGHT);
+}
+// A camp fire: a ring of stones and crossed logs, and after dark a flame of seven light splats, each
+// a chorus group in order up the flame, so the lit run climbs it and the flame changes shape on the
+// hats and snares; the ground round it glows.
+function campFire(ctx, out, x, d, on, seed) {
+  const y0 = groundY(ctx, x, d), rr = limb(0.07, d);
+  for (let k = 0; k < 7; k++) { const a = (k / 7) * 6.283; out(x + Math.cos(a) * 0.55, y0 + 0.1, -(d + Math.sin(a) * 0.4), 0.16, 0.11, 0.14, 0.4, 0.37, 0.33, 1, 0, 0, 0, 1, KIND.ROCK, MOVE.STILL); }
+  strut(out, x - 0.4, y0 + 0.08, -d, x + 0.35, y0 + 0.32, -(d + 0.1), rr, [0.2, 0.15, 0.11], 1, 1, KIND.OTHER);
+  strut(out, x + 0.4, y0 + 0.08, -(d - 0.1), x - 0.3, y0 + 0.3, -d, rr, [0.16, 0.12, 0.09], 1, 1, KIND.OTHER);
+  if (!on) return;
+  for (let k = 0; k < 7; k++) {
+    const t = k / 6, w = 0.3 * (1 - 0.75 * t), j = ((hashInts(seed, 77, k) & 255) / 255 - 0.5) * 0.22 * t;
+    out(x + j, y0 + 0.28 + t * 1.05, -(d - 0.02 * k), w, 0.2 + 0.08 * t, w, 1, 0.5 + 0.38 * (1 - t), 0.12 + 0.2 * (1 - t), 0.95, 0, 0, 0, 1, KIND.LIGHT, chorus(k));
+  }
+  out(x, y0 + 0.7, -(d + 0.1), 1.3, 1.2, 0.6, 1, 0.55, 0.2, 0.14, 0, 0, 0, 1, KIND.LIGHT);
+  glowOn(ctx, out, x, d - 0.4, 4.2, 2.2, [1, 0.62, 0.3], 0.22);
 }
 // The beat, split (see the biome object at the end of the file). Grove groups come in two pairs
 // that are never lit together (0 and 2, 1 and 3): every kind of thing takes a pair and each one of
@@ -478,6 +655,7 @@ function wheel(out, x, y, z, R, nx, nz, kind, tyre = [0.1, 0.09, 0.09], hub = [0
 // A shadow on the salt: a flat dark disc a little above the ground, thrown away from the sun.
 function shadowDisc(ctx, out, x, d, rx, rz, rng, k = 0.62, ang = 0) {
   const c = mul3(flatColor(ctx, ctx.x0 + x, d, rng, { noCells: true }), k);
+  if (VEIL > 0.3) return;                      // none on the water: the thing's image lies there
   const q = quatYaw(ang);
   out(x + rx * 0.25, groundY(ctx, x, d) + Math.min(0.25, lift(d) * 0.4), -(d + rz * 0.2), rx, 0.01, rz, c[0], c[1], c[2], 0.8, q[0], q[1], q[2], q[3], KIND.GROUND);
 }
@@ -493,12 +671,30 @@ const SHRUBS = [[0.4, 0.4, 0.28], [0.5, 0.49, 0.39], [0.52, 0.46, 0.34], [0.36, 
 function* shrub(ctx, out, x, d, w, h, rng, nSp, col, mv = 0) {
   const y0 = groundY(ctx, x, d);
   const sh = mul3(flatColor(ctx, ctx.x0 + x, d, rng, { noCells: true }), 0.7);
-  out(x + w * 0.4, y0 + lift(d) * 0.5, -(d + w * 0.15), w * 0.75, 0.005, w * 0.5, sh[0], sh[1], sh[2], 0.7, 0, 0, 0, 1, KIND.GROUND);
+  if (VEIL <= 0.3) out(x + w * 0.4, y0 + lift(d) * 0.5, -(d + w * 0.15), w * 0.75, 0.005, w * 0.5, sh[0], sh[1], sh[2], 0.7, 0, 0, 0, 1, KIND.GROUND);
   for (let i = 0; i < nSp; i++) {
     const a = rng() * 6.28, rr = nSp > 1 ? Math.sqrt(rng()) * w * 0.3 : 0;
     const c = shade(jitter(col, rng, 0.1), 0, 0.8, 0.5, 0.6, 0.5);
     const s = nSp > 1 ? w * 0.36 : w * 0.5;
     out(x + Math.cos(a) * rr, y0 + h * (0.35 + 0.3 * rng()) * (nSp > 1 ? 1 : 0.8), -(d + Math.sin(a) * rr * 0.6), s, h * 0.42, s * 0.85, c[0], c[1], c[2], 0.97, 0, 0, 0, 1, KIND.HEDGE, mv);
+  }
+  if (out.due()) yield;
+}
+
+// A tussock of the steppe's bunch grass: a dark heart at the root and a fan of thin blades leaning
+// out from it, the outer ones furthest, pale on the sunny side. (It was a shrub() of four to six
+// round splats: a soft straw ball.) The blades sway with the music (MOVE.SWAY), bending from the
+// root; far off there are fewer and thicker ones.
+function* tussock(ctx, out, x, d, w, h, rng, col) {
+  const y0 = groundY(ctx, x, d);
+  const sh = mul3(flatColor(ctx, ctx.x0 + x, d, rng, { noCells: true }), 0.7);
+  if (VEIL <= 0.3) out(x + w * 0.4, y0 + lift(d) * 0.5, -(d + w * 0.15), w * 0.7, 0.005, w * 0.45, sh[0], sh[1], sh[2], 0.7, 0, 0, 0, 1, KIND.GROUND);
+  out(x, y0 + h * 0.2, -d, w * 0.3, h * 0.22, w * 0.26, col[0] * 0.5, col[1] * 0.5, col[2] * 0.45, 1, 0, 0, 0, 1, KIND.HEDGE);
+  const nb = d < 32 ? 10 : d < 90 ? 7 : 4, rr = Math.max(0.03, 0.0011 * d) * (nb < 7 ? 1.5 : 1);
+  for (let i = 0; i < nb; i++) {
+    const lean = ((i + 0.5) / nb - 0.5) * 1.7 + (rng() - 0.5) * 0.25, len = h * (0.85 + 0.6 * rng()) * (1 - 0.25 * Math.abs(lean)), dz = (rng() - 0.5) * w * 0.4;
+    const c = mul3(col, (lean < 0 ? 1.1 : 0.82) * (0.9 + 0.2 * rng())), bx = x + Math.sin(lean) * w * 0.12;
+    swayStrut(out, bx, y0 + 0.04, -(d + dz), bx + Math.sin(lean) * len, y0 + Math.cos(lean) * len, -(d + dz), rr, c, 2, y0, KIND.HEDGE);
   }
   if (out.due()) yield;
 }
@@ -849,7 +1045,11 @@ export function* mesa(ctx, out, x, d, o = {}) {
       const ht = top(u);
       if (y > ht) continue;
       const c = colorAt(y, u, 0);
-      out(x + u, y0 + y, -(d + zs(y) + (rng() - 0.5) * p * 0.4), 2 * hw / nu * 0.62, rowH * 0.62, p * 0.25, c[0], c[1], c[2], 1, 0, 0, 0, 1, kind);
+      // (wide and low, so the strata stay lines; the last splat of a cliff row narrow, so the
+      // cliff's end is an edge and not a fade; a row under the top lower still, to stop at it)
+      const cliff = y >= hs, cw = 2 * hw / nu, end = cliff && (i === 0 || i === nu - 1);
+      const sy = cliff ? Math.min(rowH * 0.55, Math.max(rowH * 0.22, (ht - y) / 1.7)) : rowH * 0.62;
+      out(x + (end ? (i === 0 ? -1 : 1) * (hw - cw * 0.5) : u), y0 + y, -(d + zs(y) + (rng() - 0.5) * p * 0.4), end ? cw * 0.3 : cw * (cliff ? 0.78 : 0.62), sy, p * 0.25, c[0], c[1], c[2], 1, 0, 0, 0, 1, kind);
     }
     if (out.due()) yield;
   }
@@ -860,7 +1060,7 @@ export function* mesa(ctx, out, x, d, o = {}) {
       const u = -w / 2 + (i + 0.5) * w / nu;
       const ht = top(u);
       const c = colorAt(ht - rowH * 0.3, u, 0);
-      out(x + u, y0 + ht - rowH * 0.25, -d, w / nu * 0.62, rowH * 0.5, p * 0.25, c[0], c[1], c[2], 1, 0, 0, 0, 1, kind);
+      out(x + u, y0 + ht - rowH * 0.42, -d, w / nu * 0.7, rowH * 0.24, p * 0.25, c[0], c[1], c[2], 1, 0, 0, 0, 1, kind);
     }
   }
   // the two ends, seen at an angle as the train passes
@@ -1659,7 +1859,9 @@ function* flamingos(ctx, out, p, r, beat) {
   const Lx = 50 + 40 * r(), Ld = 10 + 6 * r();
   const dens = Math.min(1, Math.sqrt(out.density)), sp = Math.max(0.9, 0.014 * d) / dens;
   const brine = [0.68, 0.7, 0.74], pinkish = [0.76, 0.6, 0.64];
-  for (let u = -Lx / 2; u < Lx / 2; u += sp * 1.3) {
+  // (in the wild country's water they need no pool of their own, and a painted one would hide their images)
+  const inSheet = floodAmount(worldSeed(ctx), p.x, d) > 0.3;
+  for (let u = -Lx / 2; u < Lx / 2 && !inSheet; u += sp * 1.3) {
     const px = x + u;
     if (px < -2 || px > ctx.length + 2) continue;
     const half = Math.sqrt(Math.max(0, 1 - (2 * u / Lx) ** 2)) * Ld / 2;
@@ -1889,12 +2091,12 @@ function* camper(ctx, out, p, r, beat) {
   out = withMove(out, MOVE.STILL);   // trailer, awning and chairs: rigid (the people answer through beat)
   const x = p.x - ctx.x0, d = p.d, y0 = groundY(ctx, x, d), s = sOf(out, d, 0.7), kind = KIND.OTHER;
   const stripe = [[0.2, 0.45, 0.5], [0.62, 0.3, 0.14], [0.45, 0.2, 0.2], [0.2, 0.3, 0.5]][Math.floor(r() * 4)];
-  const body = [0.78, 0.76, 0.7], L = 6.5 + r(), W = 2.4, H = 2.4;
+  const body = [0.78, 0.76, 0.7], L = 6.5 + r(), W = 2.4, H = 2.4, on = lit(ctx);
   shadowDisc(ctx, out, x + 0.8, d + 0.8, L * 0.6, 1.6, r, 0.6);
   yield* box(out, x, y0 + 0.5, d, 1, 0, L, W, H, body, s, kind, r, {
     colorAt: (f, u, v, c) => {
       if (v > 0.55 && v < 0.85) return stripe;
-      if (f === 0 && v > 1.1 && v < 1.8 && ((u > 0.6 && u < 1.8) || (u > L - 2.2 && u < L - 0.7))) return GLASS;
+      if (f === 0 && v > 1.1 && v < 1.8 && ((u > 0.6 && u < 1.8) || (u > L - 2.2 && u < L - 0.7))) return on ? [1, 0.8, 0.5, true] : GLASS;
       if (f === 0 && u > 2.6 && u < 3.3 && v < 2.0) return mul3(c, 0.7);
       return c;
     },
@@ -1920,6 +2122,14 @@ function* camper(ctx, out, p, r, beat) {
     if (k === 0) person(beat, cx - 0.1, cy, cd, 1, 0, r, { pose: 'sit', seat: 0.46 });
   }
   person(beat, x + 1.8, groundY(ctx, x + 1.8, d - W / 2 - 3), d - W / 2 - 3, -1, 0.2, r, { hat: r() < 0.6 ? [0.7, 0.6, 0.4] : null });
+  // the camp after dark: a fire in front of the chairs, a lantern under the awning, the trailer's
+  // side and the ground in their light (by day the fire is a ring of stones and two logs)
+  campFire(ctx, out, x - 0.4, d - W / 2 - 4.4, on, p.seed);
+  if (on) {
+    yield* lamp(ctx, out, ax1 - 0.5, ey + 0.25, ad - aw * 0.5, [1, 0.84, 0.55], { size: 0.09, chase: false });
+    out(x, y0 + 0.5 + H * 0.45, -(d - W / 2 - 0.06), L * 0.42, H * 0.36, 0.05, 1, 0.74, 0.46, 0.2, 0, 0, 0, 1, KIND.LIGHT);
+    glowOn(ctx, out, x, d - W / 2 - 1.6, L * 0.5, 1.5, [1, 0.8, 0.5], 0.16);
+  }
   yield* car(out, x + L / 2 + 5.5, y0, d + 0.3, 1, r, s * 0.8, { pickup: true });
 }
 
@@ -2317,6 +2527,19 @@ function* fourByFour(out, x, y0, d, dir, r, s, o = {}) {
   yield* box(out, x - dir * 0.35, yb + 1.6, d, 1, 0, 2.7, 1.6, 0.5, tarp, s * 0.7, kind, r, { top: mul3(tarp, 1.1) });
   for (const wx of [-1.55, 1.5]) for (const side of [-1, 1]) wheel(out, x + wx, y0 + 0.42, -(d + side * (W / 2 + 0.02)), 0.42, 0, side < 0 ? 1 : -1, kind);
   wheel(out, x - dir * (L / 2 + 0.12), yb + 0.45, -d, 0.4, dir, 0, kind);
+  // after dark (o.lamps: the chunk's ctx): head lamps and their pool of light on the salt ahead,
+  // tail lamps, and the cabin's light through the glass
+  if (o.lamps) {
+    const fx = x + dir * (L / 2 + 0.03), bx = x - dir * (L / 2 + 0.03);
+    for (const side of [-0.62, 0.62]) {
+      out(fx, yb + 0.5, -(d + side), 0.09, 0.09, 0.09, 1, 0.97, 0.86, 1, 0, 0, 0, 1, KIND.LIGHT);
+      out(bx, yb + 0.52, -(d + side), 0.07, 0.06, 0.07, 1, 0.12, 0.08, 1, 0, 0, 0, 1, KIND.LIGHT);
+    }
+    out(fx + dir * 0.1, yb + 0.5, -(d - 0.62), 0.5, 0.4, 0.3, 1, 0.97, 0.86, 0.2, 0, 0, 0, 1, KIND.LIGHT);
+    out(x - dir * 0.35, yb + 1.2, -(d - W * 0.47), 1.2, 0.2, 0.05, 1, 0.86, 0.6, 0.55, 0, 0, 0, 1, KIND.LIGHT);
+    glowOn(o.lamps, out, x + dir * (L / 2 + 5), d, 4.5, 1.5, [1, 0.95, 0.82], 0.2);
+    glowOn(o.lamps, out, x + dir * (L / 2 + 12), d, 7, 2.2, [1, 0.95, 0.82], 0.1);
+  }
 }
 
 // A tour stop: four or five jeeps pulled up in a loose line where their tracks meet, and their
@@ -2336,7 +2559,7 @@ function* tourStop(ctx, out, p, r, beat) {
       for (const o of [-0.8, 0.8]) out(px, groundY(ctx, px, pd + o) + Math.min(0.3, lift(pd) * 0.45), -(pd + o), 1.4, 0.01, Math.max(0.2, 0.002 * pd), c[0], c[1], c[2], 0.9, q[0], q[1], q[2], q[3], KIND.GROUND);
       if (out.due()) yield;
     }
-    yield* fourByFour(out, jx, groundY(ctx, jx, jd), jd, dir, r, sOf(out, d, 0.7));
+    yield* fourByFour(out, jx, groundY(ctx, jx, jd), jd, dir, r, sOf(out, d, 0.7), { lamps: lit(ctx) && (hashInts(p.seed, 91, t) & 3) !== 0 ? ctx : null });
   }
   const np = 6 + Math.floor(r() * 7);
   for (let k = 0; k < np; k++) {
@@ -2355,7 +2578,7 @@ function* saltHotel(ctx, out, p, r, beat, bo) {
     const row = Math.floor(v / bh), col = Math.floor((u + (row % 2) * bw * 0.5) / bw);
     return mul3(c, 0.9 + 0.16 * ((hashInts(p.seed, row, col) & 255) / 255));
   };
-  const win = [0.22, 0.2, 0.18];
+  const win = [0.22, 0.2, 0.18], on = lit(ctx);
   yield* box(bo, x, y0, d, 1, 0, W, dep, H, SALT_W, s, KIND.BUILDING, r, {
     top: [0.7, 0.68, 0.64],
     colorAt: (f, u, v, c) => {
@@ -2363,7 +2586,7 @@ function* saltHotel(ctx, out, p, r, beat, bo) {
       if (f === 0) {
         const m = u % 4.2;
         if (Math.abs(u - W / 2) < 0.9 && v < 2.5) return [0.34, 0.24, 0.16];        // the door
-        if (m > 1.6 && m < 2.6 && v > 1.4 && v < 2.6) return win;
+        if (m > 1.6 && m < 2.6 && v > 1.4 && v < 2.6) return on && (hashInts(p.seed, 92, Math.floor(u / 4.2)) & 3) !== 0 ? [1, 0.8, 0.5, true] : win;
       }
       return brick(u, v, c);
     },
@@ -2374,6 +2597,18 @@ function* saltHotel(ctx, out, p, r, beat, bo) {
   for (let k = 0; k < nf; k++) {
     const fx = x - W / 2 + (k + 0.5) * (W / nf), fd = d - dep / 2 - 6, fc = FLAGS[Math.floor(r() * FLAGS.length)];
     flag2(out, fx, groundY(ctx, fx, fd) - 0.1, -fd, 6, fc[0], fc[1], fd);
+  }
+  // after dark: a string of lamps on a cord along the front, post to post (they chase at the
+  // music's tempo, being a row along the line), a lamp over the door, and their light on the salt
+  if (on) {
+    const ld = d - dep / 2 - 2.2, ly = y0 + 3.3, nl = Math.max(5, Math.round(W / 3.2)), rc = limb(0.015, d);
+    for (const px of [x - W / 2, x + W / 2]) strut(out, px, y0, -ld, px, ly + 0.25, -ld, limb(0.05, d), [0.4, 0.36, 0.3], 2, 1, KIND.OTHER);
+    strut(out, x - W / 2, ly + 0.22, -ld, x + W / 2, ly + 0.22, -ld, rc, [0.2, 0.2, 0.2], Math.max(4, Math.round(W / 4)), 1, KIND.WIRE);
+    for (let k = 0; k < nl; k++) { const lx = x - W / 2 + ((k + 0.5) / nl) * W; yield* lamp(ctx, out, lx, ly - 0.25 * Math.sin(((k + 0.5) / nl) * Math.PI) + 0.15, ld, [1, 0.82, 0.5], { size: 0.085 }); }
+    yield* lamp(ctx, out, x, y0 + 2.9, d - dep / 2 - 0.25, [1, 0.86, 0.6], { size: 0.1, chase: false });
+    glowOn(ctx, out, x, ld - 1.5, W * 0.5, 3.2, [1, 0.8, 0.5], 0.17);
+    // (and on the salt wall: a faint light splat lying on it, or the wall is black under its own lamps)
+    out(x, y0 + H * 0.5, -(d - dep / 2 - 0.08), W * 0.42, H * 0.4, 0.05, 1, 0.78, 0.5, 0.17, 0, 0, 0, 1, KIND.LIGHT);
   }
   const nj = 1 + Math.floor(r() * 3);
   for (let k = 0; k < nj; k++) { const jx = x + (r() - 0.5) * W, jd = d - dep / 2 - 10 - 3 * r(); yield* fourByFour(out, jx, groundY(ctx, jx, jd), jd, r() < 0.5 ? 1 : -1, r, sOf(out, jd, 0.7)); }
@@ -2718,6 +2953,7 @@ const dials = (ctx) => ctx.dials || {};
 const night = (ctx) => ctx.hour != null && (ctx.hour >= 19.5 || ctx.hour < 5.5);
 
 function* trackside(ctx, emit) {
+  ctx = levelled(ctx);
   const out = makeOut(ctx, emit, { zMargin: 1, detailK: 1.2 });
   const N = ctx.count;
   const wsd = worldSeed(ctx);
@@ -2748,7 +2984,7 @@ function* trackside(ctx, emit) {
       const r2 = worldRng(ctx, 18, i);
       for (let q = 0; q < 3; q++) {
         const d = 7.5 + 22 * r2(), wx = wx0 + r2() * 8, w = 0.5 + 0.7 * r2(), h = 0.45 + 0.6 * r2(), ci = Math.floor(r2() * 3);
-        if (r2() < wSt * 0.85) yield* shrub(ctx, out, wx - ctx.x0, d, w, h, r2, 4, STRAW[ci], gPair(ci, i + q));
+        if (r2() < wSt * 0.85) yield* tussock(ctx, out, wx - ctx.x0, d, w, h * 1.25, r2, STRAW[ci]);
       }
     }
     if (r() > (0.1 + 0.6 * dens) * (1 - 0.95 * wWh) + 0.6 * wSt) continue;
@@ -2757,7 +2993,8 @@ function* trackside(ctx, emit) {
     if (r() < 0.12) yield* tumbleweed(ctx, out, wx - ctx.x0, d, 0.4 + 0.3 * r(), r);
     else {
       const w = 0.9 + 1.3 * r(), h = 0.5 + 0.6 * r(), ci = Math.floor(r() * SHRUBS.length), straw = r() < 0.75 * wSt;
-      yield* shrub(ctx, out, wx - ctx.x0, d, straw ? w * 0.8 : w, straw ? h * 1.5 : h, r, 6, straw ? STRAW[ci % STRAW.length] : SHRUBS[ci], gPair(ci, i));
+      if (straw) yield* tussock(ctx, out, wx - ctx.x0, d, w * 0.8, h * 1.5, r, STRAW[ci % STRAW.length]);
+      else yield* shrub(ctx, out, wx - ctx.x0, d, w, h, r, 6, SHRUBS[ci], gPair(ci, i));
     }
   }
   // crust cracks
@@ -2765,6 +3002,8 @@ function* trackside(ctx, emit) {
   yield* cracks(ctx, out, { S: TIER_S[0], salt: 900, dLo: 6.5, dHi: 30 + 1 });
   out.limit = N * 0.85;
   yield* streaks(ctx, out, Math.round(N * 0.09));
+  // glints on the wild country's water
+  if (wildNear(wsd, ctx.x0, ctx.x0 + ctx.length)) yield* glints(ctx, out, Math.round(N * 0.012));
   // ground: ballast and cess (mostly below the window), then the flat
   const rest = out.left();
   yield* fillGround(ctx, out, {
@@ -2775,14 +3014,15 @@ function* trackside(ctx, emit) {
     n: Math.round(rest * 0.07), dNear: 4.6, dFar: 7.4, power: 0, cover: 4, slope: false, flat: 0.4,
     color: (wx, d, rng) => jitter(mix3([0.55, 0.5, 0.42], [0.62, 0.56, 0.46], noise2(wx / 3, d, wsd)), rng, 0.15),
   });
-  yield* fillGround(ctx, out, {
+  yield* fillGround(ctx, veilOut(out, 4.5), {
     dNear: 7.2, dFar: ctx.zFar + 1, power: 1.3, cover: 4.5, slope: false, maxR: 0.025,
     color: (wx, d, rng) => flatColor(ctx, wx, d, rng),
   });
 }
 
 function* near(ctx, emit) {
-  const out = makeOut(ctx, emit, { detailK: 1.2 });
+  ctx = levelled(ctx);
+  const out = mirrorOut(makeOut(ctx, emit, { detailK: 1.2 }), ctx, { low: true });
   const N = ctx.count;
   const dz = dials(ctx);
   const wsd = worldSeed(ctx);
@@ -2837,7 +3077,9 @@ function* near(ctx, emit) {
     const ci = Math.floor(rng() * SHRUBS.length);
     if (rng() < 0.75 * wSt) {
       const sz = 0.6 + 1.0 * rng(), sh = 0.6 + 0.7 * rng();
-      yield* shrub(ctx, out, x, d, sz, sh, rng, d < 90 ? 6 : d < 170 ? 3 : 1, STRAW[ci % STRAW.length], gPair(ci, hw(wx, d, 61)));
+      // (blades inside 170 m; further off a tussock is a speck and stays one)
+      if (d < 170) yield* tussock(ctx, out, x, d, sz, sh * 1.2, rng, STRAW[ci % STRAW.length]);
+      else yield* shrub(ctx, out, x, d, sz, sh, rng, 1, STRAW[ci % STRAW.length], gPair(ci, hw(wx, d, 61)));
       continue;
     }
     const sz = 0.7 + 1.5 * rng(), sh = 0.35 + 0.5 * rng();
@@ -2848,11 +3090,13 @@ function* near(ctx, emit) {
   // salt dust smoking off the flat in the windy stretches
   out.limit = N * 0.9;
   yield* saltDust(ctx, out, Math.max(4, Math.round(9 * Math.sqrt(out.density))));
-  yield* fillGround(ctx, out, { power: 1.4, cover: 3.2, slope: false, maxR: 0.03, color: (wx, d, rng) => flatColor(ctx, wx, d, rng) });
+  if (wildNear(wsd, ctx.x0, ctx.x0 + ctx.length)) yield* glints(ctx, out.raw || out, Math.round(N * 0.022));
+  yield* fillGround(ctx, veilOut(out, 3.2), { power: 1.4, cover: 3.2, slope: false, maxR: 0.03, color: (wx, d, rng) => flatColor(ctx, wx, d, rng) });
 }
 
 function* mid(ctx, emit) {
-  const out = makeOut(ctx, emit, { detailK: 1.5 });
+  ctx = levelled(ctx);
+  const out = mirrorOut(makeOut(ctx, emit, { detailK: 1.5 }), ctx);
   const N = ctx.count;
   const dz = dials(ctx);
   const wsd = worldSeed(ctx);
@@ -2870,17 +3114,20 @@ function* mid(ctx, emit) {
     const scaleK = d / 1500;
     // a main mesa
     const w = (120 + 260 * r()) * (0.5 + scaleK), h = (45 + 95 * r() * r()+ 30 * r()) * (0.7 + 0.7 * scaleK);
+    // (a mesa with an image in the wild country's water is drawn twice: each time on fewer splats,
+    // or the mesas would leave nothing for the places drawn after them)
+    const maxN = (out.seen && out.seen(wx, d) ? 3900 : 6000) * out.density;
     if (dz.topology > 0 && r() < dz.topology * 0.6) {
       // floating mesa: lifted well above the flat, scree hanging below
-      yield* mesa(ctx, out, wx - ctx.x0, d, { w: w * 0.7, h: h * 1.1, rng: r, seed: gseed, float: true, lift: 110 + 260 * r() * dz.topology, kind: KIND.SURREAL, tint: [0.62, 0.56, 0.62], tintAmt: 0.25 * smooth(500, 3000, d) });
+      yield* mesa(ctx, out, wx - ctx.x0, d, { w: w * 0.7, h: h * 1.1, rng: r, seed: gseed, maxN, float: true, lift: 110 + 260 * r() * dz.topology, kind: KIND.SURREAL, tint: [0.62, 0.56, 0.62], tintAmt: 0.25 * smooth(500, 3000, d) });
     } else {
-      yield* mesa(ctx, out, wx - ctx.x0, d, { w, h, rng: r, seed: gseed, tint: [0.62, 0.56, 0.62], tintAmt: 0.25 * smooth(500, 3000, d) });
+      yield* mesa(ctx, out, wx - ctx.x0, d, { w, h, rng: r, seed: gseed, maxN, tint: [0.62, 0.56, 0.62], tintAmt: 0.25 * smooth(500, 3000, d) });
     }
     // satellites: buttes and a spire or two
     const nb = Math.floor(r() * 4);
     for (let b = 0; b < nb; b++) {
       const bw = 30 + 70 * r(), bh = h * (0.5 + 0.8 * r());
-      yield* mesa(ctx, out, wx + (r() - 0.5) * 1000 - ctx.x0, d * (0.85 + 0.3 * r()), { w: bw, h: bh, dep: bw, rng: r, seed: Math.floor(r() * 1e6), skirt: 0.35, tint: [0.62, 0.56, 0.62], tintAmt: 0.25 * smooth(500, 3000, d) });
+      yield* mesa(ctx, out, wx + (r() - 0.5) * 1000 - ctx.x0, d * (0.85 + 0.3 * r()), { w: bw, h: bh, dep: bw, rng: r, seed: Math.floor(r() * 1e6), maxN, skirt: 0.35, tint: [0.62, 0.56, 0.62], tintAmt: 0.25 * smooth(500, 3000, d) });
     }
     void kind;
   }
@@ -2902,7 +3149,9 @@ function* mid(ctx, emit) {
     const d = 330 * Math.pow(6, r() * r()), wx = wx0 + r() * 600;
     const rx = 80 + 220 * r(), ry = 3 + 7 * r(), rz = 50 + 140 * r();
     const dune = mix3([0.7, 0.6, 0.45], [0.74, 0.7, 0.6], r());
+    out.gmin = LVL + 0.3;                      // a dune is ground, and has an image
     yield* dome(ctx, out, wx - ctx.x0, d, rx, ry, rz, r, dune, Math.max(20, Math.round(160 * Math.sqrt(out.density))));
+    out.gmin = Infinity;
   }
   // the highway: a pale line with its own pole line, at a world-fixed distance that wanders
   {
@@ -2937,7 +3186,7 @@ function* mid(ctx, emit) {
     out(x, groundY(ctx, x, d) + lift(d) * 0.3 + s * 0.2, -d, s * 1.6, s * 0.4, s, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.HEDGE, chorus(k & 7));
     if (out.due()) yield;
   }
-  yield* fillGround(ctx, out, { power: 1.3, cover: 3, maxR: 0.03, slope: false, color: (wx, d, rng) => flatColor(ctx, wx, d, rng) });
+  yield* fillGround(ctx, veilOut(out, 3), { power: 1.3, cover: 3, maxR: 0.03, slope: false, color: (wx, d, rng) => flatColor(ctx, wx, d, rng) });
 }
 
 // The monolith of the scale dial, as a slab with sides: kit monolith() is a single card, which
@@ -2950,7 +3199,8 @@ function* slab(ctx, out, x, d, o) {
 }
 
 function* far(ctx, emit) {
-  const out = makeOut(ctx, emit);
+  ctx = levelled(ctx);
+  const out = mirrorOut(makeOut(ctx, emit), ctx);
   const N = ctx.count;
   const dz = dials(ctx);
   const wsd = worldSeed(ctx);
@@ -2963,9 +3213,16 @@ function* far(ctx, emit) {
     { d: 10400, H: 1250, l1: 4200, lenv: 9500, gapLo: 0.4, gapHi: 0.56, salt: 3030, w: 0.28, cols: VIO.map((c) => mix3(c, [0.52, 0.52, 0.68], 0.35)) },
     { d: 13000, H: 1700, l1: 5600, lenv: 11000, gapLo: 0.42, gapHi: 0.58, salt: 3040, w: 0.22, cols: VIO.map((c) => mix3(c, [0.56, 0.58, 0.74], 0.5)) },
   ];
+  // (where the wild country's water is in reach, the sky's image first, and each layer of the
+  // range a second time as its image, coarser: both out of what the range had to itself)
+  if (out.wild) yield* skyMirror(ctx, out.raw);
   for (const L of layers) {
     // the further layers are drawn with their own budget share, scaled by this chunk's length share
-    yield* rangeWall(ctx, out, { ...L, n: Math.max(60, N * 0.6 * L.w) });
+    if (!out.wild) { yield* rangeWall(ctx, out, { ...L, n: Math.max(60, N * 0.6 * L.w) }); continue; }
+    out.mir = false;
+    yield* rangeWall(ctx, out, { ...L, n: Math.max(60, N * 0.4 * L.w) });
+    out.mir = true;
+    yield* rangeWall(ctx, out.img, { ...L, n: Math.max(40, N * 0.2 * L.w) });
   }
   // big mesas: flat tops, strata, long gaps between groups
   for (const { i, wx0 } of cellsAround(ctx, 4800, 1800)) {
@@ -2999,7 +3256,16 @@ function* far(ctx, emit) {
     }
   }
   // the ground out here: the pale flat and, past 5 km, the foothills the terrain raises
-  yield* fillGround(ctx, out, {
+  // (the foothills and the range's own ground have an image too: fewer, larger discs pay for it)
+  let imaged = 0;
+  if (out.wild) {
+    // (how much of the fill will be drawn twice: the fill's own spread of distances, sampled)
+    out.gmin = LVL + 30;
+    const sr = worldRng(ctx, 131, ctx.index);
+    for (let i = 0; i < 96; i++) if (ctx.terrain.height(ctx.x0 + sr() * ctx.length, ctx.zNear * Math.pow(ctx.zFar / ctx.zNear, (i + sr()) / 96)) > out.gmin) imaged++;
+  }
+  yield* fillGround(ctx, veilOut(out, 2.6), {
+    n: out.wild ? Math.round(out.left() / (1 + imaged / 96)) : undefined,
     power: 1.0, cover: 2.6, maxR: 0.03, slope: false,
     color: (wx, d, rng, x, y) => {
       let c = flatColor(ctx, wx, d, rng, { noCells: true });
@@ -3036,6 +3302,8 @@ export const saltflatBiome = {
   beatKinds: [],
   // a desert's beat is stronger: what answers is small against so much flat
   beatGain: 1.5,
+  // the ground the shows stand on: the terrain, levelled under the wild country's water
+  ground: (wx, d, terrain) => levelTerrain(terrain, worldSeed({ terrain })).height(wx, d),
   generators: { trackside, near, mid, far },
 };
 

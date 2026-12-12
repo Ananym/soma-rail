@@ -962,6 +962,21 @@ function* tubeHouse(ctx, out, hs, night) {
       if (r() < 0.4) out(x0 + 0.6 + r() * (w - 1.2), by + 0.45, zf + bd * 0.7, 0.32, 0.3, 0.25, 0.16, 0.4, 0.12, 1, 0, 0, 0, 1, KIND.TREE);
       if (r() < 0.3) { const c = pick(SHUTTER, r); out(x0 + w * (0.3 + 0.4 * r()), ry - 0.35, zf + bd * 0.8, 0.35, 0.3, 0.04, c[0] + 0.1, c[1] + 0.1, c[2] + 0.1, 1, 0, 0, 0, 1, KO, MOVE.FLAG); }
     }
+    // (from a generator of their own, so that everything drawn after keeps the look it had)
+    // the flag on a pole leaning out from the first balcony of one house in four, and a line of
+    // washing on the roof of one in three: both flutter (MOVE.FLAG)
+    const rf = makeRng(hs.seed ^ 0xf1a6), tr = Math.max(0.05, thin(hs.d) * 0.8);
+    if (hs.n > 1 && rf() < 0.25) {
+      const fx = x0 + w * (0.2 + 0.6 * rf()), by = y0 + FH + 1.0;
+      bar(out, fx, by, zf + bd, fx + 0.5, by + 2.6, zf + bd + 0.9, tr, [0.5, 0.42, 0.26], 4, K, STL);
+      flagVN(out, fx + 0.5, by + 2.6, zf + bd + 0.92, 0.85);
+    }
+    if (rf() < 0.33) {
+      const ly = y0 + H + 1.9, lz = zf - 1.0, nc = 4 + Math.floor(rf() * 3);
+      for (const px of [x0 + 0.4, x0 + w - 0.4]) bar(out, px, y0 + H, lz, px, ly, lz, tr, CONC_D, 3, K, STL);
+      bar(out, x0 + 0.4, ly, lz, x0 + w - 0.4, ly - 0.05, lz, tr * 0.6, [0.2, 0.2, 0.2], 5, K, STL);
+      for (let k = 0; k < nc; k++) { const c = pick(CLOTH, rf), cw2 = 0.24 + 0.14 * rf(), chh = 0.3 + 0.25 * rf(); out(x0 + 0.7 + (k + 0.5) * (w - 1.4) / nc, ly - 0.05 - chh, lz + 0.02, cw2, chh, 0.03, c[0] + 0.08, c[1] + 0.08, c[2] + 0.08, 1, 0, 0, 0, 1, KO, MOVE.FLAG); }
+    }
     if (out.due()) yield;
   }
   // the side walls: bare concrete, streaked
@@ -1405,10 +1420,37 @@ function* palm(ctx, out, x, d, opts = {}) {
   if (!areca && r() < 0.6) for (let k = 0; k < 3; k++) out(top[0] + (r() - 0.5) * 0.6, top[1] - 0.5, -(top[2] - 0.2), 0.17, 0.17, 0.17, 0.32, 0.36, 0.12, 1, 0, 0, 0, 1, kind);
   if (out.due()) yield;
 }
-// A broadleaf village tree: dark wet crown in lumps over a short trunk (kit broadleaf, own greens).
+// A broadleaf village tree: a short trunk, boughs, and a spreading crown of five to seven lumps,
+// each a dark heart inside a spray of small leaf strokes, lit above and in shade beneath (kit
+// broadleaf's round blobs made a soft green ball of it at 40 to 200 m). Small or far, kit broadleaf.
 function* villageTree(ctx, out, x, d, opts = {}) {
-  const r = opts.rng || ctx.rng, H = opts.height || 8 + 6 * r();
-  yield* kitBroadleaf(ctx, out, x, d, { height: H, crown: H * (0.7 + 0.3 * r()), color: mix3(LEAF.tree, LEAF.treeLit, r() * 0.6), trunk: LEAF.bark, rng: r, n: opts.n, y: opts.y });
+  const r = opts.rng || ctx.rng, H = opts.height || 8 + 6 * r(), Wc = H * (0.7 + 0.3 * r());
+  const col = mix3(LEAF.tree, LEAF.treeLit, r() * 0.6), kind = KIND.TREE;
+  const n = Math.max(4, Math.round(opts.n || treeSplats(out, d, Wc)));
+  if (n < 60) { yield* kitBroadleaf(ctx, out, x, d, { height: H, crown: Wc, color: col, trunk: LEAF.bark, rng: r, n, y: opts.y }); return; }
+  const y0 = opts.y != null ? opts.y : groundUnder(ctx, x, d) - 0.1;
+  const th = H * 0.4, tr = Math.max(0.17, H * 0.024, 0.0008 * d), fine = Math.max(0.07, detail(out, d, 1.0));
+  strut(out, x, y0, -d, x, y0 + th, -d, tr, LEAF.bark, 2, 1, kind);
+  out(x, y0 + 0.05, -d, Wc * 0.42, 0.03, Wc * 0.3, 0.05, 0.09, 0.05, 0.5, 0, 0, 0, 1, KIND.GROUND);   // its shade on the ground
+  const lumps = 5 + Math.floor(r() * 3), per = Math.max(4, Math.floor((n - 4) / lumps) - 2);
+  for (let i = 0; i < lumps; i++) {
+    const a = (i / lumps) * Math.PI * 2 + r(), ring = i === 0 ? 0 : Wc * 0.3 * (0.75 + 0.5 * r());
+    const lx = x + Math.cos(a) * ring, lz = d + Math.sin(a) * ring * 0.7, ly = y0 + H * (i === 0 ? 0.84 : 0.6 + 0.17 * r());
+    const lr = Wc * (i === 0 ? 0.27 : 0.2 + 0.07 * r()), lh = lr * 0.66;
+    strut(out, x, y0 + th * 0.92, -d, lx, ly - lh * 0.4, -lz, tr * 0.5, mul3(LEAF.bark, 0.8), 2, 1, kind);
+    out(lx, ly - lh * 0.12, -lz, lr * 0.5, lh * 0.5, lr * 0.5, col[0] * 0.4, col[1] * 0.4, col[2] * 0.4, 1, 0, 0, 0, 1, kind);
+    const lc = jitter(col, r, 0.1), sl = Math.max(fine * 1.3, lr * 0.15), sw = sl * 0.42;
+    for (let k = 0; k < per; k++) {
+      let ux = r() * 2 - 1, uy = r() * 2 - 1, uz = r() * 2 - 1;
+      const l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
+      if (uz < -0.2 && r() < 0.7) uz = -uz;
+      if (uy < -0.3 && r() < 0.6) uy = -uy;
+      const rad = 0.72 + 0.3 * r(), lt = (0.46 + 0.7 * Math.max(0, uy) + 0.1 * uz + (uy < -0.2 ? -0.12 : 0)) * (0.88 + 0.24 * r());
+      const q = quatXTo(ux * 0.7 + (r() - 0.5), -0.3 + (r() - 0.5) * 0.7, (r() - 0.5) * 0.8);
+      out(lx + ux * lr * rad, ly + uy * lh * rad, -lz + uz * lr * rad, sl * (0.8 + 0.5 * r()), sw, sw, lc[0] * lt, lc[1] * lt, lc[2] * lt, 0.96, q[0], q[1], q[2], q[3], kind);
+      if (out.due()) yield;
+    }
+  }
 }
 // A far tree: one soft lump on a dark foot (mid band, where a tree is a few pixels).
 function farTree(out, x, y, d, H, r, c = LEAF.tree) {
@@ -1945,12 +1987,15 @@ function person(out, f, r, o = {}) {
   else ell(out, f, -0.01, hy + 0.07 * hd, 0, 0.11 * hd, 0.07 * hd, 0.11 * hd, [0.08, 0.07, 0.07]);
   if (o.umbrella) {
     // the umbrella over the head: a shallow dome on a shaft
-    const sb = f.P(0.12, sy + 0.12, 0.05), st = f.P(0.1, hy + 0.55, 0.05);
+    const sb = f.P(0.12, sy + 0.12, 0.05), st = f.P(0.1, hy + 0.32, 0.05);
     lim(out, f, sb, st, 0.02, [0.2, 0.2, 0.2], 1);
     const ub = o.ub || 1;
-    ell(out, f, 0.08, hy + 0.5, 0, 0.62 * ub, 0.13 * Math.sqrt(ub), 0.62 * ub, mul3(o.umbrella, 0.8));
-    ell(out, f, 0.08, hy + 0.5 + 0.12 * Math.sqrt(ub), 0, 0.4 * ub, 0.12 * Math.sqrt(ub), 0.4 * ub, o.umbrella);
-    lim(out, f, f.P(0.08, hy + 0.62 + 0.2 * Math.sqrt(ub), 0), f.P(0.08, hy + 0.8 + 0.2 * Math.sqrt(ub), 0), 0.02, [0.2, 0.2, 0.2], 1);
+    // (a dome of six gores round a crown, dark beneath: two discs the umbrella's own size were a soft ball)
+    const uh = Math.sqrt(ub), um = [Math.max(o.umbrella[0], 0.2), Math.max(o.umbrella[1], 0.2), Math.max(o.umbrella[2], 0.22)];
+    ell(out, f, 0.08, hy + 0.25, 0, 0.5 * ub, 0.03, 0.5 * ub, mul3(um, 0.4));
+    for (let g = 0; g < 6; g++) { const a = g * Math.PI / 3 + 0.5; ell(out, f, 0.08 + Math.cos(a) * 0.4 * ub, hy + 0.3, Math.sin(a) * 0.4 * ub, 0.24 * ub, 0.05 * uh, 0.24 * ub, mul3(um, g % 2 ? 0.78 : 1)); }
+    ell(out, f, 0.08, hy + 0.3 + 0.12 * uh, 0, 0.3 * ub, 0.07 * uh, 0.3 * ub, mul3(um, 1.15));
+    lim(out, f, f.P(0.08, hy + 0.38 + 0.14 * uh, 0), f.P(0.08, hy + 0.5 + 0.14 * uh, 0), 0.02, [0.2, 0.2, 0.2], 1);
   }
 }
 // A person in chunk-local x at distance d, standing on y, facing yaw, at the usual scale.
@@ -2019,103 +2064,213 @@ function duck(out, f, c) {
   ell(out, f, 0.28, 0.25, 0, 0.05, 0.022, 0.035, [0.78, 0.5, 0.12]);
 }
 
-// A moped and its rider in a poncho that covers rider and handlebars, sometimes a passenger behind
-// (a second poncho) or a child in front, a load strapped behind; the headlamp always lit in the
-// rain. f.move is MOVE.RIDE on the road (or STILL when parked).
-function moped(out, f, r, o = {}) {
-  const pc = o.poncho || pick(PONCHO, r), body = pick([[0.7, 0.7, 0.68], [0.12, 0.12, 0.14], [0.6, 0.12, 0.1], [0.2, 0.3, 0.5], [0.74, 0.62, 0.3]], r);
-  const tyre = [0.07, 0.07, 0.07];
-  ell(out, f, -0.62, 0.3, 0, 0.3, 0.3, 0.06, tyre);
-  ell(out, f, 0.58, 0.3, 0, 0.29, 0.29, 0.06, tyre);
-  ell(out, f, -0.35, 0.58, 0, 0.42, 0.22, 0.2, body);                  // the body under the seat
-  ell(out, f, 0.1, 0.36, 0, 0.32, 0.08, 0.17, mul3(body, 0.6));         // the footboard
-  ell(out, f, 0.45, 0.78, 0, 0.1, 0.36, 0.2, body, 0.2);               // the leg shield
-  lim(out, f, f.P(0.52, 0.5, 0), f.P(0.62, 0.3, 0), 0.04, [0.3, 0.3, 0.3], 1);
-  lim(out, f, f.P(0.52, 1.12, -0.32), f.P(0.52, 1.12, 0.32), 0.03, [0.15, 0.15, 0.15], 1);   // handlebars
-  // the lamps (lights)
-  const hp = f.P(0.62, 0.95, 0), tp = f.P(-0.95, 0.66, 0);
-  if (!o.parked) out(hp[0], hp[1], hp[2], 0.1 * f.k, 0.08 * f.k, 0.1 * f.k, 1, 0.95, 0.78, 1, 0, 0, 0, 1, KIND.LIGHT, f.move);
-  if (!o.parked) out(tp[0], tp[1], tp[2], 0.06 * f.k, 0.05 * f.k, 0.08 * f.k, 1, 0.12, 0.08, 1, 0, 0, 0, 1, KIND.LIGHT, f.move);
-  if (o.parked) { ell(out, f, -0.3, 0.86, 0, 0.36, 0.08, 0.16, [0.12, 0.1, 0.1]); return; }   // the seat, nobody on it
-  // the rider: legs down to the footboard, then the poncho over everything to the handlebars
-  const trous = [0.14, 0.14, 0.18], skin = pick(SKIN, r);
-  for (const v of [-0.13, 0.13]) { lim(out, f, f.P(-0.25, 0.86, v), f.P(0.12, 0.72, v * 1.2), 0.07, trous); lim(out, f, f.P(0.12, 0.72, v * 1.2), f.P(0.16, 0.4, v * 1.2), 0.06, trous); }
-  // the poncho: a tent from the shoulders, stretched forward over the handlebars and falling
-  // behind over the seat, the rider's shape inside it
-  ell(out, f, -0.18, 1.3, 0, 0.17, 0.3, 0.2, mul3(pc, 0.85));                 // the body within
-  ell(out, f, 0.22, 1.24, 0, 0.46, 0.06, 0.36, pc, -0.55);                    // the front, to the bars
-  ell(out, f, -0.48, 1.12, 0, 0.42, 0.06, 0.34, mul3(pc, 0.92), 0.85);        // the back, over the seat
-  ell(out, f, -0.1, 0.86, 0, 0.5, 0.18, 0.4, mul3(pc, 0.95));                 // the hem round the knees
-  ell(out, f, -0.16, 1.5, 0, 0.16, 0.12, 0.22, pc);                           // the shoulders
-  ell(out, f, -0.16, 1.7, 0, 0.11, 0.12, 0.11, skin);
-  if (r() < 0.55) ell(out, f, -0.18, 1.79, 0, 0.14, 0.1, 0.14, pick([[0.8, 0.76, 0.7], [0.12, 0.3, 0.7], [0.7, 0.12, 0.1], [0.14, 0.14, 0.14]], r));   // helmet
-  else ell(out, f, -0.2, 1.75, 0, 0.14, 0.12, 0.14, mul3(pc, 0.86));                                                                                   // the hood
-  if (o.pillion) {
-    const p2 = pick(PONCHO, r);
-    ell(out, f, -0.66, 1.2, 0, 0.16, 0.3, 0.2, p2);
-    ell(out, f, -0.82, 1.05, 0, 0.32, 0.06, 0.32, mul3(p2, 0.92), 1.0);
-    ell(out, f, -0.66, 0.88, 0, 0.36, 0.16, 0.36, mul3(p2, 0.95));
-    ell(out, f, -0.64, 1.66, 0, 0.11, 0.12, 0.11, skin);
-    if (r() < 0.5) nonLa(out, f, -0.6, 1.76);
-    else ell(out, f, -0.62, 1.79, 0, 0.14, 0.1, 0.14, mul3(p2, 0.86));
-  } else if (o.load) {
-    const c = pick([[0.3, 0.5, 0.2], [0.74, 0.64, 0.32], [0.7, 0.7, 0.66], [0.2, 0.4, 0.66]], r);
-    ell(out, f, -0.82, 0.96, 0, 0.32, 0.26, 0.38, c);
-    ell(out, f, -0.82, 1.3, 0, 0.26, 0.14, 0.32, mul3(c, 0.88));
+// A piece with its own opacity: a shadow on the wet road, spray, a wake (the frame's motion class).
+function ello(out, f, u, h, v, ru, rh, rv, c, o, kind = KIND.GROUND) {
+  const p = f.P(u, h, v), q = quatXTo(f.ca, 0, -f.sa);
+  out(p[0], p[1], p[2], ru * f.k, rh * f.k, rv * f.k, c[0], c[1], c[2], o, q[0], q[1], q[2], q[3], kind, f.move);
+}
+// A wheel seen from the side: a ring of six dark pieces lying along the tyre round a pale hub (one
+// disc the wheel's own size is a dark ball twice as big as the wheel).
+const TYRE = [0.06, 0.06, 0.065];
+function wheel(out, f, u, h, v, R) {
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + 0.4; ell(out, f, u + Math.cos(a) * R * 0.78, h + Math.sin(a) * R * 0.78, v, R * 0.34, R * 0.17, 0.05, TYRE, a + Math.PI / 2); }
+  ell(out, f, u, h, v, R * 0.2, R * 0.2, 0.04, [0.46, 0.46, 0.45]);
+}
+// A flat sheet of nu by nv small pieces in a figure's frame, for the faces of a box: 'side' stands
+// along the heading at v = w (a is u, b is h), 'top' lies at h = w (a is u, b is v), 'end' stands
+// across the heading at u = w (a is v, b is h). colAt(i, j) gives a piece's colour, or null for none.
+function sheet(out, f, face, a0, a1, b0, b1, w, nu, nv, colAt, kind = KO) {
+  const da = (a1 - a0) / nu, db = (b1 - b0) / nv, ra = Math.abs(da) * 0.62, rb = Math.abs(db) * 0.62, t = 0.035;
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+    const c = colAt(i, j);
+    if (!c) continue;
+    const a = a0 + (i + 0.5) * da, b = b0 + (j + 0.5) * db;
+    if (face === 'side') ell(out, f, a, b, w, ra, rb, t, c, 0, kind);
+    else if (face === 'top') ell(out, f, a, w, b, ra, t, rb, c, 0, kind);
+    else ell(out, f, w, b, a, t, rb, ra, c, 0, kind);
   }
 }
-// A box on wheels heading along the line: a small truck (a blue cab, a load under a green tarp),
-// or a bus (cream with a band, dark windows, lit within when it is dark). Lamps lit.
+// Which side of a figure the line sees: -1 its right (heading with the train), +1 its left.
+const seenSide = (f) => (f.ca >= 0 ? -1 : 1);
+
+// A moped and its rider in a poncho that covers rider and handlebars, sometimes a passenger behind
+// (a second poncho) or a child in front, a load strapped behind; the headlamp always lit in the
+// rain. f.move is MOVE.RIDE on the road (or STILL when parked). Every piece is a good deal smaller
+// than the part it draws (a splat shows to twice its radius: at their own size the parts ran
+// together into one soft balloon), lit above and dark beneath; under it a shadow on the wet
+// road, and, when it is ridden, the lamp's streak on the road ahead and spray off the back wheel.
+function moped(out, f, r, o = {}) {
+  const pc = o.poncho || pick(PONCHO, r), body = pick([[0.7, 0.7, 0.68], [0.12, 0.12, 0.14], [0.6, 0.12, 0.1], [0.2, 0.3, 0.5], [0.74, 0.62, 0.3]], r);
+  ello(out, f, -0.02, 0.03, 0, 0.95, 0.02, 0.26, [0.03, 0.03, 0.04], 0.6);
+  wheel(out, f, -0.62, 0.3, 0, 0.3);
+  wheel(out, f, 0.6, 0.3, 0, 0.3);
+  ell(out, f, -0.42, 0.6, 0, 0.27, 0.12, 0.14, body);                          // the body under the seat
+  ell(out, f, -0.46, 0.47, 0, 0.26, 0.045, 0.12, mul3(body, 0.5));              // its underside, in shade
+  ell(out, f, -0.76, 0.74, 0, 0.17, 0.05, 0.1, mul3(body, 1.12), 0.3);          // the tail, catching the light
+  ell(out, f, 0.1, 0.36, 0, 0.22, 0.04, 0.15, mul3(body, 0.55));                // the footboard
+  ell(out, f, 0.4, 0.7, 0, 0.045, 0.24, 0.17, body, 0.22);                      // the leg shield
+  ell(out, f, 0.5, 1.0, 0, 0.075, 0.09, 0.11, mul3(body, 1.1));                 // the headlamp's pod
+  lim(out, f, f.P(0.5, 0.92, 0), f.P(0.6, 0.3, 0), 0.035, [0.34, 0.34, 0.35], 2);
+  ell(out, f, 0.6, 0.58, 0, 0.2, 0.035, 0.07, mul3(body, 0.85), -0.1);          // the front mudguard
+  lim(out, f, f.P(0.5, 1.12, -0.3), f.P(0.5, 1.12, 0.3), 0.028, [0.12, 0.12, 0.13], 1);   // handlebars
+  // the lamps (lights)
+  const hp = f.P(0.6, 0.98, 0), tp = f.P(-0.95, 0.7, 0);
+  if (!o.parked) out(hp[0], hp[1], hp[2], 0.08 * f.k, 0.07 * f.k, 0.08 * f.k, 1, 0.95, 0.78, 1, 0, 0, 0, 1, KIND.LIGHT, f.move);
+  if (!o.parked) out(tp[0], tp[1], tp[2], 0.05 * f.k, 0.045 * f.k, 0.07 * f.k, 1, 0.12, 0.08, 1, 0, 0, 0, 1, KIND.LIGHT, f.move);
+  if (o.parked) { ell(out, f, -0.3, 0.8, 0, 0.3, 0.045, 0.13, [0.1, 0.09, 0.09]); return; }   // the seat, nobody on it
+  // the headlamp's streak on the wet road ahead, and the spray the back wheel throws up
+  const q = quatXTo(f.ca, 0, -f.sa), sp = f.P(1.75, 0.03, 0);
+  if (!o.aboard) out(sp[0], sp[1], sp[2], 0.62 * f.k, 0.012, 0.1 * f.k, 1, 0.92, 0.7, 0.5, q[0], q[1], q[2], q[3], KIND.LIGHT, f.move);
+  if (!o.aboard) for (let j = 0; j < 3; j++) ello(out, f, -1.02 - 0.42 * j, 0.16 + 0.11 * j, 0, 0.2 + 0.1 * j, 0.07 + 0.05 * j, 0.14 + 0.05 * j, [0.72, 0.74, 0.76], 0.3 - 0.08 * j, KO);
+  // the rider: legs down to the footboard, then the poncho over everything to the handlebars: the
+  // rider's own shape inside it, a sheet drawn forward to the bars, a flap behind over the seat,
+  // the hem hanging in shade round the knees
+  const trous = [0.13, 0.13, 0.17], skin = pick(SKIN, r), hi = mul3(pc, 1.1), lo = mul3(pc, 0.66);
+  for (const v of [-0.13, 0.13]) { lim(out, f, f.P(-0.25, 0.84, v), f.P(0.12, 0.7, v * 1.2), 0.06, trous); lim(out, f, f.P(0.12, 0.7, v * 1.2), f.P(0.16, 0.4, v * 1.2), 0.05, trous); }
+  ell(out, f, -0.06, 0.9, 0, 0.3, 0.085, 0.29, lo);                             // the hem
+  ell(out, f, -0.2, 1.2, 0, 0.14, 0.24, 0.19, mul3(pc, 0.86));                  // the body within
+  ell(out, f, 0.06, 1.26, 0, 0.17, 0.04, 0.26, pc, -0.5);                       // the front, to the bars
+  ell(out, f, 0.32, 1.1, 0, 0.16, 0.04, 0.29, hi, -0.5);
+  ell(out, f, -0.5, 1.02, 0, 0.2, 0.04, 0.25, mul3(pc, 0.8), 0.9);              // the back, over the seat
+  ell(out, f, -0.2, 1.46, 0, 0.12, 0.07, 0.2, hi);                              // the shoulders
+  ell(out, f, -0.17, 1.66, 0, 0.09, 0.1, 0.09, skin);
+  if (r() < 0.55) {                                                              // a helmet, a dark strip of visor
+    const hc = pick([[0.8, 0.76, 0.7], [0.12, 0.3, 0.7], [0.7, 0.12, 0.1], [0.14, 0.14, 0.14]], r);
+    ell(out, f, -0.19, 1.74, 0, 0.115, 0.075, 0.115, hc);
+    ell(out, f, -0.2, 1.8, 0, 0.07, 0.03, 0.08, mul3(hc, 1.2));
+  } else { ell(out, f, -0.21, 1.72, 0, 0.115, 0.1, 0.12, mul3(pc, 0.84)); ell(out, f, -0.21, 1.79, 0, 0.08, 0.035, 0.09, hi); }   // the hood
+  if (o.pillion) {
+    const p2 = pick(PONCHO, r);
+    ell(out, f, -0.66, 0.9, 0, 0.24, 0.08, 0.27, mul3(p2, 0.66));
+    ell(out, f, -0.66, 1.18, 0, 0.13, 0.24, 0.18, mul3(p2, 0.88));
+    ell(out, f, -0.84, 1.04, 0, 0.18, 0.04, 0.24, mul3(p2, 0.8), 1.0);
+    ell(out, f, -0.66, 1.44, 0, 0.11, 0.065, 0.19, mul3(p2, 1.1));
+    ell(out, f, -0.64, 1.63, 0, 0.09, 0.1, 0.09, skin);
+    if (r() < 0.5) nonLa(out, f, -0.6, 1.72);
+    else ell(out, f, -0.63, 1.71, 0, 0.11, 0.08, 0.115, mul3(p2, 0.86));
+  } else if (o.load) {
+    // a load strapped behind: a sack or a crate, lit on top
+    const c = pick([[0.3, 0.5, 0.2], [0.74, 0.64, 0.32], [0.7, 0.7, 0.66], [0.2, 0.4, 0.66]], r);
+    ell(out, f, -0.84, 1.0, 0, 0.2, 0.17, 0.27, mul3(c, 0.8));
+    ell(out, f, -0.84, 1.2, 0, 0.19, 0.06, 0.26, mul3(c, 1.12));
+    ell(out, f, -0.84, 0.86, 0, 0.2, 0.04, 0.26, mul3(c, 0.5));
+  }
+}
+// A box on wheels heading along the line: a small truck (a cab with its windscreen, a load under
+// a tarpaulin), or a bus (cream with a band, a row of dark windows between pillars, lit within
+// when it is dark). Faces of small pieces (sheet()), the side the line sees, the roof and both
+// ends; a shadow on the road; lamps lit, with their streak on the wet road.
 function vehicle(out, f, r, type, night) {
-  const tyre = [0.07, 0.07, 0.07], K = KO;
+  const K = KO, vs = seenSide(f), q = quatXTo(f.ca, 0, -f.sa);
+  const lampsAt = (u, h, v0, tail) => {
+    for (const v of [-v0, v0]) {
+      const p = f.P(u, h, v), t = f.P(tail, h * 0.9, v);
+      out(p[0], p[1], p[2], 0.12 * f.k, 0.1 * f.k, 0.12 * f.k, 1, 0.95, 0.8, 1, 0, 0, 0, 1, KIND.LIGHT, f.move);
+      out(t[0], t[1], t[2], 0.08 * f.k, 0.07 * f.k, 0.1 * f.k, 1, 0.12, 0.08, 1, 0, 0, 0, 1, KIND.LIGHT, f.move);
+    }
+    const s = f.P(u + 2.2, 0.03, 0);
+    out(s[0], s[1], s[2], 1.3 * f.k, 0.012, 0.5 * f.k, 1, 0.92, 0.7, 0.4, q[0], q[1], q[2], q[3], KIND.LIGHT, f.move);
+  };
   if (type === 'bus') {
     const col = pick([[0.78, 0.76, 0.7], [0.8, 0.62, 0.12], [0.2, 0.46, 0.66]], r), band = pick([[0.62, 0.14, 0.12], [0.16, 0.3, 0.56], [0.2, 0.5, 0.3]], r);
-    for (const u of [-3.2, 2.6]) for (const v of [-1.05, 1.05]) ell(out, f, u, 0.5, v, 0.5, 0.5, 0.15, tyre);
-    for (let k = 0; k < 5; k++) ell(out, f, -4 + k * 2, 1.45, 0, 1.15, 0.85, 1.15, col, 0, K);
-    for (let k = 0; k < 5; k++) ell(out, f, -4 + k * 2, 2.55, 0, 1.1, 0.42, 1.12, night ? [0.2, 0.18, 0.14] : [0.14, 0.15, 0.17], 0, K);
-    if (night) for (let k = 0; k < 5; k++) { const p = f.P(-4 + k * 2, 2.55, 1.16); out(p[0], p[1], p[2], 0.7 * f.k, 0.3 * f.k, 0.05, 1, 0.86, 0.6, 1, 0, 0, 0, 1, KIND.LIGHT, f.move); }
-    for (let k = 0; k < 5; k++) ell(out, f, -4 + k * 2, 3.15, 0, 1.15, 0.2, 1.15, col, 0, K);
-    for (let k = 0; k < 5; k++) ell(out, f, -4 + k * 2, 1.85, 1.17, 1.0, 0.12, 0.05, band, 0, K);
-    for (const v of [-0.8, 0.8]) { const p = f.P(5.05, 1.2, v); out(p[0], p[1], p[2], 0.14 * f.k, 0.12 * f.k, 0.14 * f.k, 1, 0.95, 0.8, 1, 0, 0, 0, 1, KIND.LIGHT, f.move); }
+    const glass = [0.1, 0.11, 0.13], u0 = -4.7, u1 = 4.7, w = 1.15, NU = 16;
+    ello(out, f, 0, 0.03, 0, 4.9, 0.02, 1.25, [0.03, 0.03, 0.04], 0.6);
+    for (const u of [-2.9, 3.0]) wheel(out, f, u, 0.5, vs * (w + 0.03), 0.5);
+    // the side: skirt, panel, band, windows between pillars (the door at the front), the roof's edge
+    const rows = [[0.45, 0.95, 0, 1], [0.95, 1.58, 1, 2], [1.58, 1.9, 2, 1], [1.9, 2.7, 3, 2], [2.7, 3.1, 4, 1]];
+    for (const [h0, h1, kind, nv] of rows) {
+      sheet(out, f, 'side', u0, u1, h0, h1, vs * w, NU, nv, (i) => {
+        if (kind === 0) return (i === 2 || i === 3 || i === 12 || i === 13) ? null : mul3(col, 0.5);
+        if (kind === 2) return band;
+        if (kind === 3) return i === NU - 1 ? mul3(col, 0.9) : i % 3 === 2 ? mul3(col, 0.82) : glass;
+        if (kind === 1 && i === NU - 2) return glass;                    // the door's lower pane
+        return mul3(col, kind === 4 ? 1.06 : 0.9);
+      }, K);
+    }
+    if (night) for (let i = 0; i < NU - 1; i++) { if (i % 3 === 2) continue; const p = f.P(u0 + (i + 0.5) * (u1 - u0) / NU, 2.28, vs * (w + 0.02)); out(p[0], p[1], p[2], 0.26 * f.k, 0.3 * f.k, 0.04, 1, 0.86, 0.6, 1, q[0], q[1], q[2], q[3], KIND.LIGHT, f.move); }
+    sheet(out, f, 'top', u0, u1, -w, w, 3.12, 10, 2, (i) => mul3(col, i % 4 === 1 ? 0.92 : 1.08), K);
+    for (const u of [u0, u1]) sheet(out, f, 'end', -w, w, 0.5, 3.1, u, 3, 4, (i, j) => (j === 2 ? glass : j === 1 && u === u0 ? band : mul3(col, 0.74)), K);
+    lampsAt(u1 + 0.05, 1.1, 0.8, u0 - 0.05);
     return;
   }
   const cab = pick([[0.16, 0.3, 0.62], [0.76, 0.74, 0.7], [0.12, 0.42, 0.3]], r), tarp = pick([[0.2, 0.42, 0.22], [0.16, 0.3, 0.6], [0.66, 0.2, 0.14]], r);
-  for (const u of [-1.4, 1.5]) for (const v of [-0.8, 0.8]) ell(out, f, u, 0.42, v, 0.42, 0.42, 0.13, tyre);
-  ell(out, f, 1.75, 1.35, 0, 0.62, 0.72, 0.85, cab, 0, K);
-  ell(out, f, 1.85, 1.6, 0, 0.4, 0.3, 0.8, [0.12, 0.13, 0.15], 0, K);
-  ell(out, f, -0.7, 1.5, 0, 1.75, 0.8, 0.92, tarp, 0, K);
-  ell(out, f, -0.7, 0.75, 0, 1.75, 0.12, 0.85, [0.2, 0.2, 0.2], 0, K);
-  for (const v of [-0.6, 0.6]) { const p = f.P(2.4, 1.0, v); out(p[0], p[1], p[2], 0.12 * f.k, 0.1 * f.k, 0.12 * f.k, 1, 0.95, 0.8, 1, 0, 0, 0, 1, KIND.LIGHT, f.move); }
+  const glass = [0.1, 0.11, 0.13], w = 0.9;
+  ello(out, f, 0, 0.03, 0, 2.7, 0.02, 1.0, [0.03, 0.03, 0.04], 0.6);
+  for (const u of [-1.5, 1.7]) wheel(out, f, u, 0.42, vs * (w + 0.03), 0.42);
+  // the cab: door and window on the side, the windscreen across the front, a roof
+  sheet(out, f, 'side', 1.1, 2.5, 0.55, 2.05, vs * w, 3, 3, (i, j) => (j === 2 && i > 0 ? glass : mul3(cab, j === 0 ? 0.7 : 0.92)), K);
+  sheet(out, f, 'end', -w, w, 0.55, 2.05, 2.5, 3, 3, (i, j) => (j === 2 ? glass : mul3(cab, j === 0 ? 0.5 : 0.74)), K);
+  sheet(out, f, 'top', 1.1, 2.5, -w, w, 2.07, 2, 2, () => mul3(cab, 1.1), K);
+  // the bed: a dark frame, the tarpaulin's side in shade below its lit top, roped down
+  sheet(out, f, 'side', -2.6, 1.0, 0.75, 1.05, vs * w, 7, 1, () => [0.16, 0.16, 0.17], K);
+  sheet(out, f, 'side', -2.6, 1.0, 1.05, 2.15, vs * w, 7, 2, (i, j) => mul3(tarp, (j ? 0.95 : 0.74) * (i % 3 === 1 ? 0.86 : 1)), K);
+  sheet(out, f, 'top', -2.6, 1.0, -w, w, 2.22, 6, 2, (i) => mul3(tarp, i % 3 === 1 ? 1.02 : 1.2), K);
+  sheet(out, f, 'end', -w, w, 0.75, 2.15, -2.6, 3, 3, (i, j) => mul3(tarp, j === 0 ? 0.3 : 0.62), K);
+  lampsAt(2.52, 0.95, 0.62, -2.62);
 }
-// A sampan: a narrow dark hull with a raised bow and stern, a curved cane hood amidships, the
-// rower standing at the stern in a conical hat; or a fisherman casting a net.
+// A sampan: a narrow hull with a raised bow and stern, built of short pieces along its sheer (one
+// ellipsoid the hull's length was a dark smear on the brown water), painted along the gunwale in
+// the faded blue, green or red of the river's boats and pale within, so that it stands off the
+// flood; a curved cane hood amidships, lit along its ridge, or a load of produce; the rower
+// standing at the stern in a conical hat; its shade on the water and a pale wake astern.
+const BOATPAINT = [[0.14, 0.44, 0.56], [0.12, 0.34, 0.62], [0.62, 0.18, 0.12], [0.16, 0.46, 0.34], [0.7, 0.66, 0.56]];
 function sampan(out, f, r, night) {
-  const hull = [0.2, 0.15, 0.1], len = 3.4;
-  ell(out, f, 0, 0.2, 0, len, 0.22, 0.55, hull);
-  ell(out, f, len * 0.92, 0.42, 0, 0.5, 0.2, 0.28, hull, 0.5);
-  ell(out, f, -len * 0.92, 0.36, 0, 0.45, 0.16, 0.26, hull, -0.4);
-  ell(out, f, 0, 0.4, 0, len * 0.9, 0.05, 0.5, [0.34, 0.27, 0.18]);
-  if (r() < 0.6) ell(out, f, 0.2, 0.85, 0, 0.9, 0.48, 0.58, [0.44, 0.36, 0.22]);
-  const pf = sub(f, -len * 0.7, 0, f.k, 0, 0.3);
+  const hull = [0.1, 0.085, 0.075], paint = pick(BOATPAINT, r), len = 3.4, N = 11;
+  const sheer = (t) => 0.2 + 0.6 * Math.pow(Math.abs(t), 2.6), beam = (t) => 0.52 * (1 - 0.72 * Math.pow(Math.abs(t), 2.4));
+  ello(out, f, 0, -0.2, 0, len * 0.95, 0.02, 0.85, [0.1, 0.085, 0.07], 0.6);                     // its shade on the water
+  for (let k = 1; k <= 3; k++) for (const sg of [-1, 1]) ello(out, f, -len * (1.0 + 0.42 * k), -0.2, sg * 0.34 * k, len * 0.3, 0.015, 0.09, [0.72, 0.7, 0.64], 0.62 - 0.12 * k);   // the wake
+  for (let i = 0; i < N; i++) {
+    const t = (i + 0.5) / N * 2 - 1, u = t * len, h = sheer(t), b = beam(t), pitch = Math.atan(0.6 * 2.6 * Math.pow(Math.abs(t), 1.6) * Math.sign(t) / len);
+    ell(out, f, u, h - 0.1, 0, len / N * 1.25, 0.15, b, hull, pitch);
+    ell(out, f, u, h + 0.07, 0, len / N * 1.25, 0.055, b * 1.04, paint, pitch);                 // the painted strake
+    if (Math.abs(t) < 0.75) ell(out, f, u, h + 0.13, 0, len / N * 1.2, 0.02, b * 0.72, [0.5, 0.42, 0.28], pitch);   // the boards within
+  }
+  for (const sg of [-1, 1]) ell(out, f, sg * len * 1.02, sheer(1) + 0.1, 0, 0.16, 0.09, 0.1, sg > 0 ? [0.74, 0.7, 0.6] : mul3(paint, 0.7), sg * 0.7);   // stem and stern posts
+  if (r() < 0.6) {
+    // the hood: four hoops of cane matting, lit along the ridge, dark in its open ends
+    for (let k = 0; k < 4; k++) {
+      const u = -0.35 + k * 0.5;
+      ell(out, f, u, 0.62, 0, 0.3, 0.3, 0.5, [0.36, 0.29, 0.17]);
+      ell(out, f, u, 0.96, 0, 0.3, 0.07, 0.36, [0.66, 0.57, 0.36]);
+    }
+    for (const u of [-0.72, 1.52]) ell(out, f, u, 0.6, 0, 0.05, 0.26, 0.36, [0.05, 0.045, 0.04]);
+  } else {
+    // a load for market: baskets of greens, bananas, melons heaped amidships
+    for (let k = 0; k < 5; k++) { const c = pick([[0.3, 0.52, 0.18], [0.76, 0.66, 0.2], [0.24, 0.42, 0.16], [0.7, 0.36, 0.14], [0.62, 0.52, 0.32]], r); ell(out, f, -0.6 + k * 0.5, 0.52 + 0.1 * (k % 2), (k % 2 ? 0.14 : -0.14), 0.24, 0.17, 0.24, c); ell(out, f, -0.6 + k * 0.5, 0.66 + 0.1 * (k % 2), (k % 2 ? 0.14 : -0.14), 0.17, 0.06, 0.17, mul3(c, 1.25)); }
+  }
+  const pf = sub(f, -len * 0.7, 0, f.k, 0, 0.5);
   pf.move = FL;
-  person(out, pf, r, { arms: 'pole', hat: true, poncho: r() < 0.3 ? pick(PONCHO, r) : null });
-  lim(out, f, f.P(-len * 0.7 + 0.25, 1.4 + 0.3, 0.1), f.P(-len * 1.5, -0.4, 0.3), 0.03, [0.46, 0.4, 0.26], 4);   // the oar
-  if (night) { const p = f.P(len * 0.5, 1.2, 0); out(p[0], p[1], p[2], 0.1, 0.1, 0.1, 1, 0.76, 0.42, 1, 0, 0, 0, 1, KIND.LIGHT, MOVE.BEAT); }   // (the lamp is a light: it keeps the beat)
+  person(out, pf, r, { arms: 'pole', hat: true, poncho: r() < 0.45 ? pick(PONCHO, r) : null, shirt: pick([[0.76, 0.75, 0.7], [0.62, 0.2, 0.16], [0.3, 0.45, 0.62], [0.7, 0.42, 0.46]], r) });
+  lim(out, f, f.P(-len * 0.7 + 0.25, 1.4 + 0.5, 0.1), f.P(-len * 1.5, -0.3, 0.3), 0.03, [0.5, 0.44, 0.28], 4);   // the oar
+  if (night) { const p = f.P(len * 0.5, 1.3, 0); out(p[0], p[1], p[2], 0.1, 0.1, 0.1, 1, 0.76, 0.42, 1, 0, 0, 0, 1, KIND.LIGHT, MOVE.BEAT); }   // (the lamp is a light: it keeps the beat)
 }
-// The ferry: a flat steel deck with rails, a small wheelhouse at one end, mopeds and people
-// standing in ponchos for the crossing.
+// The ferry: a flat steel pontoon with a rubbing strake, its ramps raised at both ends, rails on
+// posts, a white wheelhouse with a band of windows under a blue roof and the flag over it, mopeds
+// and people standing in ponchos for the crossing. Faces of small pieces (sheet()).
 function ferry(out, f, r, night) {
-  const deck = [0.3, 0.32, 0.34], len = 7;
-  ell(out, f, 0, 0.35, 0, len, 0.35, 2.2, [0.2, 0.22, 0.24]);
-  ell(out, f, 0, 0.72, 0, len * 0.97, 0.06, 2.1, deck);
-  for (const v of [-2.1, 2.1]) lim(out, f, f.P(-len * 0.95, 1.6, v), f.P(len * 0.95, 1.6, v), 0.04, [0.5, 0.5, 0.48], 4);
-  ell(out, f, -len * 0.8, 2.0, 0, 0.9, 1.2, 1.2, [0.76, 0.74, 0.68]);
-  ell(out, f, -len * 0.8, 3.25, 0, 1.1, 0.15, 1.4, [0.2, 0.4, 0.6]);
+  const deck = [0.34, 0.36, 0.38], len = 7, w = 2.2, vs = seenSide(f), steel = [0.15, 0.17, 0.2];
+  ello(out, f, 0, -0.2, 0, len * 1.05, 0.02, w * 1.25, [0.1, 0.085, 0.07], 0.6);
+  for (const v of [-w, w]) {
+    sheet(out, f, 'side', -len, len, -0.2, 0.7, v, 14, 2, (i, j) => (j ? (i % 4 === 1 ? [0.7, 0.66, 0.3] : [0.26, 0.29, 0.33]) : steel));
+    lim(out, f, f.P(-len * 0.95, 1.6, v), f.P(len * 0.95, 1.6, v), 0.035, [0.6, 0.6, 0.56], 6);
+    for (let k = 0; k <= 6; k++) lim(out, f, f.P(-len * 0.95 + k * len * 0.317, 0.72, v), f.P(-len * 0.95 + k * len * 0.317, 1.6, v), 0.03, [0.52, 0.52, 0.5], 1);
+  }
+  sheet(out, f, 'top', -len, len, -w, w, 0.72, 12, 4, (i, j) => mul3(deck, (i + j) % 3 ? 1 : 0.86));
+  for (const sg of [-1, 1]) for (let k = 0; k < 3; k++) ell(out, f, sg * (len + 0.35 + 0.6 * k), 0.85 + 0.42 * k, 0, 0.42, 0.04, w * 0.85, k % 2 ? [0.4, 0.42, 0.44] : [0.3, 0.32, 0.34], sg * 0.6);   // the ramps, raised
+  // the wheelhouse
+  const hu = -len * 0.8, wall = [0.78, 0.77, 0.72], glass = [0.1, 0.12, 0.15];
+  for (const v of [-1.1, 1.1]) sheet(out, f, 'side', hu - 0.9, hu + 0.9, 0.75, 3.1, v, 3, 4, (i, j) => (j === 2 ? glass : mul3(wall, j === 0 ? 0.7 : 0.9)));
+  for (const u of [hu - 0.9, hu + 0.9]) sheet(out, f, 'end', -1.1, 1.1, 0.75, 3.1, u, 3, 4, (i, j) => (j === 2 ? glass : mul3(wall, j === 0 ? 0.56 : 0.72)));
+  sheet(out, f, 'top', hu - 1.15, hu + 1.15, -1.35, 1.35, 3.2, 3, 3, () => [0.2, 0.42, 0.62]);
+  ell(out, f, hu, 3.1, 0, 1.2, 0.05, 1.4, [0.1, 0.2, 0.32]);
+  const mast = f.P(hu, 3.2, 0), top = f.P(hu, 5.2, 0);
+  bar(out, mast[0], mast[1], mast[2], top[0], top[1], top[2], Math.max(0.05, f.thin), [0.5, 0.5, 0.48], 2, KO, STL);
+  flagVN(out, top[0], top[1], top[2], 0.5 * f.k);
   const m = 2 + Math.floor(r() * 3);
   const fl = (g) => { g.move = FL; return g; };   // (the people aboard flash, as people do)
-  for (let k = 0; k < m; k++) moped(out, fl(sub(f, -len * 0.35 + k * 2.3, (k % 2 ? 0.9 : -0.9), f.k, 0, 0.75)), r, { pillion: r() < 0.3 });
+  for (let k = 0; k < m; k++) moped(out, fl(sub(f, -len * 0.35 + k * 2.3, (k % 2 ? 0.9 : -0.9), f.k, 0, 0.75)), r, { pillion: r() < 0.3, parked: false, aboard: true });
   for (let k = 0; k < 3; k++) person(out, fl(sub(f, len * 0.55 + k * 0.8, (r() - 0.5) * 2.6, f.k, Math.PI / 2 * (r() - 0.5), 0.75)), r, { poncho: r() < 0.6 ? pick(PONCHO, r) : null, umbrella: r() < 0.3 ? pick(UMBRELLA, r) : null });
-  if (night) { const p = f.P(-len * 0.8, 2.6, 1.22); out(p[0], p[1], p[2], 0.4 * f.k, 0.25 * f.k, 0.05, 1, 0.85, 0.55, 1, 0, 0, 0, 1, KIND.LIGHT, MOVE.BEAT); }   // (the lamp is a light: it keeps the beat)
+  if (night) { const p = f.P(-len * 0.8, 2.6, vs * 1.22); out(p[0], p[1], p[2], 0.4 * f.k, 0.25 * f.k, 0.05, 1, 0.85, 0.55, 1, 0, 0, 0, 1, KIND.LIGHT, MOVE.BEAT); }   // (the lamp is a light: it keeps the beat)
 }
 
 // ---------------------------------------------------------------------------------------------

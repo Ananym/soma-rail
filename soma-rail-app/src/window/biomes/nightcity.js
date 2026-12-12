@@ -7,8 +7,9 @@
 // signals at the junctions, street trees, parked cars, lit billboards on a few roofs, a river in
 // places; then the mass of the city rising block by block to towers (coloured crown strips on some,
 // steam off some roofs, cranes over the building sites), and a skyline far off with red aircraft
-// lamps and coloured crowns under an orange glow. The streets have no moving traffic (no
-// MOVE.TRAFFIC lanes): the lit cars stand still. How the city answers the music: see withMove.
+// lamps and coloured crowns under an orange glow. The first street, under the viaduct, carries
+// traffic (streetTraffic); on the others the lit cars stand still. The river is level water with
+// the far bank's lights mirrored in it (riverLights). How the city answers the music: see withMove.
 // Over it all, the sky's traffic: airliners strung out on
 // approach, single ones crossing high up, a helicopter with its searchlight, an airship now and
 // then, searchlight beams from downtown (see "The sky over the city").
@@ -36,11 +37,13 @@
 import { hashInts, makeRng, noise1, noise2 } from '../rng.js';
 import {
   KIND, MOVE, grove, makeOut, worldSeed, worldRng, worldHash, cellsAround, groundY, fillGround, detail, shade, jitter,
-  mul3, mix3, smooth, clamp, lerp, broadleaf, blob, stick, overheadLine, quatPitch, quatXTo, strut,
+  mul3, mix3, smooth, clamp, lerp, broadleaf, blob, stick, overheadLine, quatPitch, quatXTo, strut, treeSplats, chorus,
+  BODY, trafficBody,
 } from './kit.js';
 
 const PAL = {
   ground: [0.15, 0.15, 0.16],
+  underlay: [0.16, 0.2, 0.3],      // what shows through the river's veil: the night sky as the water gives it back
   foliage: [0.13, 0.2, 0.11],
   ballast: [0.38, 0.35, 0.32],
 };
@@ -146,6 +149,11 @@ function withMove(out, move) {
 //   light running along the line at the tempo, which the cross-street columns take as it passes;
 // - trees (street, park and bank) and the tower cranes answer the kick in turns (grove pairs two
 //   apart, neighbours alternating: street trees 0 / 2, park and bank trees 1 / 3, cranes any);
+// - signs answer the hats in turns (chorus groups, one to a sign): shop fascias, roof signs, the
+//   pictures on the billboards, the coloured crowns of the towers; a tower's corner strips are
+//   dealt the groups by height, so their lit part jumps along them;
+// - the first street carries traffic (MOVE.TRAFFIC: see streetTraffic);
+// - the river's lamps and their images in the water chase together; glints on the water take the kick;
 // - steam from the roofs billows on its own clock (MOVE.VAPOUR), banners on the lamp posts
 //   flutter (MOVE.FLAG), and the sky's traffic drifts by;
 // - the mid band (vocals, melody) turns the lights' hue (midHue).
@@ -173,7 +181,7 @@ function layout(ctx) {
     rows.push({ D, w, art: D > 120 && r() < (D < 300 ? 0.25 : 0.32), led: r() < 0.5, trees: r() < (rows.length ? 0.4 : 0.3) });
     D += D < 300 ? 44 + 30 * r() : (60 + 0.05 * D) * (0.7 + 0.6 * r());
   }
-  L = { ws, rows, Ds: rows.map((q) => q.D) };
+  L = { ws, rows, Ds: rows.map((q) => q.D), levels: new Map(), wet: new Map() };
   layouts.set(ws, L);
   if (layouts.size > 8) layouts.delete(layouts.keys().next().value);
   return L;
@@ -213,6 +221,92 @@ function riverNear(L, wx) {
   return lerp(RIVER_FAR - 36, L.rows[1].D + L.rows[1].w / 2 + 5, t);
 }
 function riverAt(L, wx) { return riverNear(L, wx) < RIVER_FAR; }
+// The water is level: one height for a whole reach, a metre under the lowest ground of its near
+// bank (the ground itself climbs 6 m from the near bank to the far one, and water painted on it
+// was a slope; level, it is a plane that things can be mirrored in). So the far bank is a quay wall
+// some metres high (riverLights draws it), and where the river is a narrow cut far out the near
+// quay's edge hides the water, as it would.
+function riverLevel(ctx, L, wx) {
+  const j = blockOf(L, wx), c = Math.floor((crossX(L, j) + crossX(L, j + 1)) / 2 / RIVER_S);
+  let lv = L.levels.get(c);
+  if (lv === undefined) {
+    lv = 1e9;
+    for (let x = c * RIVER_S; x <= (c + 1) * RIVER_S; x += 40) lv = Math.min(lv, ctx.terrain.height(x, 106));
+    lv -= 1;
+    L.levels.set(c, lv);
+  }
+  return lv;
+}
+// A block's river, looked up once: { rn: the near bank's distance (1e9: none), lv: the water's level }
+function wetBlock(ctx, L, wx) {
+  const j = blockOf(L, wx);
+  let B = L.wet.get(j);
+  if (!B) {
+    const xm = (crossX(L, j) + crossX(L, j + 1)) / 2, rn = riverNear(L, xm);
+    B = { rn, lv: rn < RIVER_FAR ? riverLevel(ctx, L, xm) : 0 };
+    L.wet.set(j, B);
+    if (L.wet.size > 4000) L.wet.delete(L.wet.keys().next().value);
+  }
+  return B;
+}
+// An out that draws the ground fill's splats over the river as the water instead: level, a thin veil
+// (broken by darker ripples drawn out along the line) over the mirror world below it and the
+// underlay, the night sky as the water gives it back. Everything else passes through untouched.
+function waterOut(ctx, out, L) {
+  const w = (x, y, z, sx, sy, sz, r, g, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, mv = 0) => {
+    const d = -z;
+    if (kind === KIND.GROUND && d > 90 && d < RIVER_FAR) {
+      const wx = ctx.x0 + x, B = wetBlock(ctx, L, wx);
+      if (d > B.rn) {
+        const rip = noise2(wx / (6 + 0.1 * d), d / (1 + 0.03 * d), L.ws + 71);
+        // (seen at this graze a disc is a fraction of a pixel high, and the renderer never draws one
+        // thinner than about half a pixel: so many more overlap on the screen than on the water,
+        // and the veil's opacity is divided by that, or the river is an opaque black band)
+        const s = Math.max(sx, sz), thin = Math.min(1, 1158 * 0.55 * s * (EYE - B.lv) / (d * d) / 0.55);
+        // one in eight, where the ripple runs: a glint, the sky's light off a wave's back (a light:
+        // it takes the kick with the city's others)
+        if (rip > 0.62 && (hashInts(Math.floor(wx * 7), Math.floor(d * 7)) & 7) === 0 && out.L && out.L.night > 0.3) return out(x, B.lv + 0.03, z, s * 0.5, 0.02, s * 0.1, 0.62, 0.74, 1.0, 0.22 * thin, 0, 0, 0, 1, KIND.LIGHT);
+        const a = (0.01 + 0.1 * smooth(0.5, 0.8, rip)) * thin;
+        return out(x, B.lv, z, s * 1.5, 0.02, s * 0.55, 0.05, 0.06, 0.09, a, 0, 0, 0, 1, KIND.GROUND);
+      }
+    }
+    return out(x, y, z, sx, sy, sz, r, g, b, o, qx, qy, qz, qw, kind, mv);
+  };
+  return dress(w, out);
+}
+// An out that draws every light it is given a second time as its image in the water (level lv):
+// the same place and distance, y' = lv - (y - lv), fainter, and drawn out downward as ripples
+// draw a reflection out. A mirror image at the light's own distance is right from every place
+// in the window and at every moment of a pass (the streaks that stood at the near bank slid with
+// the bank, not with their lamps). A chasing lamp's image chases with it.
+function withMirror(out, lv) {
+  const w = (x, y, z, sx, sy, sz, r, g, b, o = 1, qx = 0, qy = 0, qz = 0, qw = 1, kind = KIND.OTHER, mv = 0) => {
+    const kept = out(x, y, z, sx, sy, sz, r, g, b, o, qx, qy, qz, qw, kind, mv);
+    if (kept && kind === KIND.LIGHT && o >= 0.3 && y > lv && Math.max(r, g, b) >= 0.97) {
+      const d = -z, point = sx < 0.006 * d && sy < 0.006 * d, cm = (mv & 15) === MOVE.CHASE ? MOVE.CHASE : 0, yi = 2 * lv - y;
+      if (!point) out(x, yi, z, sx * 1.15, sy * 1.5, sz, r, g, b, o * 0.5, 0, 0, 0, 1, KIND.LIGHT, cm);
+      else {
+        // a lamp's image: a bright dash and a broken streak under it, running toward the eye
+        const u = Math.max(sy, 0.0035 * d), w = Math.max(sx, 0.0012 * d);
+        out(x, yi - u, z, w * 1.1, u * 1.3, sz, r, g, b, o * 0.7, 0, 0, 0, 1, KIND.LIGHT, cm);
+        for (let t = 1; t <= 3; t++) {
+          const hh = (Math.sin(x * 12.9898 + t * 78.233) * 43758.5453) % 1;
+          out(x + hh * w * 0.9, yi - u * (1.6 + 2.5 * t + hh), z, w * (1 + 0.25 * t), u * 0.8, sz, r, g, b, o * (0.5 - 0.11 * t), 0, 0, 0, 1, KIND.LIGHT, cm);
+        }
+      }
+    }
+    return kept;
+  };
+  return dress(w, out);
+}
+// (what kit emitters expect of an out, passed on to the out underneath)
+function dress(m, out) {
+  m.q = (x, y, z, sx, sy, sz, c, o, q, k) => m(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1, k);
+  m.due = out.due; m.left = out.left; m.density = out.density; m.detailK = out.detailK; m.ctx = out.ctx; m.L = out.L;
+  Object.defineProperty(m, 'n', { get: () => out.n });
+  Object.defineProperty(m, 'limit', { get: () => out.limit, set: (v) => { out.limit = v; } });
+  return m;
+}
 function inRiver(L, wx, d) { return d < RIVER_FAR && d > 90 && d > riverNear(L, wx); }   // (90: nearer than any bank, and no lookup)
 
 // Districts: stretches of about DCELL metres of line, each one kind of city, so that a few different
@@ -488,7 +582,7 @@ export function* shopFront(ctx, out, x, df, base, w, id, shop) {
     if (shop.gaps && shop.gaps(i, ln)) continue;
     const px = x - fw / 2 + (i + 0.5) * fw / ln;
     const wob = 0.12 * Math.sin(i * 2.1 + id);
-    if (lit) light(out, px, ny + wob, df - 0.12, fw / ln * 0.7, 0.22, 0.05, nc, 0.95);   // overlapping, so the letters read as a line of neon, not beads
+    if (lit) light(out, px, ny + wob, df - 0.12, fw / ln * 0.7, 0.22, 0.05, nc, 0.95, chorus(id & 7));   // overlapping, so the letters read as a line of neon, not beads (a sign is one chorus group: see withMove)
     else out(px, ny, -(df - 0.12), fw / ln * 0.55, 0.3, 0.05, nc[0] * 0.6, nc[1] * 0.6, nc[2] * 0.6, 1, 0, 0, 0, 1, KIND.BUILDING);
   }
   if (lit) light(out, x, ny, df - 0.2, fw * 0.6, 0.9, 0.3, nc, 0.12);    // the glow on the wall round it
@@ -526,6 +620,42 @@ export function* car(ctx, out, x, d, color, dir = 1, lights = 0) {
     glowPoint(out, x - dir * 2.05, y + 0.78, d - 0.6, RED, 0.11, 0.25, 4);
   }
   if (out.due()) yield;
+}
+
+// A city tree, for the dark: a plane or a lime as a street lamp shows it. A trunk that forks into
+// limbs, and a crown of separate lobes of leaves (each a dark heart under small leaf strokes), so
+// the outline against the lit street and the sky is lumpy, with gaps the limbs show in. There is no
+// sun here: the leaves are lit from below and from the street side by the lamps (lit: 0..1, how
+// much lamp there is), a warm rim on the underside of each lobe, the tops left dark. (Kit
+// broadleaf at night was a black ball on a stick.) Every splat goes to `o`, the tree's grove out.
+function* cityTree(ctx, o, x, d, H, r, lit = 1) {
+  const y0 = groundY(ctx, x, d) - 0.2, W = H * (0.6 + 0.2 * r()), trunkH = H * (0.34 + 0.08 * r());
+  const tr = Math.max(0.14, H * 0.02, 0.0007 * d), K = KIND.TREE;
+  const bark = mix3([0.26, 0.23, 0.19], [0.62, 0.5, 0.3], 0.55 * lit), leaf = [0.11, 0.17, 0.09], warm = [0.66, 0.6, 0.24];
+  const n = clamp(Math.round(treeSplats(o, d, W) * 0.9), 18, 150), nl = n < 40 ? 3 : 5 + Math.floor(r() * 2);
+  strut(o, x, y0, -d, x, y0 + trunkH, -d, tr, bark, 2, 1, K);
+  const per = Math.max(4, Math.floor((n - 2 - nl) / nl)), a0 = r() * 6.28;
+  for (let i = 0; i < nl; i++) {
+    // one lobe on top, the rest in a ring round and below it
+    const top = i === 0, a = a0 + i * 6.283 / (nl - 1) + 0.5 * (r() - 0.5);
+    const lr = W * (top ? 0.3 : 0.22 + 0.08 * r());
+    const lx = top ? (r() - 0.5) * W * 0.12 : Math.cos(a) * W * 0.33, lz = top ? 0 : Math.sin(a) * W * 0.26;
+    const ly = y0 + (top ? H - lr * 0.85 : trunkH + (H - trunkH) * (0.3 + 0.3 * r()));
+    // the limb to it, lit along its underside
+    strut(o, x, y0 + trunkH * 0.92, -d, x + lx * 0.8, ly - lr * 0.3, -(d + lz * 0.8), tr * 0.6, bark, 1, 1, K);
+    o(x + lx, ly, -(d + lz), lr * 0.5, lr * 0.45, lr * 0.5, leaf[0] * 0.55, leaf[1] * 0.55, leaf[2] * 0.55, 1, 0, 0, 0, 1, K);
+    const ss = Math.max(lr * 0.24, Math.min(lr * 0.4, 1.5 * lr / Math.sqrt(per)));
+    for (let k = 0; k < per; k++) {
+      let ux = r() * 2 - 1, uy = r() * 2 - 1, uz = r() * 2 - 1;
+      const l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
+      if (uz < -0.2 && r() < 0.6) uz = -uz;                    // more of them on the window's side
+      // lamp light: the underside and the side toward the street; the top keeps the night
+      const lk = lit * smooth(0.25, -0.75, uy) * (0.45 + 0.55 * smooth(-0.4, 0.6, uz)) * (0.6 + 0.4 * r());
+      const c = mix3(mul3(leaf, 0.7 + 0.5 * r() + 0.25 * uy), warm, lk);
+      o(x + lx + ux * lr * 0.82, ly + uy * lr * 0.72, -(d + lz - uz * lr * 0.8), ss * (0.8 + 0.5 * r()), ss * 0.62, ss, c[0], c[1], c[2], 1, 0, 0, 0, 1, K);
+    }
+    if (o.due()) yield;
+  }
 }
 
 // A tower crane: lattice mast, jib along the track, red lamps at the top and the jib tip.
@@ -852,7 +982,7 @@ function* streetLights(ctx, out, L, dLo, dHi, far) {
       const wet = inRiver(L, cx, d);                      // an avenue crosses on its bridge, lamps and all
       if (k < 0 || !crossIn(L, k, j) || (wet && !avenue)) continue;
       const side = t & 1 ? 1 : -1;
-      yield* streetLamp(ctx, out, x + side * (crossW(j) / 2 + 0.6), d, wet ? { color: c, dx: -side * 1.2, pool: false, h: 7.5, y: groundY(ctx, x, d) + 0.5 } : { color: c, dx: -side * 1.2, pool: !far, h: far ? 10 : 7.5 });
+      yield* streetLamp(ctx, wet ? withMirror(out, wetBlock(ctx, L, cx).lv) : out, x + side * (crossW(j) / 2 + 0.6), d, wet ? { color: c, dx: -side * 1.2, pool: false, h: 7.5, y: groundY(ctx, x, d) + 0.5 } : { color: c, dx: -side * 1.2, pool: !far, h: far ? 10 : 7.5 });
     }
   }
 }
@@ -893,7 +1023,7 @@ function* nearBlock(ctx, out, L, k, j, opts) {
     if (r() < 0.4 && db - da > 14) {
       const kx = lerp(xa + 8, xb - 8, r()) - ctx.x0, kd = db - 7, nc = NEON[Math.floor(r() * NEON.length)];
       yield* cityBlock(ctx, out, kx, kd, { w: 9, dep: 5, h: 3.3, id: bid, wall: RENDER[0], lit: Ls.signs ? 1 : 0, floorH: 3, bayW: 2.2, k: opts.k, sideWindows: false, y: y0 - 0.2 });
-      if (Ls.signs) { for (let t = 0; t < 8; t++) light(out, kx - 3.5 + t, y0 + 3.7, kd - 2.6, 0.62, 0.16, 0.05, nc, 0.95); pool(out, kx, y0, kd - 5, 5, [1.0, 0.86, 0.64], 0.14); }
+      if (Ls.signs) { for (let t = 0; t < 8; t++) light(out, kx - 3.5 + t, y0 + 3.7, kd - 2.6, 0.62, 0.16, 0.05, nc, 0.95, chorus(bid & 7)); pool(out, kx, y0, kd - 5, 5, [1.0, 0.86, 0.64], 0.14); }
     }
   } else if (type === 'sheds') {
     // works: one or two wide low sheds, few lit windows, security lamps washing the wall; on some
@@ -1016,7 +1146,7 @@ function* nearBlock(ctx, out, L, k, j, opts) {
       const tx = lerp(xa, xb, r()) - ctx.x0, td = lerp(da, db, r());
       // groups 1 and 3, by a 9 m world cell along and across, so neighbours mostly differ
       const g = 1 + 2 * ((Math.floor((tx + ctx.x0) / 9) + Math.floor(td / 9)) & 1);
-      yield* broadleaf(ctx, withMove(out, grove(g)), tx, td, { height: (big ? 7 : 10) + 8 * r(), rng: r, color: [0.12, 0.19, 0.1] });
+      yield* cityTree(ctx, withMove(out, grove(g)), tx, td, (big ? 7 : 10) + 8 * r(), r, big ? 0.7 : 0.45);
     }
     for (let t = 0; t < 4; t++) yield* streetLamp(ctx, out, lerp(xa, xb, r()) - ctx.x0, lerp(da, db, r()), { h: 4, color: r() < 0.5 ? LED : [1.0, 0.85, 0.6], R: 4, chase: false });
   }
@@ -1037,8 +1167,33 @@ function* streetCars(ctx, out, L, dLo, dHi) {
       const col = CAR[(h >>> 10) % CAR.length];
       if (u < 0.5) yield* car(ctx, out, wx0 - ctx.x0, q.D + q.w / 2 - 1.1, col, 1, 0);             // parked, far kerb
       else if (u < 0.85) yield* car(ctx, out, wx0 - ctx.x0, q.D - q.w / 2 + 1.1, col, -1, 0);       // parked, near kerb
-      else if (u < (q.art ? 0.97 : 0.9) && out.L.lamps) yield* car(ctx, out, wx0 - ctx.x0, q.D + ((h >>> 20) & 1 ? 1.6 : -1.6), col, (h >>> 20) & 1 ? 1 : -1, 1);
+      else if (k > 0 && u < (q.art ? 0.97 : 0.9) && out.L.lamps) yield* car(ctx, out, wx0 - ctx.x0, q.D + ((h >>> 20) & 1 ? 1.6 : -1.6), col, (h >>> 20) & 1 ? 1 : -1, 1);
     }
+  }
+}
+
+// Traffic on the first street, the one right under the viaduct (it runs the whole line, river or
+// no river): a lamp line over each of its two lanes (kit MOVE.TRAFFIC: the shader lights only the
+// lamps of the vehicles and runs them along it) and body lines beside it. The far lane runs the
+// train's way (red: tail lamps, falling slowly back through the window), the near lane against it
+// (headlamps). The streets had only cars standing with their lamps on. With motion off the lamp
+// lines are all but invisible (their baked opacity), so the street is simply empty.
+const STREET_BODY = [[BODY.LOWER, 0.6, 0.32], [BODY.CABIN, 1.2, 0.26], [BODY.BOX, 1.9, 0.6]];
+function* streetTraffic(ctx, out, L) {
+  if (!out.L.lamps) return;
+  const q = L.rows[0];
+  if (q.D < ctx.zNear + 2 || q.D > ctx.zFar - 2) return;
+  const st = 1.2 / Math.min(1, Math.sqrt(out.density));
+  const first = Math.ceil(ctx.x0 / st), last = Math.floor((ctx.x0 + ctx.length) / st);
+  for (let g = first; g <= last; g++) {
+    const wx = g * st, x = wx - ctx.x0;
+    if (wx < ctx.x0 || wx >= ctx.x0 + ctx.length || inRiver(L, wx, q.D)) continue;
+    for (const c of [-1, 1]) {
+      const d = q.D + c * 1.35, y = groundY(ctx, x, d) + 0.1, col = c < 0 ? [1.0, 0.95, 0.82] : [1.0, 0.09, 0.05];
+      out(x, y + (c < 0 ? 0.68 : 0.8), -d, st * 0.72, 0.07, 0.07, col[0], col[1], col[2], 0.05, 0, 0, 0, 1, KIND.LIGHT, MOVE.TRAFFIC_1);
+      for (const B of STREET_BODY) trafficBody(out, x, y + B[1], -(d + 0.1), st, B[2], B[0], c > 0, 1);
+    }
+    if (out.due()) yield;
   }
 }
 
@@ -1055,7 +1210,7 @@ function* streetTrees(ctx, out, L, dLo, dHi) {
       const j = Math.round(wx0 / CW);
       if (Math.abs(wx0 - crossX(L, j)) < crossW(j) / 2 + 3) continue;
       // neighbours alternate between groups 0 and 2 (every splat of a tree, trunk and crown, in one)
-      yield* broadleaf(ctx, withMove(out, grove(i & 1 ? 2 : 0)), wx0 - ctx.x0, q.D + q.w / 2 + 1.5, { height: 6 + 5 * r(), rng: r, color: [0.13, 0.2, 0.11] });
+      yield* cityTree(ctx, withMove(out, grove(i & 1 ? 2 : 0)), wx0 - ctx.x0, q.D + q.w / 2 + 1.5, 6 + 5 * r(), r, 1);
     }
   }
 }
@@ -1152,7 +1307,8 @@ function* billboard(ctx, out, x, d, base, w, id) {
       let c = bg;
       if (Math.hypot(u - sx0, v - H * 0.58) < sr) c = fg;
       else if (v < H * 0.3 && u * side < w * 0.05 && u * side > -w * 0.45 && (i * 7 + j * 3) % 5) c = fg[0] + fg[1] + fg[2] > 2.7 ? b0 : fg;    // lettering, broken so it reads as words
-      if (lit) light(out, x + u, y0 + v, d - 0.02, su, sv, 0.05, c, c === bg ? 0.55 : 0.85);
+      // (the picture's shape and lettering are one chorus group: they flare on the pale ground)
+      if (lit) light(out, x + u, y0 + v, d - 0.02, su, sv, 0.05, c, c === bg ? 0.55 : 0.85, c === bg ? 0 : chorus(id & 7));
       else out(x + u, y0 + v, -(d - 0.02), su, sv, 0.05, c[0] * 0.75, c[1] * 0.75, c[2] * 0.75, 1, 0, 0, 0, 1, KIND.OTHER);
     }
     if (out.due()) yield;
@@ -1164,52 +1320,74 @@ function* billboard(ctx, out, x, d, base, w, id) {
   }
 }
 
-// The river: water in the ground fill. Here: lamps along both banks; the far bank's lights lying
-// on the water as long streaks running towards the line (flat on the surface, so they sit right in
-// perspective anywhere in the frame; each band draws the pieces inside it); the avenues crossing
-// on bridges (a deck on piers; streetLights carries their lamps across); and moored boats.
-// (The streaks were upright sheets standing at the near bank.)
+// The river: the water is the ground fill's (waterOut: a level veil). Here: lamps along both banks,
+// the far bank's quay wall with its lamps' light on the stone, a low parapet at the near bank's
+// edge; the avenues crossing on bridges (a deck on piers standing in the water; streetLights
+// carries their lamps across); and moored boats. Every light beyond the near bank is drawn again
+// as its image in the water (withMirror), which is all the reflection there is.
+// (The reflections were columns of dashes standing just beyond the near bank: they slid with the
+// bank as the train passed, not with the lamps they belonged to.)
 function* riverLights(ctx, out, L) {
   const Ls = out.L, zA = ctx.zNear, zB = ctx.zFar;
   const inBand = (d) => d >= zA && d < zB;
+  const stone = [0.36, 0.35, 0.33];
   for (const { i, wx0 } of cellsAround(ctx, 26, 30)) {
-    const rn = riverNear(L, wx0 + 13);
+    const B = wetBlock(ctx, L, wx0 + 13), rn = B.rn;
     if (rn >= RIVER_FAR) continue;
     const r = worldRng(ctx, 631, i);
-    const x = wx0 + r() * 26 - ctx.x0;
-    if ((i & 1) === 0) {
+    const x = wx0 + r() * 26 - ctx.x0, lampHere = (i & 1) === 0;
+    if (lampHere) {
       if (inBand(rn - 3)) yield* streetLamp(ctx, out, x, rn - 3, { color: SODIUM, pool: true, h: 7 });
-      if (inBand(RIVER_FAR + 4)) yield* streetLamp(ctx, out, x, RIVER_FAR + 4, { color: SODIUM, pool: false, h: 8 });
+      if (inBand(RIVER_FAR + 4)) yield* streetLamp(ctx, withMirror(out, B.lv), x, RIVER_FAR + 4, { color: SODIUM, pool: false, h: 8 });
     }
-    if (!Ls.lamps && Ls.lit < 0.1) continue;
-    // The streaks stand upright just beyond the near bank, tall enough to cover the water behind
-    // them from the eye (so they hang straight down the frame under the far bank's lights, as a
-    // reflection does, wherever they are in it; laid flat along the water they fanned out like
-    // wires, and at this grazing angle were a third of a pixel thick). Each is a column of short
-    // dashes, broken by the ripple, fading towards the near bank.
-    const ds = rn + 4;
-    if (inBand(ds)) {
-      const ns = 3 + Math.floor(r() * 3);
-      for (let t = 0; t < ns; t++) {
-        const c = r() < 0.5 ? SODIUM : winColor(r());
-        const sx = x + (r() - 0.5) * 26, o0 = 0.45 + 0.4 * r(), wk = 0.7 + 0.7 * r();
-        const yw = groundY(ctx, sx, ds), span = (8.6 - 0) * (1 - ds / RIVER_FAR), len = span * (0.45 + 0.55 * r());
-        const n = Math.max(3, Math.round(len / Math.max(0.35, 0.004 * ds)));
-        for (let v = 0; v < n; v++) {
-          const hh = hashInts(i, t, v) & 255;
-          if (hh < 60) continue;
-          const f = (v + 0.5) / n;                         // 1 at the far bank's end (the top)
-          light(out, sx + (hh / 255 - 0.5) * 0.8 * wk, yw + 0.05 + span - len * (1 - f), ds, Math.max(0.3, 0.003 * ds) * wk * (0.7 + 0.6 * f), len / n * 0.5, 0.05, c, o0 * (0.25 + 0.75 * f));
-        }
+    // the near bank's edge: a low stone parapet, pale where the quay lamps catch it
+    if (inBand(rn)) {
+      for (let t = 0; t < 5; t++) {
+        const px = wx0 + (t + 0.5) * 26 / 5 - ctx.x0, k = 0.9 + 0.2 * r();
+        out(px, groundY(ctx, px, rn) + 0.45, -(rn - 0.4), 26 / 5 * 0.7, 0.5, 0.3, stone[0] * 1.5 * k, stone[1] * 1.45 * k, stone[2] * 1.3 * k, 1, 0, 0, 0, 1, KIND.OTHER);
       }
     }
-    // and the sky's own glow on the water, so the river is a lighter band than its banks
-    if (Ls.night > 0.3) for (let d = rn + 12; d < RIVER_FAR - 6; d += 13) if (inBand(d)) light(out, x, groundY(ctx, x, d) + 0.05, d, 20, 0.02, 14, [0.5, 0.62, 1.0], 0.045);
+    // the far bank: a quay wall from the water up to the street, in courses (wet and dark at the
+    // foot, a pale coping on top), and under each lamp its light washing down the stone
+    if (inBand(RIVER_FAR + 0.5)) {
+      const dW = RIVER_FAR + 0.5, np = 6, pw = 26 / np;
+      for (let t = 0; t < np; t++) {
+        const px = wx0 + (t + 0.5) * pw - ctx.x0, top = groundY(ctx, px, RIVER_FAR + 2) + 0.2, hW = top - B.lv;
+        if (hW < 0.6) continue;
+        for (let v = 0; v < 2; v++) {
+          const k = (v ? 1 : 0.6) * (0.85 + 0.3 * r());
+          out(px, B.lv + hW * (v ? 0.68 : 0.22), -dW, pw * 0.64, hW * (v ? 0.24 : 0.2), 0.2, stone[0] * k, stone[1] * k * (v ? 1 : 1.08), stone[2] * k, 1, 0, 0, 0, 1, KIND.OTHER);
+        }
+        out(px, top + 0.25, -(dW - 0.2), pw * 0.66, Math.max(0.3, 0.0011 * dW), 0.25, 0.52, 0.5, 0.46, 1, 0, 0, 0, 1, KIND.OTHER);
+      }
+      if (lampHere && Ls.lamps) {
+        const top = groundY(ctx, x, RIVER_FAR + 2), hW = top - B.lv;
+        light(out, x, top - hW * 0.3, dW - 0.3, 6, hW * 0.42, 0.1, SODIUM, 0.2, MOVE.CHASE);
+      }
+      // the river walk at the wall's foot, a metre over the water: a pale ledge, and a row of
+      // globe lamps close together that chase at the tempo, each with its image in the water (the
+      // street's own lamps stand too high over the water for the eye on the viaduct to see theirs:
+      // the near quay cuts them off); and vaults in the wall, some lit from inside
+      const dP = RIVER_FAR - 3, yP = B.lv + 1.1, mo = withMirror(out, B.lv), GLOBE = [1.0, 0.85, 0.6];
+      for (let t = 0; t < 3; t++) out(wx0 + (t + 0.5) * 26 / 3 - ctx.x0, yP - 0.15, -dP, 26 / 3 * 0.64, 0.16, 2.6, 0.46, 0.45, 0.42, 1, 0, 0, 0, 1, KIND.OTHER);
+      for (let t = 0; t < 2; t++) {
+        const lx = wx0 + 5 + 13 * t - ctx.x0, rg = Math.max(0.22, 0.0011 * dP);
+        strut(out, lx, yP, -dP, lx, yP + 3.4, -dP, Math.max(0.06, 0.0005 * dP), [0.2, 0.2, 0.21], 1, 1, KIND.OTHER);
+        if (Ls.lamps) {
+          glowPoint(mo, lx, yP + 3.7, dP, GLOBE, rg, 0.16, 4, MOVE.CHASE);
+          light(out, lx, yP + 1.4, dW - 0.4, 3.2, 1.6, 0.1, GLOBE, 0.14, MOVE.CHASE);               // its light on the wall behind
+        }
+        const ax = wx0 + 11.5 + 13 * t - ctx.x0, top = groundY(ctx, ax, RIVER_FAR + 2), lit = Ls.signs && r() < 0.3;
+        if (top - yP < 4.5) continue;
+        if (lit) { const wc = WARM[(((i + t) % WARM.length) + WARM.length) % WARM.length]; light(mo, ax, yP + 1.5, dW - 0.35, 1.7, 1.5, 0.1, wc, 0.9); light(mo, ax, yP + 2.9, dW - 0.35, 1.2, 0.6, 0.1, wc, 0.9); }
+        else { out(ax, yP + 1.5, -(dW - 0.3), 1.7, 1.5, 0.15, 0.05, 0.05, 0.06, 1, 0, 0, 0, 1, KIND.OTHER); out(ax, yP + 2.9, -(dW - 0.3), 1.2, 0.6, 0.15, 0.05, 0.05, 0.06, 1, 0, 0, 0, 1, KIND.OTHER); }
+      }
+    }
     if (out.due()) yield;
   }
   // bridges: every avenue that meets the water crosses it
   for (let j = Math.floor((ctx.x0 - 20) / (3 * CW)) * 3; j * CW < ctx.x0 + ctx.length + 60; j += 3) {
-    const cx = crossX(L, j), rn = riverNear(L, cx);
+    const cx = crossX(L, j), B = wetBlock(ctx, L, cx), rn = B.rn;
     const x = cx - ctx.x0;
     if (rn >= RIVER_FAR || x < -12 || x > ctx.length + 12) continue;
     const step = 5, deck = [0.5, 0.5, 0.49], pier = [0.3, 0.3, 0.3];
@@ -1218,34 +1396,54 @@ function* riverLights(ctx, out, L) {
       const y = groundY(ctx, x, d);
       for (const s of [-1, 1]) out(x + s * 7.2, y + 1.0, -d, 0.22, 0.55, step * 0.66, deck[0], deck[1], deck[2], 1, 0, 0, 0, 1, KIND.OTHER);   // the parapets
       out(x, y + 0.35, -d, 7.2, 0.2, step * 0.66, 0.2, 0.2, 0.21, 1, 0, 0, 0, 1, KIND.OTHER);                                            // the deck
-      if (Math.floor(d / step) % 6 === 0) out(x, y - 0.4, -d, 6.5, 0.9, 1.2, pier[0], pier[1], pier[2], 1, 0, 0, 0, 1, KIND.OTHER);
+      for (const s of [-1, 1]) out(x + s * 7.3, y - 0.25, -d, 0.2, 0.5, step * 0.66, 0.24, 0.24, 0.25, 1, 0, 0, 0, 1, KIND.OTHER);       // the girders under its edges
+      // a pier every 30 m, standing in the water: two courses, the lower one wet
+      if (Math.floor(d / step) % 6 === 0 && d > rn + 6) {
+        const hp = y - 0.2 - B.lv;
+        if (hp > 0.5) for (let v = 0; v < 2; v++) out(x, B.lv + hp * (v ? 0.72 : 0.24), -d, 6.5, hp * 0.3, 1.3, pier[0] * (v ? 1 : 0.6), pier[1] * (v ? 1 : 0.65), pier[2] * (v ? 1 : 0.6), 1, 0, 0, 0, 1, KIND.OTHER);
+      }
       if (out.due()) yield;
     }
   }
-  // moored boats: a dark hull, a lit cabin, a masthead lamp, their lights short on the water
+  // moored boats (river barges and launches): a hull with a pale gunwale and a raked bow, a
+  // wheelhouse with lit windows aft, a masthead lamp and red and green side lamps; their lights
+  // lie on the water as their mirror images
   for (const { i, wx0 } of cellsAround(ctx, 170, 30)) {
     const r = worldRng(ctx, 633, i);
-    const wx = wx0 + 20 + r() * 130, rn = riverNear(L, wx);
+    const wx = wx0 + 20 + r() * 130, B = wetBlock(ctx, L, wx), rn = B.rn;
     if (r() > 0.6 || RIVER_FAR - rn < 90) continue;
     const d = rn + 10 + r() * (RIVER_FAR - rn - 40) * 0.6;
     if (!inBand(d)) continue;
     const j3 = Math.round(wx / (3 * CW)) * 3;
     if (Math.abs(wx - crossX(L, j3)) < 30 || riverNear(L, wx - 20) > d - 8 || riverNear(L, wx + 20) > d - 8) continue;     // clear of bridges and of the bank's steps
-    const x = wx - ctx.x0, y = groundY(ctx, x, d), len = 18 + 14 * r(), hull = [0.22, 0.24, 0.3];
-    const so = withMove(out, MOVE.STILL);
-    const nh = Math.max(4, Math.round(len / 3));
-    for (let t = 0; t < nh; t++) so(x - len / 2 + (t + 0.5) * len / nh, y + 0.7, -d, len / nh * 0.7, 0.6, 1.6, hull[0], hull[1], hull[2], 1, 0, 0, 0, 1, KIND.OTHER);
-    const cl = len * 0.45, cx0 = x - len * 0.18;
-    for (let t = 0; t < 4; t++) so(cx0 - cl / 2 + (t + 0.5) * cl / 4, y + 2.2, -d, cl / 4 * 0.7, 0.85, 1.3, 0.5, 0.5, 0.48, 1, 0, 0, 0, 1, KIND.OTHER);
+    const x = wx - ctx.x0, y = B.lv, len = 18 + 14 * r(), bow = i & 1 ? 1 : -1;
+    const paint = [[0.16, 0.2, 0.34], [0.34, 0.12, 0.1], [0.14, 0.14, 0.15], [0.12, 0.26, 0.2]][(i >>> 1) & 3];
+    const so = withMove(out, MOVE.STILL), lo = withMirror(out, B.lv);
+    const nh = Math.max(6, Math.round(len / 2.2)), pl = len / nh;
+    for (let t = 0; t < nh; t++) {
+      const f = (t + 0.5) / nh * 2 - 1, fb = f * bow;                   // fb: -1 at the stern .. 1 at the bow
+      const sheer = 0.5 * smooth(0.45, 1, fb) + 0.12 * smooth(-0.6, -1, fb), beam = 1.7 * (1 - 0.6 * smooth(0.5, 1, fb));
+      const hx = x + f * len / 2;
+      so(hx, y + 0.55 + sheer * 0.5, -d, pl * 0.7, 0.55 + sheer * 0.5, beam, paint[0], paint[1], paint[2], 1, 0, 0, 0, 1, KIND.OTHER);
+      so(hx, y + 0.12, -(d - 0.1), pl * 0.7, 0.14, beam, 0.07, 0.07, 0.08, 1, 0, 0, 0, 1, KIND.OTHER);                       // the dark waterline
+      so(hx, y + 1.12 + sheer, -(d - beam * 0.9), pl * 0.66, 0.09, 0.12, 0.62, 0.6, 0.55, 1, 0, 0, 0, 1, KIND.OTHER);        // the gunwale, pale
+    }
+    const cl = len * 0.3, cx0 = x - bow * len * 0.24, nc = Math.max(3, Math.round(cl / 1.6));
+    for (let t = 0; t < nc; t++) {
+      const px = cx0 - cl / 2 + (t + 0.5) * cl / nc;
+      so(px, y + 2.15, -d, cl / nc * 0.68, 0.95, 1.3, 0.52, 0.5, 0.46, 1, 0, 0, 0, 1, KIND.OTHER);
+      so(px, y + 3.2, -d, cl / nc * 0.72, 0.13, 1.45, 0.2, 0.2, 0.22, 1, 0, 0, 0, 1, KIND.OTHER);                             // the wheelhouse roof
+    }
+    // the hold's hatch covers forward of the wheelhouse
+    for (let t = 0; t < 3; t++) so(x + bow * len * (0.02 + 0.12 * t), y + 1.35, -d, len * 0.05, 0.2, 1.2, 0.3, 0.3, 0.3, 1, 0, 0, 0, 1, KIND.OTHER);
+    const mx = cx0 + bow * cl * 0.3, rm = Math.max(0.05, 0.0006 * d);
+    strut(so, mx, y + 3.2, -d, mx, y + 6.6, -d, rm, [0.42, 0.42, 0.42], 2, 1, KIND.OTHER);
     if (Ls.lamps) {
-      const nw = Math.max(3, Math.round(cl / 2.4)), wc = WARM[i & 3], rr = Math.max(0.25, 0.0016 * d);
-      for (let t = 0; t < nw; t++) {
-        const lx = cx0 - cl / 2 + (t + 0.5) * cl / nw;
-        light(out, lx, y + 2.3, d - 1.4, rr * 1.3, rr, 0.05, wc, 0.95);
-        light(out, lx, y + 0.08, d - 5, rr * 1.3, 0.02, 3, wc, 0.35);
-      }
-      glowPoint(out, x + len * 0.3, y + 5.5, d, [0.95, 0.97, 1.0], rr * 0.8, 0.2, 5);
-      strut(out, x + len * 0.3, y + 1.2, -d, x + len * 0.3, y + 5.4, -d, Math.max(0.05, 0.0006 * d), [0.4, 0.4, 0.4], 2, 1, KIND.OTHER);
+      const nw = Math.max(3, Math.round(cl / 1.8)), wc = WARM[i & 3], rr = Math.max(0.22, 0.0015 * d);
+      for (let t = 0; t < nw; t++) light(lo, cx0 - cl / 2 + (t + 0.5) * cl / nw, y + 2.35, d - 1.4, rr * 1.2, rr * 1.2, 0.05, wc, 0.95);
+      glowPoint(lo, mx, y + 6.8, d, [0.95, 0.97, 1.0], rr * 0.8, 0.2, 5);
+      glowPoint(lo, x + bow * len * 0.46, y + 1.9, d - 0.6, bow > 0 ? NAV_GREEN : NAV_RED, rr * 0.6, 0.2, 4);
+      light(out, x + bow * len * 0.1, y + 1.6, d - 1.3, len * 0.22, 0.5, 0.1, wc, 0.14);                                       // the wheelhouse's light on the deck
     }
     if (out.due()) yield;
   }
@@ -1263,6 +1461,7 @@ function* near(ctx, emit) {
   yield* streetLights(ctx, out, L, ctx.zNear, ctx.zFar, false);
   yield* riverLights(ctx, out, L);
   yield* streetCars(ctx, out, L, ctx.zNear, ctx.zFar);
+  yield* streetTraffic(ctx, out, L);
   yield* trafficSignals(ctx, out, L);
   yield* repeatingShop(ctx, out, L, dz.logic || 0);
   // blocks, nearest rows first (they matter most); trees after
@@ -1278,7 +1477,7 @@ function* near(ctx, emit) {
   }
   yield* streetTrees(ctx, out, L, ctx.zNear, ctx.zFar);
   out.limit = Infinity;
-  yield* fillGround(ctx, out, { power: 1.4, cover: 3.4, slope: false, color: (wx, d, rng) => groundColor(L, wx, d, rng) });
+  yield* fillGround(ctx, riverAt(L, ctx.x0) || riverAt(L, ctx.x0 + ctx.length) ? waterOut(ctx, out, L) : out, { power: 1.4, cover: 3.4, slope: false, color: (wx, d, rng) => groundColor(L, wx, d, rng) });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1315,7 +1514,10 @@ function* midBuildings(ctx, out, L, cap, pattern, dz) {
       const mat = r() < 0.35 ? BRICK : CONCRETE;
       const id = hashInts(L.ws, 701, k, i);
       const tall = h > 70;
-      yield* cityBlock(ctx, out, cx - ctx.x0, d, {
+      // beyond the river the first rows' lights lie on the water (the near quay's edge cuts off
+      // the images of anything further or higher, as it would)
+      const mB = d < 800 ? wetBlock(ctx, L, cx) : null;
+      yield* cityBlock(ctx, mB && mB.rn < RIVER_FAR ? withMirror(out, mB.lv) : out, cx - ctx.x0, d, {
         w, dep, h, id, wall: mat[Math.floor(r() * mat.length)], k: 1.0, minS: 0.4, bayW: tall ? 3 : 2.8, floorH: 3.2,
         lit: out.L.lit * (tall ? 0.75 : 1), pattern, dark: false, kind: h > 600 ? KIND.SURREAL : KIND.BUILDING,
         fade: h > 600,
@@ -1326,7 +1528,7 @@ function* midBuildings(ctx, out, L, cap, pattern, dz) {
       if (!tall && r() < 0.2 && out.L.signs) {
         const nc = NEON[Math.floor(r() * NEON.length)];
         const sw = w * (0.4 + 0.4 * r()), ns = Math.max(3, Math.round(sw / Math.max(0.8, 0.004 * d)));
-        for (let s = 0; s < ns; s++) light(out, x - sw / 2 + (s + 0.5) * sw / ns, top + 2.2, d - dep / 2, sw / ns * 0.45, Math.max(0.7, 0.002 * d), 0.1, nc, 0.95);
+        for (let s = 0; s < ns; s++) light(out, x - sw / 2 + (s + 0.5) * sw / ns, top + 2.2, d - dep / 2, sw / ns * 0.45, Math.max(0.7, 0.002 * d), 0.1, nc, 0.95, chorus((id >>> 5) & 7));
         light(out, x, top + 2.2, d - dep / 2 + 0.2, sw * 0.6, Math.max(2, 0.006 * d), 0.5, nc, 0.12);
       }
       // crown and corner strips, steam (their own rng: the layout's draws above stay as they were)
@@ -1347,11 +1549,14 @@ function* towerDress(ctx, out, x, d, w, dep, h, top, id, tall) {
   if (Ls.signs && r() < (tall ? 0.55 : h > 35 ? 0.1 : 0.03)) {
     const c = CROWN[Math.floor(r() * CROWN.length)], th = Math.max(0.25, 0.0013 * d), su = Math.max(0.7, 0.004 * d);
     const n = Math.max(3, Math.ceil(w / (1.3 * su)));
-    for (let i = 0; i < n; i++) light(out, x - w / 2 + (i + 0.5) * w / n, top - th * 1.2, df, w / n * 0.68, th, 0.1, c, 0.95);
+    // (a crown is one chorus group, so the towers' crowns flare in turns on the hats; a corner
+    // strip is dealt all eight groups by height, so the lit part of it jumps up and down the tower)
+    const cg = id & 7;
+    for (let i = 0; i < n; i++) light(out, x - w / 2 + (i + 0.5) * w / n, top - th * 1.2, df, w / n * 0.68, th, 0.1, c, 0.95, chorus(cg));
     if (r() < 0.3) {
       // up both front corners, from a quarter of the way up
       const y0 = top - h * 0.75, m = Math.max(3, Math.ceil(h * 0.75 / (1.3 * su)));
-      for (const s of [-1, 1]) for (let j = 0; j < m; j++) light(out, x + s * (w / 2 - 0.2), y0 + (j + 0.5) * (top - y0) / m, df, th, (top - y0) / m * 0.68, 0.1, c, 0.9);
+      for (const s of [-1, 1]) for (let j = 0; j < m; j++) light(out, x + s * (w / 2 - 0.2), y0 + (j + 0.5) * (top - y0) / m, df, th, (top - y0) / m * 0.68, 0.1, c, 0.9, chorus(cg + 1 + Math.floor(j * 7 / m)));
     }
     light(out, x, top - th * 2, df + 0.3, w * 0.55, Math.max(1.5, 0.005 * d), 0.5, c, 0.08);     // the glow on the wall under it
   }
@@ -1387,7 +1592,9 @@ function* mid(ctx, emit) {
   if ((dz.topology || 0) > 0) yield* floatingBlocks(ctx, out, L, dz.topology);
   yield* midBuildings(ctx, out, L, cap, pattern, dz);
   out.limit = Infinity;
-  yield* fillGround(ctx, out, { power: 1.2, cover: 3, maxR: 0.05, color: (wx, d, rng) => groundColor(L, wx, d, rng) });
+  let wet = false;
+  for (let x = ctx.x0; x <= ctx.x0 + ctx.length && !wet; x += CW / 2) wet = riverAt(L, x);
+  yield* fillGround(ctx, wet ? waterOut(ctx, out, L) : out, { power: 1.2, cover: 3, maxR: 0.05, color: (wx, d, rng) => groundColor(L, wx, d, rng) });
 }
 
 // ---------------------------------------------------------------------------------------------

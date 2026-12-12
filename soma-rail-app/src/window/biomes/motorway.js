@@ -30,6 +30,11 @@
 // trees on groups 0 and 2, hedges, scrub and bushes on 1 and 3, neighbours alternating, so half of
 // each answer on every beat); the marker posts' reflectors in turns (kit chorus()); the lights on
 // the hats, the lamp columns in a chase along the road. Vehicles are rigid and never swell.
+// Signs and signals answer the hats in turns as well (chorus groups dealt in order, so the lit
+// part steps along the thing): the names on the service building and the depot, the fuel totem,
+// a gantry's amber flashers (upper and lower pair alternately), a recovery truck's beacon bar, a
+// TV mast's red lamps, an airport's approach line. The depot's eaves strip chases with the lamps.
+// The wind farm's rotors turn (kit blade(), MOVE.SPIN).
 //
 // Structure (as karst.js): one pure layout of WORLD x, hashed from the world seed and cached per
 // terrain: the motorway's course (distance and level along x), junctions, service areas, lit
@@ -49,7 +54,7 @@ import { makeTerrain } from '../terrain.js';
 import {
   KIND, MOVE, makeOut, worldSeed, worldRng, worldHash, cellsAround, groundY, detail, jitter, mul3, mix3, smooth,
   clamp, lerp, quatXTo, strut, hedge, broadleaf, house, overheadLine, fence, blob, bush, treeSplats,
-  facetRock, BODY, trafficBody, grove, chorus,
+  facetRock, BODY, trafficBody, grove, chorus, blade,
 } from './kit.js';
 import { downsLayout } from './downs.js';
 
@@ -126,7 +131,8 @@ function L(out, x, y, d, sx, sy, sz, c, o, mv = 0) { return out(x, y, -d, sx, sy
 // A point light: a small bright core and at most a slightly larger faint halo.
 function point(out, x, y, d, c, r, halo = 0.12, hk = 3.2, mv = 0) {
   L(out, x, y, d, r, r, r, c, 1, mv);
-  if (halo > 0) L(out, x, y, d + 0.05, r * hk, r * hk, r * hk * 0.6, c, halo, mv);
+  // (a chorus splat is always drawn opaque, so a halo never takes a chorus tag: the core alone answers)
+  if (halo > 0) L(out, x, y, d + 0.05, r * hk, r * hk, r * hk * 0.6, c, halo, (mv & 15) === MOVE.CHORUS ? 0 : mv);
 }
 // A pool of light lying on the ground: rx along the track, rz across.
 // It is cut into strips across the line of sight: splats are sorted by their centres, so one big
@@ -907,7 +913,8 @@ function* gantry(ctx, out, R, wx, Ls, rng, kind = KIND.OTHER) {
         if (!Ls.on) continue;
         const pr = Math.max(0.07, 0.0009 * dd);
         if (mode < 0.55) {
-          for (const [a, b] of [[-0.55, -0.55], [0.55, -0.55], [-0.55, 0.55], [0.55, 0.55]]) L(out, fx + c * -0.04, yc + b, dd + a, 0.04, pr, pr, AMBER, 1);
+          // (the upper pair and the lower pair in chorus groups half the eight apart: never lit up together, as the flashers alternate)
+          for (const [a, b] of [[-0.55, -0.55], [0.55, -0.55], [-0.55, 0.55], [0.55, 0.55]]) L(out, fx + c * -0.04, yc + b, dd + a, 0.04, pr, pr, AMBER, 1, chorus(b > 0 ? 1 : 5));
         } else if (mode < 0.8) {
           for (let t = 0; t < 10; t++) { const a = t / 10 * Math.PI * 2; L(out, fx + c * -0.04, yc + 0.6 * Math.sin(a), dd + 0.6 * Math.cos(a), 0.04, pr * 0.8, pr * 0.8, RED, 1); }
           L(out, fx + c * -0.04, yc, dd - 0.15, 0.04, 0.25, 0.08, WHITE, 0.8);
@@ -1201,7 +1208,7 @@ function* serviceArea(ctx, out, W, R, Ls, dz) {
     if (inBand(ctx, td)) {
       for (let y = 0.25; y < th; y += 0.5) nat(out, tx, Tp + y, td + 0.3, 1.0, 0.3, 0.25, [0.3, 0.3, 0.32]);
       if (Ls.on) {
-        for (let y = th - 2.2; y < th - 0.1; y += 0.42) L(out, tx, Tp + y, td, 0.95, 0.26, 0.06, brand, 0.95);
+        for (let y = th - 2.2, t = 0; y < th - 0.1; y += 0.42, t++) L(out, tx, Tp + y, td, 0.95, 0.26, 0.06, brand, 0.95, chorus(t));   // the totem's panels in turn
         for (let row = 0; row < 4; row++) {
           for (let dg = 0; dg < 4; dg++) {
             const y = Tp + th - 3.2 - row * 1.25;
@@ -1231,7 +1238,7 @@ function* serviceArea(ctx, out, W, R, Ls, dz) {
         if (out.due()) yield;
       }
       if (Ls.on) {
-        for (let a = 0; a < 16; a++) L(out, bx - 12 + a * 1.6, Tp + bh + 1.2, bd - bdp / 2, 0.75, 0.6, 0.08, brand, 0.9);
+        for (let a = 0; a < 16; a++) L(out, bx - 12 + a * 1.6, Tp + bh + 1.2, bd - bdp / 2, 0.75, 0.6, 0.08, brand, 0.9, chorus(a >> 1));   // the name's letters in pairs, the lit part stepping along it
         pool(out, bx, Tp, bd - bdp / 2 - 8, 40, 9, WARM[2], 0.1);
       }
     }
@@ -1276,39 +1283,101 @@ function* serviceArea(ctx, out, W, R, Ls, dz) {
   }
 }
 
-// A distribution depot beyond the far carriageway: a shed 300 m long and 15 m high, its cladding
-// washed by the yard's floodlights, a row of dock doors along its foot (most open and lit, a
-// trailer backed up to some), the company's name in light on the wall, masts with white floods over
-// a yard of parked trailers, a gatehouse. All of it stands still. By day the same, unlit.
+// A distribution depot beyond the far carriageway: a shed 300 m long and 17 m high with a high-bay
+// store twice that height at one end, its cladding in bays washed by the yard's floodlights, a row
+// of dock doors along its foot (most open and lit, a trailer backed up to some, a small signal lamp
+// by each: red where a trailer stands, green where the dock is free), the company's name in light
+// on the wall and again, larger, at the top of the high bay, masts with white floods over a yard of
+// parked trailers, a gatehouse. All of it stands still. By day the same, unlit.
+// What answers the music: a strip of light along the eaves and round the top of the high bay that
+// chases with the road's lamps (MOVE.CHASE); the letters of the name in chorus groups dealt in
+// order, so the lit part of the name steps along it; the dock signals in turns.
+// (It was 15 m of wall whose top row of splats was its roof line: a soft edge, 38 px high in a
+// 540 px frame. The roof line is now a fascia of thin long splats over a flattened top course,
+// with the lit strip on it; and the high bay gives it a shape against the sky.)
+function* depotWall(out, x0, y0, d0, U, V, s, colorAt) {
+  // as frontFace, but the top course is flattened and ends under the fascia the caller draws
+  const nu = Math.max(1, Math.round(U / (s * 1.5))), nv = Math.max(2, Math.round(V / (s * 1.5)));
+  const su = (U / nu) * 0.62, sv = (V / nv) * 0.62;
+  for (let i = 0; i < nu; i++) {
+    for (let j = 0; j < nv; j++) {
+      const a = (i + 0.5) / nu, top = j === nv - 1, b = top ? (j + 0.3) / nv : (j + 0.5) / nv;
+      const c = colorAt(a, b);
+      if (!c) continue;
+      out(x0 + a * U, y0 + b * V, -d0, su, top ? sv * 0.6 : sv, s * 0.1, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.BUILDING);
+    }
+    if (out.due()) yield;
+  }
+}
+// The roof line of a wall from x0 for U metres at height y: a fascia (two courses of thin long
+// splats in colour c, crisp where the wall's own top was soft) and, lit, a strip of light along it.
+function* depotEaves(out, x0, y, d0, U, c, Ls, lightC) {
+  const n = Math.max(2, Math.round(U / 3)), su = U / n * 0.68, th = Math.max(0.3, 0.0014 * d0);
+  for (let i = 0; i < n; i++) {
+    const px = x0 + (i + 0.5) * U / n;
+    out(px, y - th * 2.2, -(d0 - 0.15), su, th * 1.3, 0.15, c[0] * 0.55, c[1] * 0.55, c[2] * 0.55, 1, 0, 0, 0, 1, KIND.BUILDING);
+    out(px, y - th * 0.6, -(d0 - 0.2), su, th, 0.15, c[0] * 0.4, c[1] * 0.4, c[2] * 0.4, 1, 0, 0, 0, 1, KIND.BUILDING);
+    if (Ls.on) L(out, px, y + th * 0.3, d0 - 0.25, su, th * 0.55, 0.1, lightC, 0.8, MOVE.CHASE);
+    if (out.due()) yield;
+  }
+}
 function* depot(ctx, out, W, R, Ls, s) {
   const x = s.sx - ctx.x0, D = s.D, Tp = s.Tp;
   const r = makeRng(s.seed);
   const brand = BRAND[s.brand];
-  const bw = 300, bdp = 54, bh = 15, bd = D + 158, df = bd - bdp / 2;      // the front wall stands at D + 131
+  const bw = 300, bdp = 54, bh = 17, bd = D + 158, df = bd - bdp / 2;      // the front wall stands at D + 131
+  const hbW = 72, hbH = 34, hbX = x + (s.central ? 1 : -1) * (bw / 2 - hbW / 2 - 14);   // the high bay, at the end away from the gate
   if (inBand(ctx, df)) {
     const sb = Math.max(0.7, detail(out, df, 1.3));
-    const clad = [0.6, 0.62, 0.65], nDoor = 30;
-    const doorOn = []; for (let k = 0; k < nDoor; k++) doorOn.push(r() < 0.62);
-    yield* frontFace(out, x - bw / 2, Tp - 0.2, df, bw, bh, sb, (a, b) => {
-      if (b > 0.86) return mul3(brand, 0.5);                                       // a band of the company's colour under the eaves
-      if (b < 0.3 && b > 0.07) {                                                   // the dock doors, 4.4 m high, one in every 10 m
-        const u = a * nDoor, k = Math.floor(u), f = u - k;
-        if (f > 0.3 && f < 0.7) return Ls.on && doorOn[k] ? { c: k % 5 === 0 ? WARM[2] : CANOPY, o: 0.85 } : [0.14, 0.15, 0.17];
-      }
-      return mul3(clad, 0.9 + 0.1 * b);
+    const clad = [0.6, 0.62, 0.65], dark = [0.3, 0.33, 0.4], nDoor = 30;
+    const doorOn = [], docked = [];
+    for (let k = 0; k < nDoor; k++) { doorOn.push(r() < 0.62); docked.push(r() < 0.4); }
+    // the high bay first (it stands behind the shed's front by a metre): banded dark cladding, its
+    // sides above the shed's roof, and round its top the fascia and the strip of light
+    yield* depotWall(out, hbX - hbW / 2, Tp + bh - 1, df + 1, hbW, hbH - bh + 1, sb, (a, b) => mul3(dark, (Math.floor(b * 5) & 1 ? 0.8 : 1) * (0.92 + 0.08 * Math.sin(a * 40))));
+    yield* sideFace(out, hbX - hbW / 2, Tp + bh, df + 1, bdp - 2, hbH - bh - 0.5, sb * 1.5, () => mul3(dark, 1.1));
+    yield* sideFace(out, hbX + hbW / 2, Tp + bh, df + 1, bdp - 2, hbH - bh - 0.5, sb * 1.5, () => mul3(dark, 0.6));
+    yield* depotEaves(out, hbX - hbW / 2, Tp + hbH, df + 0.9, hbW, brand, Ls, brand);
+    // the shed: pale cladding in 10 m bays (every other one a shade darker, a dark joint between),
+    // a dark plinth, the door openings
+    yield* depotWall(out, x - bw / 2, Tp - 0.2, df, bw, bh + 0.2, sb, (a, b) => {
+      const u = a * nDoor, k = Math.floor(u), f = u - k;
+      if (b < 0.3 && b > 0.05 && f > 0.3 && f < 0.7) return [0.1, 0.11, 0.13];
+      if (b < 0.05) return mul3(clad, 0.5);
+      return mul3(clad, (0.88 + 0.12 * b) * (k & 1 ? 0.86 : 1) * (f < 0.06 || f > 0.94 ? 0.7 : 1));
     });
     yield* sideFace(out, x - bw / 2, Tp - 0.2, df, bdp, bh, sb * 1.5, () => mul3(clad, 1.05));
     yield* sideFace(out, x + bw / 2, Tp - 0.2, df, bdp, bh, sb * 1.5, () => mul3(clad, 0.65));
+    yield* depotEaves(out, x - bw / 2, Tp + bh, df, bw, brand, Ls, brand);
+    // the dock doors, 4 m wide and 4.4 m high, one in every 10 m: an open one is a lit opening
+    // (two panes side by side over two, so it has corners), a shut one a ribbed dark shutter; and
+    // by each a signal lamp
+    const dy0 = Tp + bh * 0.06, dh = 4.4;
+    for (let k = 0; k < nDoor; k++) {
+      const cx = x - bw / 2 + (k + 0.5) * bw / nDoor;
+      if (Ls.on && doorOn[k]) {
+        const c = k % 5 === 0 ? WARM[2] : CANOPY;
+        for (const ox of [-1, 1]) for (const oy of [0.27, 0.73]) L(out, cx + ox * 0.95, dy0 + dh * oy, df - 0.12, 0.72, dh * 0.2, 0.06, c, 0.85);
+        pool(out, cx, Tp, df - 5, 3.4, 4, c, 0.12);
+      } else for (let t = 0; t < 4; t++) out(cx, dy0 + dh * (t + 0.5) / 4, -(df - 0.1), 1.5, dh * 0.11, 0.06, 0.2, 0.21, 0.23, 1, 0, 0, 0, 1, KIND.BUILDING);
+      if (Ls.on) L(out, cx + 3.1, dy0 + dh + 0.6, df - 0.15, 0.24, 0.24, 0.1, docked[k] ? RED : SIG_GREEN, 1, chorus(k * 3));
+      if (out.due()) yield;
+    }
     if (Ls.on) {
-      // the floods' light on the cladding (strongest low down), and the name on the wall
+      // the floods' light on the cladding (strongest low down), and the name on the wall: block
+      // letters two splats high, and again larger on the high bay
       for (let a = -bw / 2 + 12; a < bw / 2; a += 24) { L(out, x + a, Tp + 4.5, df - 0.2, 15, 4.5, 0.1, LED, 0.13); L(out, x + a, Tp + 8, df - 0.15, 15, 2.6, 0.1, LED, 0.06); }
-      for (let a = 0; a < 14; a++) if (a !== 5 && a !== 9) L(out, x - 60 + a * 2.6, Tp + bh * 0.66, df - 0.3, 0.95, 1.3, 0.08, brand, 0.95);
+      const nx0 = x - (hbX - x) * 0.35 - 20;
+      for (let a = 0; a < 14; a++) if (a !== 5 && a !== 9) for (const oy of [-0.75, 0.75]) L(out, nx0 + a * 2.9, Tp + bh * 0.66 + oy, df - 0.3, 0.85, 0.72, 0.08, brand, 0.95, chorus(a >> 1));
+      for (let a = 0; a < 9; a++) if (a !== 4) for (const oy of [-1.2, 1.2]) L(out, hbX - 22 + a * 5.5, Tp + hbH - 7 + oy, df + 0.7, 1.7, 1.15, 0.08, brand, 0.95, chorus(7 - a));
+      L(out, hbX, Tp + hbH - 7, df + 0.8, 26, 4.5, 0.3, brand, 0.1);                         // the sign's glow on the cladding
+      for (const ex of [-1, 1]) point(out, hbX + ex * (hbW / 2 - 1), Tp + hbH + 1.4, df + 1, RED, Math.max(0.3, 0.0022 * df), 0.15, 3);
       pool(out, x, Tp, df - 7, bw * 0.5, 7, CANOPY, 0.1);
     }
     if (out.due()) yield;
     // trailers backed up to some of the docks: the rear doors face the wall, so the eye sees a box end on
     for (let k = 0; k < nDoor; k++) {
-      if (r() > 0.4) continue;
+      if (!docked[k]) continue;
       const tx = x - bw / 2 + (k + 0.5) * bw / nDoor, tc = r() < 0.6 ? [0.7, 0.7, 0.68] : r() < 0.5 ? [0.3, 0.34, 0.42] : [0.5, 0.2, 0.15];
       vbox(out, tx, Tp + 1.2, df - 8.5, 2.6, 2.9, 13.6, tc, 0.8, MOVE.STILL);
       natS(out, tx, Tp + 0.6, df - 15, 1.2, 0.5, 0.3, [0.07, 0.07, 0.07]);
@@ -1365,7 +1434,7 @@ function* lorry(ctx, out, x, y, d, r, Ls, mode) {
   if (mode === 'parked') return;
   for (let a = 0; a < 5; a++) L(out, x + 2 + a * 3, y + 0.95, d - 1.3, 0.07, 0.07, 0.07, AMBER, 1);
   if (mode === 'hazard') {
-    for (const [px, pd] of [[x - cabL + 0.5, d - 1.1], [x + 1 + len, d - 1.1]]) point(out, px, y + 1.1, pd - 0.1, AMBER, 0.16, 0.25, 3);
+    for (const [px, pd] of [[x - cabL + 0.5, d - 1.1], [x + 1 + len, d - 1.1]]) point(out, px, y + 1.1, pd - 0.1, AMBER, 0.16, 0.25, 3, chorus(3));   // the flashers, together
     for (const pd of [d - 0.9, d + 0.9]) point(out, x + 1 + len + 0.05, y + 1.1, pd, RED, 0.1, 0.2, 3);
   }
   if (out.due()) yield;
@@ -1383,7 +1452,7 @@ function* recovery(ctx, out, x, y, d, r, Ls) {
   vbox(out, tx - 2.4, y + 0.7, d, 2.2, 2.1, 2.3, [0.7, 0.62, 0.2], s * 0.7, MOVE.STILL);
   for (const wx of [tx - 2.2, tx + 4.5]) natS(out, wx, y + 0.5, d - 1.2, 0.5, 0.5, 0.15, [0.06, 0.06, 0.06]);
   if (!Ls.on) return;
-  for (const o of [-0.5, 0, 0.5]) point(out, tx - 2.4, y + 3.1, d + o, AMBER, 0.13, 0.22, 3.5);
+  for (const o of [-0.5, 0, 0.5]) point(out, tx - 2.4, y + 3.1, d + o, AMBER, 0.13, 0.22, 3.5, chorus(2 + Math.round(o * 6)));   // the beacon bar's lamps in turn (chorus groups 7, 2, 5)
   for (const px of [x - 2, x + 2]) point(out, px, y + 0.7, d - 0.9, AMBER, 0.08, 0.2, 3);
   point(out, tx + 3, y + 0.8, d - 0.9, RED, 0.08, 0.15, 3);
   pool(out, tx - 2.4, y, d, 7, 5, AMBER, 0.08);
@@ -1478,7 +1547,9 @@ function* tree(ctx, out, W, Ls, x, d, opts, g) {
   yield* broadleaf(ctx, withMove(out, mv), x, d, { ...opts, y: y0 });
   if (!Ls.on) return;
   const H = opts.height || 12, Wc = Math.min(opts.crown || H * 0.75, H * 1.1);
-  moonRim(out, x, y0 + H - Wc * 0.5 * 0.85, d, Wc * 0.5, Wc * 0.5 * 0.85, mv, hashInts(W.ws, 991, Math.round((ctx.x0 + x) * 4), Math.round(d * 4)), Ls.night);
+  // (opts.rim: a wood's crowns overlap, and their rims at full strength ran together into a white
+  // band lying on the wood like mist or snow; a tree standing alone keeps three quarters)
+  moonRim(out, x, y0 + H - Wc * 0.5 * 0.85, d, Wc * 0.5, Wc * 0.5 * 0.85, mv, hashInts(W.ws, 991, Math.round((ctx.x0 + x) * 4), Math.round(d * 4)), Ls.night * (opts.rim != null ? opts.rim : 0.75));
 }
 // A shrub on the beat (group g) at height y, and, standing in a lamp's light (k > 0, colour col),
 // its lit face: a few splats of faint light on the side towards the camera (and the lamps), so
@@ -1501,7 +1572,10 @@ function* shrub(ctx, out, x, y, d, w, h, opts, g, col = null, k = 0) {
 function* farmstead(ctx, out, W, f, Ls) {
   const r = makeRng(f.seed);
   const x = f.fx - ctx.x0, d = f.fd;
-  const w = 9 + 3 * r(), dep = 6.5 + r(), h = 5.6;
+  // Drawn FK times life size, as the figures and the stones are: a farmhouse 6 m to the eaves,
+  // 180 to 250 m out and below the eye, was 25 px of dark wall with a speck of light in it.
+  const FK = 1.5;
+  const w = (9 + 3 * r()) * FK, dep = (6.5 + r()) * FK, h = 5.6 * FK;
   const y = Math.min(groundY(ctx, x - w / 2, d - dep / 2), groundY(ctx, x + w / 2, d - dep / 2), groundY(ctx, x, d + dep / 2)) - 0.3;
   const wall = WALLS[Math.floor(r() * WALLS.length)], roof = ROOFS[Math.floor(r() * ROOFS.length)];
   yield* house(ctx, out, x, d, { w, depth: dep, h, wall, roof, windows: false, rng: r, y });
@@ -1512,31 +1586,41 @@ function* farmstead(ctx, out, W, f, Ls) {
   let lit = 0;
   for (let fl = 0; fl < 2; fl++) {
     for (let b = 0; b < 3; b++) {
-      const wy = base + (fl ? 3.7 : 1.4);
+      const wy = base + (fl ? 3.7 : 1.4) * FK;
       const on = Ls.on && (((b * 5 + fl * 3 + (f.seed & 7)) % 6) < f.windows);
-      if (on) { lit++; L(out, x + bays[b], wy, front, 0.42, 0.5, 0.05, WARM[Math.floor(r() * WARM.length)], 0.9); }
-      else nat(out, x + bays[b], wy, front, 0.42, 0.5, 0.05, [0.08, 0.09, 0.1], 1, KIND.BUILDING);
+      // a sash window: two panes one over the other with the bar between, so it is an upright
+      // oblong with corners, not a dot; a pale sill under it
+      const wc = on ? WARM[Math.floor(r() * WARM.length)] : null;
+      if (on) lit++;
+      for (const oy of [-0.36, 0.36]) {
+        if (on) L(out, x + bays[b], wy + oy * FK, front, 0.4 * FK, 0.3 * FK, 0.05, wc, 0.9);
+        else nat(out, x + bays[b], wy + oy * FK, front, 0.4 * FK, 0.3 * FK, 0.05, [0.08, 0.09, 0.1], 1, KIND.BUILDING);
+      }
+      nat(out, x + bays[b], wy - 0.8 * FK, front - 0.05, 0.55 * FK, 0.07 * FK, 0.08, [0.6, 0.58, 0.52], 1, KIND.BUILDING);
+      if (on) L(out, x + bays[b], wy - 1.6 * FK, front - 0.1, 1.1 * FK, 0.7 * FK, 0.05, wc, 0.07);      // its light on the wall under it
     }
   }
-  if (Ls.on && r() < 0.6) L(out, x - w / 2 - 0.08, base + 4.6, d, 0.05, 0.42, 0.34, WARM[0], 0.85);
-  if (Ls.on) pool(out, x, y + 0.3, front - 3, 4.5, 2.5, WARM[1], 0.08);
+  if (Ls.on && r() < 0.6) L(out, x - w / 2 - 0.08, base + 4.6 * FK, d, 0.05, 0.42 * FK, 0.34 * FK, WARM[0], 0.85);
+  if (Ls.on) pool(out, x, y + 0.3, front - 3, 4.5 * FK, 2.5, WARM[1], lit ? 0.12 : 0.05);
   // the barn
-  const bx = x + (r() < 0.5 ? -1 : 1) * (17 + 5 * r()), bd = d + 6 + 8 * r(), bw = 18, bdp = 10;
+  const bx = x + (r() < 0.5 ? -1 : 1) * (17 + 5 * r()) * FK, bd = d + 6 + 8 * r(), bw = 18 * FK, bdp = 10 * FK;
   const by = Math.min(groundY(ctx, bx - bw / 2, bd - bdp / 2), groundY(ctx, bx + bw / 2, bd - bdp / 2)) - 0.3;
-  yield* house(ctx, out, bx, bd, { w: bw, depth: bdp, h: 5, roofH: 2.6, wall: r() < 0.6 ? [0.17, 0.15, 0.13] : [0.36, 0.34, 0.31], roof: [0.42, 0.43, 0.42], windows: false, chimney: false, rng: r, y: by });
+  yield* house(ctx, out, bx, bd, { w: bw, depth: bdp, h: 5 * FK, roofH: 2.6 * FK, wall: r() < 0.6 ? [0.17, 0.15, 0.13] : [0.36, 0.34, 0.31], roof: [0.42, 0.43, 0.42], windows: false, chimney: false, rng: r, y: by });
   if (f.yard) {
-    const lx = bx - bw * 0.25, ly = by + 4.6, ld = bd - bdp / 2 - 0.25;
+    const lx = bx - bw * 0.25, ly = by + 4.6 * FK, ld = bd - bdp / 2 - 0.25;
     const c = r() < 0.5 ? LED : SODIUM;
     if (Ls.on) {
       point(out, lx, ly, ld, c, 0.12, 0.2, 3);
-      L(out, lx, ly - 1.6, ld + 0.15, 3.2, 2.0, 0.08, c, 0.12);          // the lit wall round it
+      L(out, lx, ly - 2.4, ld + 0.15, 5, 3.0, 0.08, c, 0.14);            // the lit wall round it
+      // the barn's great door under the lamp, standing open on the dark
+      nat(out, lx + 5, by + 2.4 * FK, ld + 0.1, 1.9 * FK, 2.3 * FK, 0.06, [0.05, 0.05, 0.05], 1, KIND.BUILDING);
       pool(out, lx, by + 0.3, ld - 5, 9, 6, c, 0.14);
       pool(out, lx, by + 0.3, ld - 3, 4, 3, c, 0.16);
     } else nat(out, lx, ly, ld, 0.25, 0.15, 0.2, [0.3, 0.3, 0.3]);
   }
   // a car at the gate, its headlights on, light on the lane ahead of it
   if (f.car) {
-    const cx = x + (r() < 0.5 ? -1 : 1) * (w / 2 + 9), cd = front - 9, dir = r() < 0.5 ? -1 : 1;
+    const cx = x + (r() < 0.5 ? -1 : 1) * (w / 2 + 9), cd = front - 11, dir = r() < 0.5 ? -1 : 1;
     const cy = groundY(ctx, cx, cd);
     natS(out, cx, cy + 0.6, cd, 2.0, 0.42, 0.85, [0.2, 0.22, 0.24]);
     natS(out, cx - dir * 0.25, cy + 1.15, cd, 1.1, 0.3, 0.7, [0.1, 0.11, 0.13]);
@@ -1680,7 +1764,7 @@ function* woods(ctx, out, W, R, Ls, dLo, dHi, sp) {
       const f = downsLayout.fieldAt(F, wx, d);
       if (!f.wood) continue;
       if (R && d < 340 && !clearOfRoad(W, R, wx, d, 40)) continue;
-      yield* tree(ctx, out, W, Ls, wx - ctx.x0, d, { height: 6.5 + 2 * tr(), crown: sp * 1.5, rng: tr, color: PAL.foliage, n: Math.max(3, Math.round(treeSplats(out, d, sp * 1.5) * 0.5)) }, treeGroup(gx + gd));
+      yield* tree(ctx, out, W, Ls, wx - ctx.x0, d, { height: 6.5 + 2 * tr(), crown: sp * 1.5, rng: tr, color: PAL.foliage, n: Math.max(3, Math.round(treeSplats(out, d, sp * 1.5) * 0.5)), rim: 0.36 }, treeGroup(gx + gd));
       if (out.n > out.limit) return;
     }
   }
@@ -2195,7 +2279,8 @@ function* mast(ctx, out, W, lm, Ls) {
   bar(out, x, y, d, x, y + h, d, r, [0.5, 0.5, 0.5], 14, KIND.MAST);
   for (const [a, b] of [[-1, 0], [1, 0], [0, 1]]) bar(out, x, y + h * 0.66, d, x + a * h * 0.45, y, d + b * h * 0.45, r * 0.4, [0.4, 0.4, 0.4], 8, KIND.WIRE, 0.5);
   // aircraft warning lights burn day and night
-  for (let k = 1; k <= 6; k++) point(out, x, y + h * k / 6, d, RED, farR(d, k === 6 ? 1.3 : 1), 0);
+  // (dealt chorus groups by height, so on the hats the brighter lamps step up and down the mast)
+  for (let k = 1; k <= 6; k++) point(out, x, y + h * k / 6, d, RED, farR(d, k === 6 ? 1.3 : 1), 0, 3.2, chorus(k));
   void Ls;
   if (out.due()) yield;
 }
@@ -2243,7 +2328,7 @@ function* power(ctx, out, W, lm, Ls) {
   if (inBand(ctx, cd) && cxw - ctx.x0 > -20 && cxw - ctx.x0 < ctx.length + 20) {
     const y = W.H(cxw, cd);
     bar(out, cxw - ctx.x0, y, cd, cxw - ctx.x0, y + 198, cd, 4, [0.45, 0.45, 0.44], 12, KIND.BUILDING);
-    if (on) for (const f of [0.33, 0.66, 1]) point(out, cxw - ctx.x0, y + 198 * f, cd - 5, RED, farR(cd), 0);
+    if (on) for (const f of [0.33, 0.66, 1]) point(out, cxw - ctx.x0, y + 198 * f, cd - 5, RED, farR(cd), 0, 3.2, chorus(Math.round(f * 3) * 3));
   }
   if (on) {
     for (let k = 0; k < 50; k++) {
@@ -2295,10 +2380,8 @@ function* windfarm(ctx, out, W, lm, Ls) {
     const col = [0.7, 0.71, 0.72];
     bar(out, x, y, d, x, y + H, d, rr * 1.6, col, 8, KIND.MAST);
     out(x, y + H, -(d - 2), 4, 2, 3, col[0], col[1], col[2], 1, 0, 0, 0, 1, KIND.MAST);
-    for (let b = 0; b < 3; b++) {
-      const a = rot + b * Math.PI * 2 / 3;
-      bar(out, x, y + H, d - 4, x + Math.cos(a) * B, y + H + Math.sin(a) * B, d - 4, rr, col, 5, KIND.MAST);
-    }
+    // the rotor turns (kit blade(), MOVE.SPIN: thirteen turns a minute; the blades were three fixed bars)
+    for (let b = 0; b < 3; b++) blade(out, x, y + H, -(d - 4), B, rot + b * Math.PI * 2 / 3, rr * 1.5, rr * 0.7, col, 5, KIND.MAST);
     if (Ls.on) point(out, x, y + H + 3, d - 3, RED, farR(d, 1.1), 0);
     if (out.due()) yield;
   }
@@ -2309,25 +2392,27 @@ function* airport(ctx, out, W, lm, Ls) {
   const ux = Math.cos(lm.ang), ud = Math.sin(lm.ang);
   const px = -ud, pd = ux;
   const len = 2800, half = 30;
-  const put = (along, across, c, k = 1, o = 1, lift = 1) => {
+  const put = (along, across, c, k = 1, o = 1, lift = 1, mv = 0) => {
     const wx = lm.x + ux * along + px * across, d = lm.d + ud * along + pd * across;
     if (!inBand(ctx, d)) return;
     const x = wx - ctx.x0;
     if (x < 0 || x >= ctx.length) return;
-    L(out, x, W.H(wx, d) + lift, d, farR(d, 0.7 * k), farR(d, 0.6 * k), farR(d, 0.7 * k), c, o);
+    L(out, x, W.H(wx, d) + lift, d, farR(d, 0.7 * k), farR(d, 0.6 * k), farR(d, 0.7 * k), c, o, mv);
   };
   // runway edge lights, white, every 60 m; threshold green, end red
   for (let a = -len / 2; a <= len / 2; a += 60) { put(a, -half, WHITE, 0.8, 0.85); put(a, half, WHITE, 0.8, 0.85); }
   for (let t = -half; t <= half; t += 10) { put(-len / 2, t, SIG_GREEN, 0.9, 1); put(len / 2, t, RED, 0.9, 1); }
   // approach lights: a line of bright white beyond the threshold, with crossbars
-  for (let a = 30; a <= 900; a += 30) put(-len / 2 - a, 0, WHITE, 1.2, 1, 2);
+  // (the centreline in chorus groups dealt in order along it: the sequenced flashers that run in
+  // to the threshold, the lit part stepping along the line on the hats)
+  for (let a = 30; a <= 900; a += 30) put(-len / 2 - a, 0, WHITE, 1.2, 1, 2, chorus(Math.floor(a / 60)));
   for (let a = 150; a <= 900; a += 150) for (let t = -4; t <= 4; t++) if (t) put(-len / 2 - a, t * 6, WHITE, 0.9, 0.9, 2);
   // apron and terminal: a cluster of sodium and white
   const r = makeRng(hashInts(lm.seed, 11));
   for (let k = 0; k < 60; k++) put((r() - 0.5) * 900, -half - 250 - r() * 250, r() < 0.6 ? SODIUM : LED, 1, 0.8, 4 + 15 * r());
   // the beacon on its tower
-  put(300, -half - 420, WHITE, 1.6, 1, 30);
-  put(300, -half - 420, SIG_GREEN, 1.4, 1, 33);
+  put(300, -half - 420, WHITE, 1.6, 1, 30, chorus(0));
+  put(300, -half - 420, SIG_GREEN, 1.4, 1, 33, chorus(4));     // white and green in turn, as an airport's beacon shows
   if (out.due()) yield;
 }
 

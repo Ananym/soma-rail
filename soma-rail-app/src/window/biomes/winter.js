@@ -631,8 +631,14 @@ function heightAt(W, wx, d) {
   const rn = riverN(W, wx);
   if (rn < 1400) {
     const rw = riverW(W, wx), rc = rn + rw / 2, ad = Math.abs(d - rc);
+    // (and there the ice lies at least 5 m under the line, however the land rolls: on a rise it
+    // was level with the eye and a line two pixels deep)
+    const by = smooth(340, 250, rn), l0 = W.base(wx, rc) - 3.4, lvl = l0 > -5 ? lerp(l0, -5, by) : l0;
+    // Where the river runs by the line the ground falls to it all the way from the line, a broad
+    // shallow valley side, so its ice is seen from the window with the far bank standing over it.
+    // (It lay in a trench 3.4 m deep between two level banks, and the near bank hid all of it.)
+    if (by > 0 && d > 11 && d < rc) h = lerp(h, lvl, 0.92 * smooth(11, rn * 0.72, d) * by);
     if (ad < rw / 2 + 14) {
-      const lvl = W.base(wx, rc) - 3.4;
       const t = smooth(rw / 2 + 14, rw / 2, ad);
       h = lerp(h, lvl, t);
     }
@@ -722,7 +728,8 @@ function surface(W, wx, d) {
 function iceColor(W, s, wx, d, rng) {
   // dark ice swept clear in patches and lanes, snow lying elsewhere; long pale streaks of wind-polish
   const sw = noise2(wx / 38, d / 14, W.ws + 451) + 0.25 * noise2(wx / 9, d / 4, W.ws + 452);
-  const clear = smooth(0.62, 0.78, sw);
+  // (the river is swept clear over most of its width: a ribbon of dark ice between white banks)
+  const clear = s.ice === 1 ? 0.6 + 0.4 * smooth(0.3, 0.5, sw) : smooth(0.62, 0.78, sw);
   let c = mix3(C.iceMid, C.iceDark, 0.5 + 0.5 * noise2(wx / 90, d / 30, W.ws + 453));
   const st = noise2(wx / 55, d / (1.2 + 0.012 * d), W.ws + 454);
   c = mix3(c, C.iceLight, smooth(0.72, 0.9, st) * 0.7);
@@ -800,16 +807,30 @@ function* fillSurface(ctx, out, W, opts = {}) {
       const v = Math.pow(u, 0.6);
       let c;
       const snowy = rng() < 0.04 + 0.14 * v;
-      if (snowy) {
-        // a shelf of snow on the boughs: wide and flat
-        const c = mul3(snowTone(-0.2 * rng(), 0.9, 0.3 * rng()), 0.7 + 0.25 * v);
-        out(x, s.y + H * (0.15 + 0.8 * v), -d, r * 0.6 * ax, Math.max(r * 0.2, H * 0.03), r * 0.6, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE);
+      if (snowy || v > 0.82) {
+        // The mass's upper splats and its snow gather into trees: each belongs to the fir of its
+        // cell of a world grid and draws one slice of that fir's cone, or one shelf of snow on
+        // its boughs, so the splats of a cell build a spire between them and the wood's top is a
+        // row of points. (Each was drawn where it fell: the tops were soft upright smears against
+        // the sky and the snow white balls hanging in the dark, behind the edge firs.)
+        const cs = d < 140 ? 4 : d < 350 ? 8 : d < 800 ? 16 : 32;
+        const gx = Math.floor(wx / cs), gk = Math.floor(d / cs), hh = hashInts(W.ws, 477 + cs, gx, gk);
+        const tx = (gx + 0.15 + 0.7 * ((hh & 255) / 255)) * cs - ctx.x0, td = (gk + 0.15 + 0.7 * (((hh >>> 8) & 255) / 255)) * cs;
+        const Ht = H * (0.82 + 0.42 * (((hh >>> 16) & 255) / 255)), wd = Math.max(Ht * 0.34, cs * 0.8), mn = 0.0006 * d;
+        if (snowy) {
+          const t = 0.3 + 0.45 * rng(), hw = wd * 0.5 * (1 - t) + 0.03 * Ht, side = rng() * 2 - 1;
+          const c = mul3(snowTone(0.35 * side, 0.9, 0.2), 0.5 + 0.4 * t);
+          out(tx + side * hw * 0.6, s.y + Ht * t, -(td - hw * 0.3), Math.max(hw * 0.5, mn), Math.max(Ht * 0.011, mn * 0.5), hw * 0.4, c[0], c[1], c[2], 1, 0, 0, 0.17 * side, 0.985, KIND.TREE);
+        } else {
+          const t = 0.5 + 0.47 * rng(), hw = wd * 0.5 * (1 - t) + 0.012 * Ht;
+          c = jitter(mix3(C.mass, C.spruce, 0.3 + 0.7 * t), rng, 0.2);
+          out(tx, s.y + Ht * t, -td, Math.max(hw, mn), Ht * 0.075, Math.max(hw, mn), c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE);
+        }
         if (out.due()) yield;
         continue;
       }
       c = jitter(mix3(C.mass, C.spruce, 0.3 + 0.7 * v), rng, 0.2);
-      if (v > 0.82) out(x, s.y + H * (0.72 + 0.2 * v), -d, r * 0.35 * ax, H * 0.16, r * 0.35, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE);
-      else out(x, s.y + H * (0.12 + 0.7 * v), -d, r * 0.85 * ax, Math.max(r * 0.7, H * 0.2 * (1 - 0.4 * v)), r * 0.85, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE);
+      out(x, s.y + H * (0.1 + 0.62 * v), -d, r * 0.85 * ax, Math.max(r * 0.6, H * 0.17 * (1 - 0.4 * v)), r * 0.85, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE);
     } else {
       // slope from two more height samples, a disc's width apart
       const e = Math.max(0.7, r * 0.8);

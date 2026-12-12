@@ -638,6 +638,14 @@ function grassColor(W, wx, d, c) {
   const a = noise2(wx / 60, d / 40, W.ws + 341), b = noise2(wx / 7, d / 5, W.ws + 342);
   mixc(c, C.dryGreen, C.dryGrass, clamp(a * 0.8 + b * 0.35, 0, 1));
 }
+// Standing wheat: 0..1, the wind's waves across it (long pale crests lying aslant, darker troughs),
+// and whether a point lies in one of the tractor's wheel tracks (a pair 1.9 m apart every 15 m,
+// running away from the line in one plot and along it in the next).
+function wheatWave(W, wx, d) { return smooth(0.25, 0.75, 0.65 * noise2((wx + 0.7 * d) / 34, (d - 0.5 * wx) / 9, W.ws + 368) + 0.35 * noise2(wx / 6, d / 4, W.ws + 369)); }
+function tramline(p, wx, d) {
+  const u = ((p.seed & 1 ? wx : d * 1.6) + (p.seed >>> 3) % 15) % 15, v = u < 0 ? u + 15 : u;
+  return Math.abs(v - 3) < 0.3 || Math.abs(v - 4.9) < 0.3;
+}
 // (the river runs wine-dark at the dreamlike level: set by the fill before each call)
 let WINE = 0;
 function paint(W, wx, d, y, nx, ny, nz, rng) {
@@ -735,9 +743,25 @@ function paint(W, wx, d, y, nx, ny, nz, rng) {
       return P;
     }
     case PK.WHEAT: {
-      mixc(c, C.wheat, C.wheatDark, 0.5 * noise2(wx / 16, d / 12, ws + 365) + 0.25 * rng());
-      mulc(c, k * lit);
+      // (the wind's waves across the standing corn, and the tractor's tramlines through it: uncut
+      // wheat was one even tan, a rug)
+      const wv = wheatWave(W, wx, d), tl = tramline(p, wx, d);
+      mixc(c, C.wheat, C.wheatDark, clamp(0.85 - 0.8 * wv + 0.2 * rng(), 0, 1));
+      mulc(c, k * lit * (0.9 + 0.22 * wv));
       P.lift = 0.6;
+      if (tl) { mixc(c, c, C.earthDark, 0.6); mulc(c, 0.72); P.lift = 0.08; }
+      return P;
+    }
+    case PK.PASTURE: {
+      // dry pasture: straw-gold grass, greener where rushes grow in the hollows, bare earth on the
+      // paths the sheep have trodden across it and where they lie
+      grassColor(W, wx, d, c);
+      mixc(c, c, C.straw, 0.2);
+      const pa = Math.abs(noise2(wx / 42, d / 26, ws + 371) - 0.5), pb = Math.abs(noise2(wx / 31 + 9, d / 34, ws + 372) - 0.5);
+      const path = Math.max(smooth(0.022, 0.008, pa), smooth(0.018, 0.006, pb));
+      mixc(c, c, C.dryGreen, 0.55 * smooth(0.62, 0.78, noise2(wx / 19, d / 13, ws + 373)));
+      mixc(c, c, C.earth, 0.75 * path + 0.3 * smooth(0.72, 0.85, noise2(wx / 9, d / 7, ws + 374)));
+      mulc(c, k * lit * (0.9 + 0.2 * rng()));
       return P;
     }
     case PK.SUN: {
@@ -1429,9 +1453,78 @@ function* wheatEars(ctx, out, W, plots, dLo, dHi, coarse = 1) {
         const h = hashInts(p.seed, gx, gd) >>> 0;
         const wx = (gx + (h & 255) / 256) * st, d = (gd + ((h >>> 8) & 255) / 256) * st;
         if (!inPlot(W, wx, d, p, 0.8)) continue;
-        const y = W.H(wx, d), u = ((h >>> 16) & 255) / 256;
-        const c = mul3(mix3(C.wheat, C.wheatDark, 0.25 + 0.5 * noise2(wx / 16, d / 12, W.ws + 365) * u), p.tone * (0.85 + 0.3 * ((h >>> 24) & 15) / 16));
-        swayBlob(out, wx - ctx.x0, y + 0.85 + 0.25 * u, -d, st * 0.55, 0.2 + 0.06 * u, c, y);
+        if (tramline(p, wx, d)) continue;
+        const edge = PLQ.ev < 2.4 + 0.004 * d + st;        // (inPlot has just looked this point up)
+        const y = W.H(wx, d), u = ((h >>> 16) & 255) / 256, v = ((h >>> 24) & 15) / 16, wv = wheatWave(W, wx, d), x = wx - ctx.x0;
+        const c = mul3(mix3(C.wheatDark, C.wheat, clamp(0.15 + 0.8 * wv + 0.2 * (u - 0.5), 0, 1)), p.tone * (0.82 + 0.3 * v) * (0.9 + 0.22 * wv));
+        if ((h & 3) === 0 || st > 0.9) swayBlob(out, x, y + 0.82 + 0.2 * u, -d, st * 0.5, 0.17 + 0.05 * u, c, y);
+        else {
+          // an ear on its stalk's end: a short upright stroke, leaning with its neighbours (the wave
+          // bows them), pale where the sun catches it
+          const ln = (wv - 0.5) * 0.5 + (v - 0.5) * 0.5, hh = 0.2 + 0.1 * u, top = y + 0.9 + 0.22 * u, q = quatRoll(-ln);
+          const k = 1.06 + 0.2 * v * wv;
+          out(x + ln * 0.2, top, -d, Math.max(0.045, st * 0.17), hh, (top - y) / 50, Math.min(0.8, c[0] * k), Math.min(0.8, c[1] * k), Math.min(0.8, c[2] * k * 1.1), 1, q[0], q[1], q[2], q[3], KIND.OTHER, MOVE.SWAY);
+        }
+        if (edge && (h & 1)) {
+          // the crop's face at the plot's edge: stalks, paler than the ears, from the ground up
+          const sc = mul3(C.straw, p.tone * (0.78 + 0.3 * v)), lx = (u - 0.5) * 0.25;
+          const q = quatRoll(-lx);
+          out(x + lx * 0.4, y + 0.45, -(d - 0.15), Math.max(0.035, 0.0009 * d), 0.42, 0.45 / 50, sc[0], sc[1], sc[2], 1, q[0], q[1], q[2], q[3], KIND.OTHER, MOVE.SWAY);
+        }
+        if (out.due()) yield;
+      }
+    }
+  }
+}
+// The dry pasture near the line: tussocks of bleached grass that sway, here and there a bush of
+// broom in flower (a chorus by place), a thistle, a pale stone with its shadow. (It was a plain tan
+// ground.)
+function* pastureTufts(ctx, out, W, plots, dLo, dHi, coarse = 1) {
+  const hi = Math.min(dHi, ROWS3D + 30);
+  for (const e of plots) {
+    const p = e.p;
+    if (p.t !== PK.PASTURE || e.da >= hi || e.db < dLo) continue;
+    const dm = PLOT_D0 * Math.pow(PLOT_K, p.vi + 0.5);
+    const st = clamp(0.028 * dm * Math.sqrt(coarse) / Math.sqrt(out.density), 1.1, 3.2);
+    const da = Math.max(dLo, e.da), db = Math.min(hi, e.db);
+    for (let gd = Math.ceil(da / st); gd * st < db; gd++) {
+      for (let gx = Math.ceil(Math.max(e.xa, ctx.x0) / st); gx * st < Math.min(e.xb, ctx.x0 + ctx.length); gx++) {
+        const h = hashInts(p.seed, gx, gd) >>> 0, pick = h & 63;
+        if (pick > 36) continue;
+        const wx = (gx + ((h >>> 6) & 255) / 256) * st, d = (gd + ((h >>> 14) & 255) / 256) * st;
+        if (!inPlot(W, wx, d, p, 0.6)) continue;
+        const y = W.H(wx, d), x = wx - ctx.x0, u = ((h >>> 22) & 255) / 256, k = 0.9 + d / 220, rb = Math.max(0.03, 0.0007 * d);
+        if (pick === 0) {
+          // broom: a dark green mound of whippy stems, yellow with flower
+          const mv = chorus(hashInts(W.ws, 1211, Math.floor(wx / 9), Math.floor(d / 9)) & 7), R_ = (1.0 + 0.7 * u) * k;
+          out(x, y + R_ * 0.45, -d, R_ * 0.62, R_ * 0.48, R_ * 0.55, 0.14, 0.2, 0.08, 1, 0, 0, 0, 1, KIND.HEDGE);
+          out(x + R_ * 0.2, y + 0.06, -(d - 0.2), R_ * 0.9, 0.03, R_ * 0.5, 0.2, 0.16, 0.08, 0.6, 0, 0, 0, 1, KIND.GROUND);
+          // (sprays of bloom over its top and the side toward the line, the dark showing between them)
+          for (let j = 0; j < 14; j++) {
+            const t = ((h >>> (j + 2)) & 15) / 15, a = j * 2.4 + u * 6, el = 0.25 + 0.7 * t, rr = R_ * 0.62 * Math.sqrt(1 - el * el * 0.8);
+            const cc = mul3(C.broom, 0.72 + 0.3 * t), q = quatRoll(Math.cos(a) * 0.5);
+            out(x + Math.cos(a) * rr, y + R_ * (0.3 + 0.75 * el), -(d - (0.3 + 0.7 * Math.abs(Math.sin(a))) * rr * 0.7), 0.07 * k, 0.17 * k, 0.07 * k, cc[0], cc[1], cc[2], 1, q[0], q[1], q[2], q[3], KIND.OTHER, mv);
+          }
+        } else if (pick === 2) {
+          // a stone: pale on top, dark at its foot
+          const R_ = (0.35 + 0.4 * u) * k;
+          out(x, y + R_ * 0.2, -d, R_, R_ * 0.4, R_ * 0.7, C.stone[0] * 0.5, C.stone[1] * 0.5, C.stone[2] * 0.52, 1, 0, 0, 0, 1, KIND.ROCK);
+          out(x - R_ * 0.1, y + R_ * 0.45, -(d - 0.05), R_ * 0.8, R_ * 0.28, R_ * 0.6, C.stone[0] * 1.05, C.stone[1] * 1.05, C.stone[2] * 1.05, 1, 0, 0, 0, 1, KIND.ROCK);
+        } else if (pick === 3) {
+          // a thistle: a stiff grey-green stem, a purple head or two
+          bar(out, x, y, -d, x + (u - 0.5) * 0.2, y + 0.95 * k, -d, rb * 1.3, [0.36, 0.42, 0.3], 2, KIND.OTHER);
+          out(x + (u - 0.5) * 0.2, y + 1.0 * k, -d, 0.1 * k, 0.1 * k, 0.1 * k, 0.5, 0.24, 0.52, 1, 0, 0, 0, 1, KIND.OTHER, chorus(5));
+          out(x - 0.18 * k, y + 0.7 * k, -d, 0.08 * k, 0.08 * k, 0.08 * k, 0.46, 0.22, 0.5, 1, 0, 0, 0, 1, KIND.OTHER, chorus(5));
+        } else {
+          // a tussock: bleached blades fanning from a darker foot
+          const H = (0.3 + 0.55 * u * u + 0.12 * (pick & 3)) * k, nb = d < 60 ? 3 + (pick & 1) : 3;
+          out(x, y + H * 0.22, -d, H * 0.34, H * 0.2, H * 0.3, C.dryGreen[0] * 0.72, C.dryGreen[1] * 0.74, C.dryGreen[2] * 0.7, 1, 0, 0, 0, 1, KIND.OTHER);
+          for (let j = 0; j < nb; j++) {
+            const lx = ((j + 0.5) / nb - 0.5) * 1.1 * H + (((h >>> (j * 2 + 5)) & 3) / 4 - 0.4) * 0.2, len = Math.hypot(lx, H), q = quatXTo(lx / len, H / len, 0);
+            const cc = mul3(mix3(C.straw, C.dryGreen, ((h >>> (j * 3 + 8)) & 7) / 9), 0.9 + 0.2 * u);
+            out(x + lx * 0.5, y + H * 0.5, -(d - 0.05 * j), len * 0.5, rb * 1.4, H * 0.5 / 50, cc[0], cc[1], cc[2], 1, q[0], q[1], q[2], q[3], KIND.OTHER, MOVE.SWAY);
+          }
+        }
         if (out.due()) yield;
       }
     }
@@ -3164,6 +3257,7 @@ function* near(ctx0, emit) {
   yield* poppies(ctx, out, W, lo, hi);
   yield* sunflowers(ctx, out, W, plots, lo, hi, coarse);
   yield* wheatEars(ctx, out, W, plots, lo, hi, coarse);
+  yield* pastureTufts(ctx, out, W, plots, lo, hi, coarse);
   yield* vineRows(ctx, out, W, plots, lo, hi, coarse);
   note('near rows %', ctx.x0, 100 * out.n / ctx.count);
   full(ctx, out, 'near rows');

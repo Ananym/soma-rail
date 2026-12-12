@@ -68,7 +68,8 @@
 // lamps are plain lights (they swell on the kick). Reeds and marsh grass MOVE.SWAY,
 // patches of sea lavender in flower chorus groups (eight, by world cell: a few answer each beat),
 // scrub and the few trees grove groups (a pair two apart per kind, neighbours alternating by world
-// hash), birds MOVE.FLASH, ships and rigid machines MOVE.STILL. The land and the structures' steel
+// hash), birds on the mud MOVE.FLASH, skeins of geese on the wing (kit flight, FLIGHT.STEADY), the
+// pub's sign swinging (MOVE.FLAG), ships and rigid machines MOVE.STILL. The land and the structures' steel
 // never swell (beatKinds is empty).
 //
 // Layout: one pure function of the world seed (world(ctx)): the marsh edge, the channel's near and
@@ -91,7 +92,7 @@ import { makeTerrain } from '../terrain.js';
 import {
   KIND, MOVE, makeOut, worldSeed, worldRng, worldHash, cellsAround, groundY, detail, shade, jitter,
   mul3, mix3, smooth, clamp, lerp, strut, quatXTo, quatYaw, quatRoll, overheadLine, fence, house, grove,
-  swayBlob, swayStrut, chorus,
+  swayBlob, swayStrut, chorus, flightCell, flyBody, flyWing, FLIGHT, FLY_CELL, Q_ID,
 } from './kit.js';
 
 const PAL = {
@@ -1766,13 +1767,22 @@ function* scrub(ctx, out, W, dLo, dHi) {
     const o = withMove(out, grove(g));
     if (tree) {
       // a lone wind-bent thorn tree, leaning away from the sea
-      strut(o, x, MARSH_Y, -d, x - 1.2, MARSH_Y + H * 1.2, -d, Math.max(0.12, 0.002 * d), [0.12, 0.1, 0.08], 3, 1, KIND.TREE);
-      yield* blobQuick(ctx, o, r, x - 2, MARSH_Y + H * 1.5, d, w * 0.8, H * 0.45, w * 0.6, col);
+      // (the trunk forks into two limbs, and the crown is three flat shelves stepped downwind,
+      // as the wind prunes a thorn: it was one round cloud on a stick)
+      const tr = Math.max(0.12, 0.002 * d), bark = [0.12, 0.1, 0.08];
+      strut(o, x, MARSH_Y, -d, x - 0.8, MARSH_Y + H * 0.8, -d, tr, bark, 2, 1, KIND.TREE);
+      strut(o, x - 0.8, MARSH_Y + H * 0.8, -d, x - 2.6, MARSH_Y + H * 1.35, -d, tr * 0.75, bark, 2, 1, KIND.TREE);
+      strut(o, x - 0.8, MARSH_Y + H * 0.8, -d, x - 0.6, MARSH_Y + H * 1.45, -(d + 0.5), tr * 0.7, bark, 2, 1, KIND.TREE);
+      yield* blobQuick(ctx, o, r, x - 0.9, MARSH_Y + H * 1.62, d, w * 0.5, H * 0.24, w * 0.45, col);
+      yield* blobQuick(ctx, o, r, x - 2.9, MARSH_Y + H * 1.46, d, w * 0.55, H * 0.2, w * 0.45, col);
+      yield* blobQuick(ctx, o, r, x - 4.6, MARSH_Y + H * 1.22, d + 0.4, w * 0.4, H * 0.16, w * 0.4, mul3(col, 0.9));
     } else yield* blobQuick(ctx, o, r, x, MARSH_Y + H * 0.45, d, w * 0.5, H * 0.5, w * 0.4, col);
   }
 }
 function* blobQuick(ctx, out, r, x, y, d, rx, ry, rz, col) {
-  const s = Math.max(0.12, detail(out, d, 1.5));
+  // (where the count is capped the leaf splats grow to keep the crown covered: at 60 m a thorn's
+  // crown was ninety specks standing clear of its dark heart, a cloud of bubbles against the sky)
+  const s = Math.max(0.12, detail(out, d, 1.5), Math.sqrt(rx * ry / 22));
   const n = clamp(Math.round(rx * ry * 5 / (s * s)), 4, 90);
   out(x, y, -d, rx * 0.6, ry * 0.6, rz * 0.6, col[0] * 0.6, col[1] * 0.6, col[2] * 0.6, 1, 0, 0, 0, 1, KIND.TREE);
   for (let k = 0; k < n; k++) {
@@ -1818,6 +1828,46 @@ function* birds(ctx, out, W, Ls, dLo, dHi) {
         m(hx, hy, -d, 0.1 * B, 0.09 * B, 0.09 * B, 0.33, 0.28, 0.23, 1, 0, 0, 0, 1, KIND.OTHER);
         strut(m, hx, hy, -d, hx + dir * 0.3 * B, hy - (peck ? 0.2 : 0.1) * B, -d, 0.025 * Math.max(1, d / 80), [0.15, 0.12, 0.1], 1, 1, KIND.OTHER);
       }
+    }
+    if (out.due()) yield;
+  }
+}
+// Geese on the wing: skeins of brent geese coming in over the marsh to roost, a V of five or
+// seven, dark against the afterglow (most fly above the eye's level, so the sky is behind
+// them), wings beating without a break (kit FLIGHT.STEADY: a wave runs down the skein). One skein
+// to one flight cell, all of it within 10 m of the cell's middle and within 90 m of the line, as
+// the flight class needs. Drawn 2.3 times life size, as the geese on the ground are drawn large.
+// They are not mirrored: an image in the water would be left behind where the bird was drawn.
+// (The estuary's birds all stood on the mud; nothing flew.)
+const SKEIN_CELL = 950;
+function flyingBrent(out, x, y, z, dir, k) {
+  const d = -z, body = [0.2, 0.19, 0.18], blk = [0.05, 0.05, 0.05], r = Math.max(0.0008 * d, 0.06), K = KIND.OTHER, F = FLIGHT.STEADY;
+  flyBody(out, x, y, z, 0.42 * k, 0.13 * k, body, Q_ID, K, F);
+  flyBody(out, x - dir * 0.4 * k, y + 0.01 * k, z, 0.14 * k, 0.07 * k, [0.62, 0.6, 0.56], Q_ID, K, F);              // the white stern
+  flyBody(out, x + dir * 0.55 * k, y + 0.04 * k, z, 0.28 * k, Math.max(r, 0.05 * k), blk, Q_ID, K, F);              // the neck, stretched out
+  flyBody(out, x + dir * 0.84 * k, y + 0.06 * k, z, 0.09 * k, 0.06 * k, blk, Q_ID, K, F);
+  for (const sg of [-1, 1]) {
+    const c1 = sg > 0 ? body : mul3(body, 0.75);
+    flyWing(out, x, y + 0.06 * k, z, x - dir * 0.06 * k, y + 0.4 * k, z + sg * 0.6 * k, Math.max(r, 0.1 * k), c1, 2, y, K, F);
+    flyWing(out, x - dir * 0.06 * k, y + 0.4 * k, z + sg * 0.6 * k, x - dir * 0.24 * k, y + 0.62 * k, z + sg * 1.2 * k, Math.max(r, 0.07 * k), mul3(c1, 0.6), 2, y, K, F);
+  }
+}
+function* skeins(ctx, out, W, dLo, dHi) {
+  for (const { i } of cellsAround(ctx, SKEIN_CELL, 40)) {
+    const r = worldRng(ctx, 675, i);
+    if (r() > 0.65) continue;
+    let fc = flightCell((i + 0.2 + 0.6 * r()) * SKEIN_CELL);
+    if (fc.dir < 0 && r() < 0.7) fc = flightCell(fc.wx + FLY_CELL);      // most fly the train's way, and stay in the window for seconds
+    const d = 46 + 30 * r(), y = r() < 0.25 ? 0.5 + 2 * r() : 6 + 15 * r(), n = 5 + 2 * Math.floor(r() * 2), k = 2;
+    if (d < dLo || d >= dHi) continue;
+    for (let m = 0; m < n; m++) {
+      // the V: the leader ahead, one arm trailing back toward the line and lower, one away from
+      // it and higher, each bird a clear length behind the one ahead (at 2.1 m a rank the bodies
+      // ran together into one dark bar with a comb of wings on it)
+      const arm = m === 0 ? 0 : (m % 2 ? 1 : -1), rank = Math.ceil(m / 2);
+      const bx = fc.wx + fc.dir * (5.5 - rank * 3.6 - (arm > 0 ? 1.5 : 0)) - ctx.x0, by = y + arm * rank * 0.75 + (r() - 0.5) * 0.3, bd = d + arm * rank * 2.4;
+      if (bx < 0 || bx >= ctx.length) continue;
+      flyingBrent(out, bx, by, -bd, fc.dir, k);
     }
     if (out.due()) yield;
   }
@@ -1894,7 +1944,20 @@ function* settlement(ctx, out, W, Ls) {
       }
     }
     if (Ls.on) {
-      if (X.pub) { glowPoint(out, hx - X.side * 8, MARSH_Y + 3.5, X.d - 5, WARMW, 0.12, 0.25); L(out, hx, MARSH_Y + 0.4, X.d - 9, 9, 0.05, 4, WINDOW, 0.08); }
+      if (X.pub) {
+        glowPoint(out, hx - X.side * 8, MARSH_Y + 3.5, X.d - 5, WARMW, 0.12, 0.25); L(out, hx, MARSH_Y + 0.4, X.d - 9, 9, 0.05, 4, WINDOW, 0.08);
+        // what makes it a pub: the door standing open on the light, a lamp over it, and the sign
+        // hanging from a bracket at the corner (a painted board, lit by its own small lamp),
+        // swinging a little (MOVE.FLAG)
+        const fd = X.d - 4.5 - 0.12, y0 = MARSH_Y + 0.1;
+        for (const oy of [0.55, 1.45]) L(out, hx, y0 + oy, fd, 0.5, 0.5, 0.05, WARMW, 0.9);
+        glowPoint(out, hx, y0 + 2.6, fd - 0.3, WARMW, 0.1, 0.22);
+        L(out, hx, y0 + 0.15, fd - 2, 2.2, 0.04, 1.6, WARMW, 0.16);
+        const sx = hx - X.side * 7.6, sy = y0 + 4.6;
+        strut(out, sx, sy + 0.75, -(fd + 0.1), sx, sy + 0.75, -(fd - 1.6), 0.05, C.steel, 1);
+        for (const [ox, oy, cc] of [[-0.28, 0.25, [1.0, 0.8, 0.45]], [0.28, 0.25, [1.0, 0.8, 0.45]], [-0.28, -0.25, [1.0, 0.36, 0.2]], [0.28, -0.25, [1.0, 0.36, 0.2]]]) L(out, sx + ox, sy + oy, fd - 1.3, 0.3, 0.27, 0.04, cc, 0.8, MOVE.FLAG);
+        glowPoint(out, sx, sy + 0.95, fd - 1.5, WARMW, 0.06, 0.2);
+      }
       // a lamp on a post at the lane's end
       strut(out, lx + 2, MARSH_Y, -(X.d - 6), lx + 2, MARSH_Y + 6, -(X.d - 6), 0.08, C.steel, 2);
       glowPoint(out, lx + 2, MARSH_Y + 6, X.d - 6, SODIUM, 0.14, 0.25, MOVE.CHASE);
@@ -1982,6 +2045,7 @@ function* nearBand(ctx, emit) {
   out.limit = Math.min(ctx.count * 0.7, Math.max(out.n + ctx.count * 0.12, ctx.count * 0.45));
   yield* hulks(ctx, out, W, 30, 300);
   yield* birds(ctx, out, W, Ls, 34, 150);
+  yield* skeins(ctx, out, W, 34, 110);
   yield* scrub(ctx, out, W, 32, 260);
   yield* marshTufts(ctx, out, W, 30, 300, Math.round(5000 * out.density));
   out.limit = Infinity;

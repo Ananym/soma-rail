@@ -710,6 +710,9 @@ function* fillSurface(ctx, out, W, opts = {}) {
       const br = noise2(wx / 48, d / 26, W.ws + 35), dry = noise2(wx / 130, d / 60, W.ws + 36);
       const gr = mix3(mix3(mix3(C.grass, [0.34, 0.36, 0.17], m), [0.11, 0.2, 0.07], smooth(0.52, 0.2, br) * 0.75), [0.46, 0.42, 0.22], smooth(0.6, 0.85, dry) * 0.7);
       let c = mix3(mix3(C.floor, C.mud, smooth(xi.shore + 4, xi.shore, d) * 0.7), gr, hi);
+      // (what lies on the higher ground is painted into the fill as well as drawn on it: a road or a
+      // field's floor laid only as thin splats on top is hidden by these discs)
+      if (hi > 0.6 && d < FD1 + 4 && d > YD0 - 1.5) c = hiPaint(W, wx, d, c, hi);
       const k = 0.9 + 0.2 * rng();
       // (bigger than the water's: opaque ground seen at a graze leaves holes between round splats)
       const rl = r * 1.4, sy = Math.min(rl * 0.25, 0.3 + 0.002 * d);
@@ -1222,7 +1225,9 @@ function* forestEdge(ctx, out, W, dLo, dHi) {
     const x = xAt(W, wx, XE), d = x.shore + 9, st = Math.max(2, d * 0.012);
     if (x.w[SECT.HIGH] < 0.45 && d >= dLo && d < dHi) {
       // (as tall as the crowns' undersides, so no sky shows under the back rows)
-      const h = 13 + 5 * noise1(wx / 31, W.ws + 41), k = 0.8 + 0.4 * noise1(wx / 7, W.ws + 42);
+      // (and lower where a shack or a jetty leaves a gap in the front ranks: only the back rows' crowns
+      // stand there, and the dark showed over them as a grey halo)
+      const h = (13 + 5 * noise1(wx / 31, W.ws + 41)) * (nearSite(W, wx, 14) ? 0.6 : 1), k = 0.8 + 0.4 * noise1(wx / 7, W.ws + 42);
       put(o, wx - x0, LV + h * 0.3, -d, st * 0.8, h * 0.3, st, 0.03 * k, 0.033 * k, 0.024 * k, 1, 0, 0, 0, 1, KIND.TREE);
       put(o, wx - x0, LV + h * 0.62, -(d + 3), st * 0.8, h * 0.2, st, 0.045 * k, 0.06 * k, 0.035 * k, 1, 0, 0, 0, 1, KIND.TREE);
       if (noise1(wx / 5.3, W.ws + 43) > 0.72) {
@@ -1809,8 +1814,10 @@ function* townEdge(ctx, out, W, s, dLo, dHi, night) {
       for (let d = 31.5; d < 42; d += 1.6) {
         const side = d > 39.5, k = 0.9 + 0.2 * noise2(wx / 2, d, s.seed);
         const c = side ? [0.5, 0.49, 0.46] : [0.17, 0.17, 0.18];
-        out(wx - x0, heightAt(W, wx, d) + 0.05, -d, 1.4, 0.05, 1.05, c[0] * k, c[1] * k, c[2] * k, 1, 0, 0, 0, 1, KIND.GROUND);
+        out(wx - x0, heightAt(W, wx, d) + 0.22, -d, 1.4, 0.04, 1.05, c[0] * k, c[1] * k, c[2] * k, 1, 0, 0, 0, 1, KIND.GROUND);
       }
+      // the kerb: a pale line between the street and the sidewalk
+      out(wx - x0, heightAt(W, wx, 39.4) + 0.3, -39.4, 1.3, 0.07, 0.1, 0.6, 0.59, 0.55, 1, 0, 0, 0, 1, KIND.GROUND);
       if (out.due()) yield;
     }
   }
@@ -1908,17 +1915,278 @@ function* cemetery(ctx, out, W, s, dLo, dHi, night) {
     }
   }
 }
-const COWS = [[0.12, 0.1, 0.09], [0.4, 0.26, 0.16], [0.6, 0.56, 0.5]];
+// Cattle: Angus black, a red Hereford with its white face, a grey Brahman with its hump.
+const COWS = [[0.1, 0.085, 0.075], [0.42, 0.23, 0.13], [0.64, 0.61, 0.55]];
+// A cow, K times life size, facing dir along the line, grazing or with its head up: a barrel lit
+// along the back and dark under the belly, four legs (the far pair darker), neck, head and muzzle,
+// ears, tail, and its shadow on the grass. (It was a body splat 2 m long, a head and two legs: a
+// brown glow on the levee.)
+function cow(o, x, y, d, K, kind, dir, graze, rng) {
+  const c = COWS[kind], z = -d, top = [Math.min(0.78, c[0] * 1.22 + 0.03), Math.min(0.78, c[1] * 1.22 + 0.03), Math.min(0.78, c[2] * 1.22 + 0.03)], bel = mul3(c, 0.5);
+  const P = (lx, ly, lz, sx, sy, sz, col, vx = 1, vy = 0) => {
+    const l = Math.hypot(vx, vy), q = vy ? quatXTo(dir * vx / l, vy / l, 0) : Q_ID;
+    put(o, x + dir * lx * K, y + ly * K, z + lz * K, sx * K, sy * K, sz * K, col[0], col[1], col[2], 1, q[0], q[1], q[2], q[3], KIND.OTHER, FLASH);
+  };
+  put(o, x, y + 0.07, z + 0.1 * K, 1.0 * K, 0.03, 0.42 * K, 0.03, 0.045, 0.02, 0.62, 0, 0, 0, 1, KIND.GROUND, STILL);
+  // the far legs, then the body, then the near legs
+  P(-0.6, 0.36, -0.17, 0.055, 0.36, 0.055, bel); P(0.66, 0.36, -0.17, 0.055, 0.36, 0.055, bel);
+  // (the barrel in two rows of small splats, so it has an edge: belly dark, flank, the back lit)
+  for (let k = 0; k < 6; k++) {
+    const lx = -0.66 + 0.262 * k, sag = 0.03 * Math.sin(k * 1.05);
+    P(lx, 0.84 - sag, 0, 0.16, 0.13, 0.24, bel); P(lx, 1.04 - sag * 0.5, 0, 0.165, 0.15, 0.26, c);
+  }
+  P(-0.02, 1.25, 0, 0.6, 0.05, 0.18, top); P(-0.76, 1.13, 0, 0.1, 0.17, 0.2, c);
+  if (kind === 2) P(0.5, 1.37, 0, 0.17, 0.11, 0.14, top);
+  if (kind === 0 && rng() < 0.4) P(0.05, 0.98, 0.14, 0.11, 0.2, 0.14, [0.66, 0.65, 0.61]);   // a belted one
+  P(-0.72, 0.36, 0.17, 0.06, 0.36, 0.06, mul3(c, 0.8)); P(0.56, 0.36, 0.17, 0.06, 0.36, 0.06, mul3(c, 0.8));
+  P(-0.9, 0.8, 0, 0.3, 0.028, 0.028, bel, 0.12, -1);
+  const face = kind === 1 ? [0.72, 0.7, 0.65] : c, muz = kind === 2 ? [0.2, 0.18, 0.16] : [0.5, 0.42, 0.38];
+  if (graze) {
+    P(0.93, 0.8, 0, 0.3, 0.13, 0.13, c, 0.5, -1);
+    P(1.16, 0.34, 0, 0.19, 0.1, 0.1, face, 0.45, -1); P(1.25, 0.14, 0, 0.07, 0.06, 0.07, muz);
+    P(1.02, 0.52, 0.09, 0.07, 0.035, 0.03, bel); P(1.02, 0.52, -0.09, 0.07, 0.035, 0.03, bel);
+  } else {
+    P(0.9, 1.22, 0, 0.24, 0.14, 0.13, c, 1, 0.5);
+    P(1.2, 1.38, 0, 0.19, 0.11, 0.1, face, 1, -0.4); P(1.39, 1.29, 0, 0.07, 0.065, 0.07, muz);
+    P(1.06, 1.5, 0.1, 0.09, 0.035, 0.03, bel, 1, 0.3); P(1.06, 1.5, -0.1, 0.09, 0.035, 0.03, bel, 1, 0.3);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// THE HIGHER GROUND'S FOREGROUND. Between the line and the oaks the land was one lawn with palmettos.
+// Now: a shell road along the line 27 m out (it swings out to become the town's street), and beyond it, in cells of FLD metres clear of the places, a field of sugar cane
+// (rows running away from the line, standing 2.4 m and swaying, part of it cut to stubble with a
+// tractor and its cane wagon at the cut's edge) or a pasture behind a white board fence with cattle
+// and their egrets. The oaks stand where they stood, in the cane and the grass. The road, the
+// field's floor and the stubble are painted into the ground fill too (hiPaint).
+// ---------------------------------------------------------------------------------------------
+const FLD = 140, FD0 = 32, FD1 = 92, CROW = 2.1, YD0 = 11, YD1 = 23.6, YROW = 1.8;
+function roadD(W, wx) {
+  const i = Math.floor(wx / HCELL);
+  let t = 0;
+  for (let k = i - 1; k <= i + 1; k++) { const s = hiSiteOf(W, k); if (s && s.type === 'town') t = Math.max(t, smooth(270, 205, Math.abs(wx - s.wx))); }
+  return 27.5 + 8 * t;
+}
+const XG = { shore: 0, w: [0, 0, 0, 0], t: 0 };
+function fieldOf(W, i) {
+  return cache(W, 75, i, () => {
+    const x0 = i * FLD + 8, x1 = (i + 1) * FLD - 8;
+    for (const wx of [x0 - 8, (x0 + x1) / 2, x1 + 8]) { const xi = xAt(W, wx, XG); if (xi.w[SECT.HIGH] < 0.75 || xi.shore > 22) return null; }
+    let levee = false;
+    for (let k = Math.floor(x0 / HCELL); k <= Math.floor(x1 / HCELL); k++) {
+      const s = hiSiteOf(W, k);
+      if (!s) continue;
+      const hw = s.type === 'town' ? 275 : s.type === 'cemetery' ? 168 : s.type === 'alley' ? 52 : -1;
+      if (hw < 0) levee = true;
+      else if (x0 < s.wx + hw && x1 > s.wx - hw) return null;
+    }
+    // (a town's road swings out over 70 m either side of it: no field there)
+    for (const k of [Math.floor(x0 / HCELL) - 1, Math.floor(x1 / HCELL) + 1]) { const s = hiSiteOf(W, k); if (s && s.type === 'town' && x0 < s.wx + 275 && x1 > s.wx - 275) return null; }
+    const r = makeRng(hashInts(W.ws, 311, i)), u = r();
+    const type = levee ? (u < 0.75 ? 'pasture' : null) : u < 0.45 ? 'cane' : u < 0.9 ? 'pasture' : null;
+    if (!type) return null;
+    const f = { x0, x1, type, seed: hashInts(W.ws, 312, i), c0: 0, c1: 0, oaks: [] };
+    if (type === 'cane' && r() < 0.6) {
+      const len = (0.25 + 0.35 * r()) * (x1 - x0);
+      if (r() < 0.5) { f.c0 = x0 - 1; f.c1 = x0 + len; } else { f.c0 = x1 - len; f.c1 = x1 + 1; }
+    }
+    for (let oi = Math.floor((x0 - 12) / OAKCELL); oi <= Math.floor((x1 + 12) / OAKCELL); oi++) for (let j = 0; j < 3; j++) {
+      const t = oakOf(W, oi, j);
+      if (t && t.d < FD1 + 10) f.oaks.push(t);
+    }
+    return f;
+  });
+}
+function fieldAt(W, wx) { const f = fieldOf(W, Math.floor(wx / FLD)); return f && wx >= f.x0 && wx <= f.x1 ? f : null; }
+const SHELL = [0.63, 0.6, 0.52], STRAW = [0.56, 0.5, 0.28], SOIL = [0.17, 0.13, 0.09];
+function hiPaint(W, wx, d, c, hi) {
+  const rd = roadD(W, wx), t = (rd - 27.5) / 8, hw = 2.2 + 1.8 * t, dd = Math.abs(d - rd);
+  if (dd < hw + 0.7) {
+    const k = smooth(hw + 0.7, hw - 0.2, dd) * smooth(0.6, 0.9, hi);
+    return mix3(c, mix3(SHELL, [0.17, 0.17, 0.18], smooth(0.3, 0.8, t)), k);
+  }
+  if (t > 0.9 && d > rd && d < 42.5) return [0.5, 0.49, 0.46];
+  const f = fieldAt(W, wx);
+  if (!f) return c;
+  if (d < YD1 + 1) {
+    // young cane between the line and the road, in rows along the line: soil, a green line on each row
+    if (f.type !== 'cane' || d < YD0 - 1) return c;
+    const e = smooth(YD0 - 1, YD0, d) * smooth(YD1 + 1, YD1, d) * smooth(f.x0, f.x0 + 2, wx) * smooth(f.x1, f.x1 - 2, wx), u = ((d - YD0) / YROW) % 1;
+    return mix3(c, Math.abs(u - 0.5) < 0.2 ? [0.2, 0.3, 0.1] : mul3(SOIL, 0.9 + 0.3 * noise1(wx / 6, W.ws + 37)), e);
+  }
+  if (d < FD0 || d > FD1) return c;
+  const e = smooth(FD0, FD0 + 1.5, d) * smooth(FD1, FD1 - 3, d) * smooth(f.x0, f.x0 + 2, wx) * smooth(f.x1, f.x1 - 2, wx);
+  if (f.type === 'cane') {
+    if (wx >= f.c0 && wx < f.c1) { const u = ((wx - f.x0) / CROW) % 1; return mix3(c, Math.abs(u - 0.5) < 0.22 ? STRAW : SOIL, e); }
+    return mix3(c, [0.07, 0.1, 0.045], e);
+  }
+  return mix3(c, mix3([0.24, 0.35, 0.12], [0.37, 0.41, 0.18], noise2(wx / 9, d / 7, W.ws + 38)), e * 0.85);
+}
+// The shell road's two pale ruts and the grass crown between them, lifted clear of the fill.
+function* shellRoad(ctx, out, W) {
+  const x0 = ctx.x0, L = ctx.length, o = pen(out, STILL, false);
+  for (let wx = Math.ceil(x0 / 1.6) * 1.6; wx < x0 + L; wx += 1.6) {
+    const xi = xAt(W, wx, XG);
+    if (xi.w[SECT.HIGH] < 0.75) continue;
+    const rd = roadD(W, wx), t = (rd - 27.5) / 8;
+    if (t > 0.97 || rd < xi.shore + 8) continue;
+    const y = heightAt(W, wx, rd) + 0.2, k = 0.9 + 0.2 * noise1(wx / 3.1, W.ws + 39), hw = 2.2 + 1.8 * t;
+    for (const sg of [-1, 1]) out(wx - x0, y, -(rd + sg * hw * 0.48), 1.15, 0.03, 0.4 + 0.3 * t, SHELL[0] * k, SHELL[1] * k, SHELL[2] * k, 1, 0, 0, 0, 1, KIND.GROUND);
+    if (t < 0.4) out(wx - x0, y + 0.03, -rd, 1.1, 0.04, 0.2, 0.3 * k, 0.36 * k, 0.17 * k, 1, 0, 0, 0, 1, KIND.GROUND);
+    if (out.due()) yield;
+  }
+  // the young cane's rows between the line and the road: knee-high tufts, swaying
+  if (ctx.zNear > 10) return;
+  const sw = pen(out, SWAY, false);
+  for (const { i } of cellsAround(ctx, FLD, 0)) {
+    const f = fieldOf(W, i);
+    if (!f || f.type !== 'cane') continue;
+    for (let row = 0; row * YROW < YD1 - YD0 - 0.5; row++) {
+      const d = YD0 + (row + 0.5) * YROW, rb = Math.max(0.03, 0.6 * d / PXM), st = 0.8 + 0.03 * d;
+      for (let wx = Math.max(f.x0 + 1, Math.ceil(x0 / st) * st); wx < Math.min(f.x1 - 1, x0 + L); wx += st) {
+        const h = hashInts(f.seed, row, Math.round(wx * 4)) / 4294967296, y0 = heightAt(W, wx, d), H = 0.55 + 0.45 * h;
+        const jx = (((h * 5) % 1) - 0.5) * 0.6;
+        for (const sg of [-1, 0.15, 1]) {
+          const lx = sg * (0.12 + 0.34 * ((h * (7 + 3 * sg)) % 1)), len = Math.hypot(lx, H), q = quatXTo(lx / len, H / len, 0), k = 0.85 + 0.4 * ((h * 13) % 1);
+          put(sw, wx - x0 + jx + lx * 0.5, y0 + H * 0.5, -(d + (h - 0.5) * 0.5), len * 0.5, rb * 1.6, H * 0.5 / 50, CANE_LF[0] * k * 0.8, CANE_LF[1] * k * 0.85, CANE_LF[2] * k * 0.8, 1, q[0], q[1], q[2], q[3], KIND.OTHER, SWAY);
+        }
+        if (out.due()) yield;
+      }
+    }
+  }
+}
+// One cane plant: two stalks and a spray of long arching leaves (full), or, deeper in the row where
+// only the row's side shows down the gap, a dark body and a tuft. All of it sways.
+const CANE_ST = [0.4, 0.43, 0.2], CANE_LF = [0.4, 0.52, 0.17], CANE_DK = [0.17, 0.3, 0.09];
+function canePlant(sw, x, y0, d, r, full, px) {
+  const H = 2.5 + 0.6 * r(), rb = Math.max(0.035, 0.75 / px), z = -d;
+  const stroke = (ax, ay, bx, by, rr, c, zz = z) => {
+    const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy), q = quatXTo(dx / len, dy / len, 0), my = (ay + by) / 2;
+    put(sw, (ax + bx) / 2, my, zz, len * 0.5, rr, Math.max(0.02, my - y0) / 50, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.OTHER, SWAY);
+  };
+  if (!full) {
+    const k = 0.75 + 0.4 * r();
+    put(sw, x, y0 + H * 0.45, z, 0.42, H * 0.4, H * 0.45 / 50, CANE_DK[0] * k, CANE_DK[1] * k, CANE_DK[2] * k, 1, 0, 0, 0, 1, KIND.OTHER, SWAY);
+    stroke(x, y0 + H * 0.6, x + (r() - 0.5) * 1.2, y0 + H, rb * 1.3, mix3(CANE_DK, CANE_LF, 0.3 + 0.6 * r()));
+    return;
+  }
+  for (let k = 0; k < 2; k++) {
+    const bx = x + (k - 0.5) * 0.3, lean = (r() - 0.5) * 0.4, kk = 0.8 + 0.3 * r();
+    stroke(bx, y0, bx + lean * 0.5, y0 + H * 0.36, rb, mul3(CANE_ST, 0.62 * kk));
+    stroke(bx + lean * 0.5, y0 + H * 0.36, bx + lean, y0 + H * 0.72, rb, mul3(CANE_ST, kk));
+    // the leaves: from the top of the stalk, up and out, the ends arching over
+    for (let j = 0; j < 3; j++) {
+      const sg = r() < 0.5 ? -1 : 1, out1 = 0.35 + 0.5 * r(), c = mix3(CANE_DK, CANE_LF, 0.35 + 0.65 * r());
+      const ax = bx + lean, ay = y0 + H * (0.6 + 0.12 * j), mx = ax + sg * out1, my = ay + 0.55 + 0.3 * r();
+      stroke(ax, ay, mx, my, rb * 0.9, c, z + (r() - 0.5) * 0.3);
+      if (j < 2) stroke(mx, my, mx + sg * (0.3 + 0.3 * r()), my - 0.1 - 0.3 * r(), rb * 0.8, mul3(c, 1.12), z + (r() - 0.5) * 0.3);
+    }
+  }
+}
+// A tractor and its cane wagon (1.5 times life size), facing dir.
+function tractor(o, f, x, y, d, dir, rng) {
+  const K = 1.5, z = -d, RED = [0.6, 0.13, 0.08], TYRE = [0.045, 0.045, 0.05];
+  const P = (lx, ly, sx, sy, sz, c, lz = 0) => put(o, x + dir * lx * K, y + ly * K, z + lz * K, sx * K, sy * K, sz * K, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER);
+  put(o, x - dir * 2.2 * K, y + 0.07, z, 4.4 * K, 0.03, 0.8 * K, 0.03, 0.04, 0.02, 0.6, 0, 0, 0, 1, KIND.GROUND);
+  for (const lz of [-0.55, 0.55]) {
+    P(-0.75, 0.75, 0.37, 0.37, 0.14, TYRE, lz); P(1.15, 0.42, 0.21, 0.21, 0.1, TYRE, lz);
+  }
+  P(-0.75, 0.75, 0.14, 0.14, 0.05, [0.7, 0.62, 0.2], 0.62); P(1.15, 0.42, 0.08, 0.08, 0.04, [0.7, 0.62, 0.2], 0.62);
+  P(0.45, 1.12, 0.62, 0.2, 0.3, RED); P(0.45, 1.3, 0.58, 0.05, 0.26, mul3(RED, 1.25)); P(1.02, 1.0, 0.1, 0.24, 0.28, mul3(RED, 0.6));
+  P(-0.75, 1.3, 0.32, 0.16, 0.42, mul3(RED, 0.8));
+  bar(o, [x + dir * 0.75 * K, y + 1.3 * K, z], [x + dir * 0.75 * K, y + 2.25 * K, z], 0.05 * K, [0.1, 0.1, 0.1], 2, KIND.OTHER);
+  for (const lx of [-1.2, -0.25]) bar(o, [x + dir * lx * K, y + 1.3 * K, z + 0.5 * K], [x + dir * lx * K, y + 2.5 * K, z + 0.5 * K], 0.04 * K, [0.12, 0.12, 0.12], 2, KIND.OTHER);
+  P(-0.72, 2.55, 0.62, 0.045, 0.45, [0.72, 0.71, 0.66]);
+  person(f, x - dir * 0.7 * K, y + 1.25 * K, d, rng, 'sit', K * 1.1);
+  // the wagon: a bed on four wheels, stakes, a heap of cut cane lying along it
+  const wx0 = -5.6, wx1 = -1.9;
+  P((wx0 + wx1) / 2, 0.9, (wx1 - wx0) / 2 * 0.6, 0.07, 0.5, [0.3, 0.24, 0.17]);
+  bar(o, [x + dir * wx1 * K, y + 0.85 * K, z], [x + dir * -1.1 * K, y + 0.8 * K, z], 0.04 * K, [0.1, 0.1, 0.1], 1, KIND.OTHER);
+  for (const lx of [wx0 + 0.6, wx1 - 0.6]) for (const lz of [-0.5, 0.5]) P(lx, 0.42, 0.22, 0.22, 0.1, TYRE, lz);
+  for (let k = 0; k < 5; k++) { const lx = wx0 + (wx1 - wx0) * k / 4; bar(o, [x + dir * lx * K, y + 0.9 * K, z + 0.5 * K], [x + dir * lx * K, y + 2.3 * K, z + 0.5 * K], 0.035 * K, [0.34, 0.12, 0.08], 2, KIND.OTHER); }
+  for (let k = 0; k < 16; k++) {
+    const ly = 1.05 + 1.15 * (k / 15), lx = (wx0 + wx1) / 2 + (rng() - 0.5) * 0.8, tl = (rng() - 0.5) * 0.16, kk = 0.75 + 0.4 * rng();
+    const q = quatXTo(1, tl, 0);
+    put(o, x + dir * lx * K, y + ly * K, z + (rng() - 0.5) * 0.5 * K, (1.3 + 0.5 * rng()) * K, 0.045 * K, 0.07 * K, CANE_ST[0] * kk, CANE_ST[1] * kk * 0.95, CANE_ST[2] * kk, 1, q[0], q[1], q[2], q[3], KIND.OTHER);
+  }
+}
+const FENCE_W = [0.72, 0.71, 0.66], FENCE_SH = [0.5, 0.5, 0.48];
+function* fields(ctx, out, W, dLo, dHi) {
+  if (dLo > FD0 || dHi < FD1) return;
+  const x0 = ctx.x0, L = ctx.length, thin = 1 / Math.min(1, Math.sqrt(out.density || 1));
+  for (const { i } of cellsAround(ctx, FLD, 0)) {
+    const f = fieldOf(W, i);
+    if (!f) continue;
+    const st = pen(out, STILL, false), fl = pen(out, FLASH, false), sw = pen(out, SWAY, false);
+    const clear = (wx, d, m) => { for (const t of f.oaks) if (Math.abs(t.wx - wx) < m && Math.abs(t.d - d) < m) return false; return true; };
+    if (f.type === 'cane') {
+      const nRows = Math.floor((f.x1 - f.x0) / CROW);
+      const isCut = (k) => { const w = f.x0 + (k + 0.5) * CROW; return w >= f.c0 && w < f.c1; };
+      for (let k = 0; k < nRows; k++) {
+        const rwx = f.x0 + (k + 0.5) * CROW, x = rwx - x0;
+        if (x < -1.5 || x > L + 1.5) continue;
+        const r = makeRng(hashInts(f.seed, k)), y0 = heightAt(W, rwx, FD0 + 10);
+        if (isCut(k)) {
+          // stubble: a pale ragged line down the row
+          for (let d = FD0 + 1.5; d < FD1 - 2; d += 2.6 + 0.03 * d) {
+            const kk = 0.8 + 0.35 * r();
+            put(st, x + (r() - 0.5) * 0.2, y0 + 0.24, -(d + r()), 0.2, 0.1, 1.2 + 0.015 * d, STRAW[0] * kk, STRAW[1] * kk, STRAW[2] * kk, 1, 0, 0, 0, 1, KIND.GROUND);
+          }
+          if (out.due()) yield;
+          continue;
+        }
+        const edge = k === 0 || k === nRows - 1 || isCut(k - 1) || isCut(k + 1);
+        let n = 0;
+        for (let d = FD0 + 1 + 0.5 * r(); d < FD1 - 2; n++) {
+          const full = n < 6 || (edge && d < 62);
+          if (clear(rwx, d, 7)) canePlant(sw, x + (r() - 0.5) * 0.45, y0, d, r, full, PXM / d);
+          d += (full ? 0.9 : edge ? 1.6 : 2.4 + 0.04 * d) * thin;
+          if (out.due()) yield;
+        }
+      }
+      if (f.c1 > f.c0) {
+        const atStart = f.c0 < f.x0, bx = atStart ? f.c1 - 9 : f.c0 + 9, x = bx - x0;
+        if (x > -14 && x < L + 14) tractor(st, fl, x, heightAt(W, bx, 44), 44, atStart ? 1 : -1, makeRng(hashInts(f.seed, 991)));
+      }
+    } else {
+      // the pasture's white board fence: along the road, down both sides, along the back
+      const fd0 = FD0 + 0.5, fd1 = FD1 - 4, SP = 3.5, y0 = heightAt(W, (f.x0 + f.x1) / 2, fd0);
+      const span = (ax, ad, bx, bd, rails) => {
+        const d = (ad + bd) / 2, px = PXM / d, rr = Math.max(0.05, 0.75 / px), far = d > 60;
+        if (bx < -1 || ax > L + 1) return;
+        bar(st, [ax, y0 - 0.1, -ad], [ax, y0 + 1.45, -ad], rr * 1.3, FENCE_SH, 2, KIND.FENCE);
+        for (let j = 0; j < rails; j++) { const yy = y0 + (rails === 1 ? 1.2 : 0.5 + 0.4 * j); bar(st, [ax, yy, -ad], [bx, yy, -bd], rr, far ? FENCE_SH : FENCE_W, 1, KIND.FENCE); }
+      };
+      const nx = Math.round((f.x1 - f.x0) / SP), sx = (f.x1 - f.x0) / nx;
+      for (let k = 0; k < nx; k++) {
+        const ax = f.x0 + k * sx - x0;
+        span(ax, fd0, ax + sx, fd0, 3);
+        span(ax, fd1, ax + sx, fd1, 1);
+        if (out.due()) yield;
+      }
+      for (const ex of [f.x0, f.x1]) for (let d = fd0; d < fd1 - 1; d += SP) { span(ex - x0, d, ex - x0, Math.min(fd1, d + SP), d < 60 ? 3 : 2); if (out.due()) yield; }
+      const r = makeRng(hashInts(f.seed, 5)), nc = 9 + Math.floor(r() * 5);
+      for (let k = 0; k < nc; k++) {
+        const wx = f.x0 + 6 + (f.x1 - f.x0 - 12) * r(), d = fd0 + 5 + (fd1 - fd0 - 12) * Math.pow(r(), 2.2), kind = Math.floor(r() * 3), calf = r() < 0.18;
+        const dir = r() < 0.5 ? 1 : -1, graze = r() < 0.6, x = wx - x0;
+        if (!clear(wx, d, 5) || x < -4 || x > L + 4) { r(); r(); r(); continue; }
+        const y = heightAt(W, wx, d);
+        cow(fl, x, y, d, calf ? 1.05 : 1.75, kind, dir, graze && !calf, r);
+        if (r() < 0.4) wader(fl, x + dir * (2.6 + 2 * r()), y, d - 0.6, 'egret', r, 1.05);
+        if (out.due()) yield;
+      }
+      if (out.due()) yield;
+    }
+  }
+}
 function* levee(ctx, out, W, s, dLo, dHi, night) {
   const rng = makeRng(s.seed), x0 = ctx.x0;
   const f = pen(out, FLASH, false);
   // cattle grazing the levee's face (1.8 times life size)
   if (dLo <= 125 && dHi > 125) {
     for (let k = 0; k < 7; k++) {
-      const wx = s.wx + (rng() - 0.5) * 300, d = 120 + 14 * rng(), y = heightAt(W, wx, d), x = wx - x0, K = 1.8, c = COWS[Math.floor(rng() * 3)], dir = rng() < 0.5 ? 1 : -1;
-      put(f, x, y + 1.1 * K, -d, 1.1 * K, 0.5 * K, 0.45 * K, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER);
-      put(f, x + dir * 1.2 * K, y + 0.9 * K, -d, 0.3 * K, 0.25 * K, 0.22 * K, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.OTHER);
-      for (const lx of [-0.7, 0.7]) put(f, x + lx * K, y + 0.4 * K, -d, 0.09 * K, 0.4 * K, 0.09 * K, c[0] * 0.8, c[1] * 0.8, c[2] * 0.8, 1, 0, 0, 0, 1, KIND.OTHER);
+      const wx = s.wx + (rng() - 0.5) * 300, d = 120 + 14 * rng(), y = heightAt(W, wx, d), x = wx - x0;
+      cow(f, x, y, d, 2.1, Math.floor(rng() * 3), rng() < 0.5 ? 1 : -1, rng() < 0.55, rng);
     }
   }
   // a ship on the river behind, its upper works over the levee
@@ -2441,6 +2709,7 @@ function* verge(ctx, out, W, dLo, dHi, per) {
       if (x < -2 || x > ctx.length + 2) continue;
       const xi = xAt(W, wx, XP);
       if (d < xi.shore + 1.5 || (d > 30 && hiBlock(W, wx, d)) || r() > 30 / (d + 10)) continue;
+      if (xi.w[SECT.HIGH] > 0.6 && d > YD0 - 1) { const fa = fieldAt(W, wx); if ((d > 22 && Math.abs(d - roadD(W, wx)) < 4.5) || (fa && d > FD0 - 1 && d < FD1 + 1) || (fa && fa.type === 'cane' && d < YD1 + 1.5)) continue; }
       const y0 = heightAt(W, wx, d), px = PXM / d;
       if (u < 0.25) {
         // a palmetto
@@ -2528,6 +2797,7 @@ function* trackside(ctx, emit) {
   const out = makeOut(ctx, emit, { zMargin: 1 });
   out.limit = ctx.count * 0.45;
   yield* waterPatches(ctx, out, W, ctx.zNear, ctx.zFar);
+  yield* shellRoad(ctx, out, W);
   yield* verge(ctx, out, W, 9, ctx.zFar, 7);
   yield* fireflies(ctx, out, W, 6, ctx.zFar, Math.round(120 * out.density));
   out.limit = Infinity;
@@ -2545,6 +2815,8 @@ function* near(ctx, emit) {
     yield* leaners(ctx, out, W, ctx.zNear, ctx.zFar);
     yield* sites(ctx, out, W, ctx.zNear, ctx.zFar, night);
     yield* hiSites(ctx, out, W, ctx.zNear, ctx.zFar, night);
+    yield* shellRoad(ctx, out, W);
+    yield* fields(ctx, out, W, ctx.zNear, ctx.zFar);
     yield* riverBoats(ctx, out, W, ctx.zNear, ctx.zFar, night);
     yield* life(ctx, out, W, ctx.zNear, ctx.zFar, ctx.dials.scale || 0);
     yield* fliers(ctx, out, W);
@@ -2632,4 +2904,4 @@ export const bayouBiome = {
   // where a show should stand here: this scenery's own ground (events.js)
   ground: (wx, d, terrain) => world({ terrain }).H(wx, d),
 };
-export const _debug = { world, xAt, heightAt, sectOf, clumpOf, siteOf, hiSiteOf, steamerOf, towOf, edgeTree, oakOf, walkOf, walkD, spurEnd, mossTreeOf, leanOf, SECLEN };
+export const _debug = { fieldOf, world, xAt, heightAt, sectOf, clumpOf, siteOf, hiSiteOf, steamerOf, towOf, edgeTree, oakOf, walkOf, walkD, spurEnd, mossTreeOf, leanOf, SECLEN };

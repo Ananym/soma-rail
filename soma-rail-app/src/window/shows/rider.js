@@ -97,7 +97,8 @@ export function make(T, rng, ctx, strength, opt = {}) {
       const hip = [-0.19, 0.95 + bob], sh = [0.22, 1.33 + bob], cr = 0.17;
       // the far leg behind the bike, the near one in front
       for (const side of [1, 0]) {
-        const a = th + side * Math.PI, ft = [bb[0] + cr * Math.cos(a), bb[1] + cr * Math.sin(a)], kn = knee(hip[0], hip[1], ft[0], ft[1], 0.47, 0.47);
+        // (the bike faces +x: the pedals turn clockwise as the window sees them, the top going forward)
+        const a = -th + side * Math.PI, ft = [bb[0] + cr * Math.cos(a), bb[1] + cr * Math.sin(a)], kn = knee(hip[0], hip[1], ft[0], ft[1], 0.47, 0.47);
         const dz = side ? -0.25 : 0.25, k = side ? 0.6 : 1;
         L(hip[0], hip[1], kn[0], kn[1], 0.085, dz, dim([0.05, 0.05, 0.06], 1)); L(kn[0], kn[1], ft[0], ft[1], 0.06, dz, dim(o.skin, k));
         P(ft[0] + 0.04, ft[1], dz, 0.06, 0.03, side ? DARK : [0.75, 0.75, 0.74]);

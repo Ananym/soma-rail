@@ -434,3 +434,38 @@ The owner: within a song the view often stays in one kind of scene too long. Six
 The same day, outside the sceneries: a change of track now waits about seven seconds to hear the
 song and then chooses among the sceneries not seen lately by fit to the channel and to the sound
 (director.js `VIBE`, `vibeNow`, `chooseBiome`); the engine draws nothing while the page is hidden.
+
+## 12 December 2026: an asset round by seven agents (definition and movement)
+
+Seven agents, one on kit.js and six on groups of sceneries, each asked to look at the things that
+stand in a scenery (animals, vehicles, trees, buildings, water) and redraw whatever read as a soft
+lump, and to tag more of it to move. Layouts were to stay as they were. What is worth keeping:
+
+- **A body drawn as one splat its own size is a glow with no edge.** Nearly every animal and vehicle
+  that looked wrong was this. The cure each time was a skin of many small flat splats, lit on top,
+  dark beneath, with a ground shadow. Kit `broadleaf`, `conifer` and `bush` got the same cure (leaf
+  strokes over a dark core); kit `blob` did not, so crowns built from raw `blob` are still soft.
+- **Reflections are mirrored geometry under a translucent water veil**, not streaks painted on
+  opaque water: streaks stay under their lamp only from straight abeam and slide as the train
+  passes. Salt flat, night city, alps lakes and the autumn islets now do it the bayou's way. The
+  port basin still has the sliding kind (`mirrorDrip`).
+- **The savannah burn** was grey-green sheets. What reads as a burn: black ground mottled per splat
+  with ash streaks laid long along the line, green only as separate blades, an edge with tongues
+  and unburnt islands, and nothing burnt beyond the fire line.
+- **A crash the checks did not catch**: night city indexed a colour table with `(i + t) % n` where
+  `i` is a cell index that goes negative. check-biomes passed; it showed only in the browser. Use
+  `((x % n) + n) % n` on anything derived from a cell index.
+- Kit `house()` now draws a door on any house with windows and takes `lit` for night windows (no
+  scenery passes it yet). Its random draws depend on size, so resizing a house reshuffles what
+  follows it. Downs, pinewood and motorway draw their houses with `windows: false` and dress them
+  themselves.
+- Editing kit.js while other agents render breaks their runs for as long as it does not parse, and
+  any source edit reloads a motion-frames page mid-run. Patch a copy and install it whole.
+- The app's `jump=` does not land on the same view as the preview's; `kmh=2` holds a place still
+  enough to look at. The window takes 15 to 20 seconds to appear on this machine.
+- Farmland has no ground shows now: its fields are hedged, and a rider or herd goes through the
+  hedges. The cyclists' pedals turned backwards for a bike facing forward (the crank angle's sign).
+
+Seen on the GPU: salt flat mirror, night city, savannah plain, monsoon road, farmland. Everything
+else was judged from CPU stills by the agent that made it; most new movement tags have not been
+seen moving.

@@ -668,6 +668,23 @@ function villageAt(W, wx, d, m = 0) {
   return null;
 }
 
+// A village stands in its own fields: 0..1, how far (wx, d) lies inside a village's clearing, the
+// village itself and the ground between it and the river. (The forest's noise knew nothing of the
+// villages: where the belt came down to the floor a village stood in the wood, its houses behind a
+// wall of spruce and only the spire showing over it.)
+function villageOpen(W, wx, d) {
+  const i = Math.floor(wx / VCELL);
+  let a = 0;
+  for (let k = i - 1; k <= i + 1; k++) {
+    const v = village(W, k);
+    if (!v) continue;
+    const ux = Math.abs(wx - v.cx) / (v.R + 45);
+    if (ux > 1.25) continue;
+    a = Math.max(a, d < v.dc ? smooth(1.2, 0.9, ux) : smooth(1.2, 0.9, Math.hypot(ux, (d - v.dc) / (v.Rd + 40))));
+  }
+  return a;
+}
+
 // --- farms: a big chalet and a barn, a fountain trough, a garden, washing, a flag ---
 const FCELL = 640;
 function farm(W, i) {
@@ -922,7 +939,7 @@ function forestF(W, wx, d, alt, ft) {
   const s = d - ft;
   // copses on the floor (never close to the line), the belt on the slopes, nothing above the tree line
   const thr = s < 0 ? 0.66 + 0.4 * smooth(170, 110, d) : 0.66 - 0.36 * smooth(0, 260, s);
-  return v - thr - 1.2 * smooth(-140, 60, alt - treeLine(W, wx, d));
+  return v - thr - 1.2 * smooth(-140, 60, alt - treeLine(W, wx, d)) - (d < 420 ? 1.5 * villageOpen(W, wx, d) : 0);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -997,7 +1014,7 @@ function patchAt(W, wx, d, wet) {
 // across a yield.
 // ---------------------------------------------------------------------------------------------
 const T = { BANK: 0, MEADOW: 1, RIVER: 2, GRAVEL: 3, RBANK: 4, ROAD: 5, FOREST: 6, ROCK: 7, SCREE: 8, TURF: 9, SNOW: 10, ICE: 11, BALLAST: 12 };
-const PA = { t: 0, c: [0, 0, 0], fl: -1, f: 0, alt: 0 };
+const PA = { t: 0, c: [0, 0, 0], fl: -1, f: 0, alt: 0, wa: 1 };
 function setc(c, a) { c[0] = a[0]; c[1] = a[1]; c[2] = a[2]; }
 function mixc(c, a, b, t) { c[0] = a[0] + (b[0] - a[0]) * t; c[1] = a[1] + (b[1] - a[1]) * t; c[2] = a[2] + (b[2] - a[2]) * t; }
 function mulc(c, k) { c[0] *= k; c[1] *= k; c[2] *= k; }
@@ -1045,7 +1062,17 @@ function paint(W, wx, d, y, nx, ny, nz, rng, rel = 1) {
         mixc(c, c, C.riverPale, 0.8 * smooth(0.12 * calm, 0.0, e) + 0.5 * calm * smooth(0.6, 0.85, riff));
         if (riff > 0.86 && lk < 0.3) mixc(c, c, C.foam, 0.7);
         // (a lake: still, deeper in colour away from its shores, in long bands where the wind touches it)
-        if (lk > 0) { mixc(c, c, LAKE_DEEP, 0.8 * lk * smooth(0.02, 0.2, e)); mulc(c, 1 + 0.14 * lk * (noise2(wx / 70, d / 5, ws + 613) - 0.5)); }
+        // (and a mirror: the water is a veil over the valley side's image under it, see lakeMirror();
+        // thick and matte in the shallows and in the bands the wind ruffles, thin where it lies calm)
+        P.wa = 1;
+        if (lk > 0) {
+          const band = noise2(wx / 70, d / 5, ws + 613);
+          mixc(c, c, LAKE_DEEP, 0.8 * lk * smooth(0.02, 0.2, e)); mulc(c, 1 + 0.14 * lk * (band - 0.5));
+          // (the veil's opacity, spread over the discs that overlap at a point: about twice the fill's
+          // cover, and more at a graze, where a disc's thickness shows)
+          const sn = 0.75 * (CAMY - x.fy + WATER_BELOW) / d, veil = 0.16 + 0.7 * smooth(0.5, 0.72, noise2(wx / 110, d / 7, ws + 614));
+          P.wa = lerp(1, clamp(-Math.log(1 - veil) / 6.8 * sn / Math.hypot(sn, 0.02), 0.02, 1), lk * smooth(0.02, 0.1, e));
+        }
         mulc(c, 0.97 + 0.06 * rng());
         return P;
       }
@@ -1256,7 +1283,7 @@ function* fillView(ctx, out, W, opts = {}) {
       const p = paint(W, wx, d, y, nx, ny, nz, rng, rel);
       const c = p.c, t = p.t;
       if (t === T.RIVER) {
-        out(x, y + 0.02, -d, r * 1.5, r * 0.05, r * 0.75, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.GROUND);
+        out(x, y + 0.02, -d, r * 1.5, r * (p.wa < 1 ? 0.02 : 0.05), r * 0.75, c[0], c[1], c[2], p.wa, 0, 0, 0, 1, KIND.GROUND);
       } else if (t === T.FOREST) {
         emitForest(out, W, x, wx, y, d, r, p.f, rng, far);
       } else {
@@ -1311,6 +1338,59 @@ function emitForest(out, W, x, wx, y, d, r, f, rng, far) {
     // a top: narrower, pointed, catching a little light (never a thin bright streak)
     const k = 0.55 + 0.5 * rng(), w = Math.max(r * 0.5, hh * 0.14);
     out(x, y + hh * 0.62, -d, w, hh * 0.27, w, tip[0] * k, tip[1] * k, tip[2] * k, 1, 0, 0, 0, 1, KIND.HEDGE);
+  }
+}
+
+// THE LAKES' REFLECTIONS. A lake's water is a veil (paint() sets its opacity) over a mirror world:
+// the valley side beyond the far shore drawn a second time as its image in the water plane (the
+// same x and distance, as far below the water as it stands above it), which is right from every
+// place of the window and at every angle. Only the ground whose image can show through the lake is
+// drawn: a point h above the water at distance d shows at d E / (E + h) (E the eye's height over
+// the water), which must lie beyond the lake's near shore. That is the far shore's meadow and the
+// first of the valley side: forest as dark spires hanging down, meadow as flat discs, each toned
+// toward the water's colour. Each band draws the part of it that lies in its own distances.
+function* lakeMirror(ctx, out, W, n, dLo, dHi) {
+  const rng = ctx.rng, L = ctx.length, NS = Math.max(2, Math.round(L / 60)), SL = L / NS, rel = relCount(ctx);
+  const st = [];
+  let tot = 0;
+  for (let k = 0; k < NS; k++) {
+    const wx = ctx.x0 + (k + 0.5) * SL, x = xAt(W, wx);
+    if (x.lk < 0.3) continue;
+    const yw = x.fy - WATER_BELOW, E = CAMY - yw, dN = x.rc - x.rw * 0.5, d0 = Math.max(dLo, x.rc + x.rw * 0.5 - 3);
+    let d1 = d0;
+    for (let d = Math.max(d0, x.rc + x.rw * 0.5 + 4); d < Math.min(dHi, 2200); d *= 1.05) { if (W.H(wx, d) - yw > E * (d / dN - 1) * 1.15 + 6) break; d1 = d * 1.05; }
+    d1 = Math.min(d1, dHi);
+    if (d1 <= d0 * 1.02) continue;
+    const w = Math.log(d1 / d0) * (0.4 + x.lk);
+    st.push({ k, d0, d1, w }); tot += w;
+  }
+  if (!st.length) return;
+  for (const s of st) {
+    const nk = Math.round(n * s.w / tot), lg = Math.log(s.d1 / s.d0);
+    for (let i = 0; i < nk; i++) {
+      const d = s.d0 * Math.exp(lg * (i + rng()) / nk), x = (s.k + rng()) * SL, wx = ctx.x0 + x;
+      const xx = xAt(W, wx), lk = xx.lk;
+      if (lk < 0.2) continue;
+      const yw = xx.fy - WATER_BELOW, E = CAMY - yw, dN = xx.rc - xx.rw * 0.5;
+      const y = W.H(wx, d), h = y - yw;
+      if (h < 0.05 || h > E * (d / dN - 1) * 1.15 + 8) continue;
+      const r = clamp(Math.sqrt(3.2 * SL * d * lg / (Math.PI * nk)), 0.6, 0.05 * d);
+      const p = paint(W, wx, d, y, 0, 1, 0, rng, rel), c = p.c;
+      if (p.t === T.RIVER) continue;
+      // (toned toward the deep water, and a little darker: what a milky lake gives back)
+      const k = 0.86, m = 0.14;
+      if (p.t === T.FOREST) {
+        const larch = noise2(wx / 260, d / 260, W.ws + 405) > 0.62, base = larch ? C.larch : C.spruce;
+        const hh = (17 + 9 * noise2(wx / 200, d / 200, W.ws + 403)) * smooth(0, 0.07, p.f + 0.02) * (0.8 + 0.4 * rng());
+        // (the wood's dark body, and a spire's point hanging below it)
+        const kk = k * (0.7 + 0.5 * rng()), wd = Math.max(r * 1.1, hh * 0.2), ws2 = hh * 0.15;
+        out(x, yw - h - hh * 0.3, -d, wd, hh * 0.36, wd, lerp(base[0], LAKE_DEEP[0], m) * kk, lerp(base[1], LAKE_DEEP[1], m) * kk, lerp(base[2], LAKE_DEEP[2], m) * kk, 1, 0, 0, 0, 1, KIND.GROUND);
+        out(x + (rng() - 0.5) * r, yw - h - hh * 0.72, -d, ws2, hh * 0.28, ws2, lerp(base[0], LAKE_DEEP[0], m) * kk * 1.2, lerp(base[1], LAKE_DEEP[1], m) * kk * 1.2, lerp(base[2], LAKE_DEEP[2], m) * kk * 1.2, 1, 0, 0, 0, 1, KIND.GROUND);
+      } else {
+        out(x, yw - h, -d, r * 1.3, Math.max(0.3, r * 0.3), r * 1.3, lerp(c[0], LAKE_DEEP[0], m) * k, lerp(c[1], LAKE_DEEP[1], m) * k, lerp(c[2], LAKE_DEEP[2], m) * k, 1, 0, 0, 0, 1, KIND.GROUND);
+      }
+      if (out.due()) yield;
+    }
   }
 }
 
@@ -1798,18 +1878,36 @@ function* leafTree(ctx, out, x, d, opts = {}) {
     const n = Math.round(opts.n), kind = opts.kind != null ? opts.kind : KIND.TREE, y0 = opts.y;
     const Wd = Math.min(H * (0.7 + 0.2 * rng()), H), R = Wd * 0.5, col = mix3(C.leaf, [0.3, 0.44, 0.14], rng());
     const cy = y0 + H - R * 0.85, tr = Math.max(0.14, H * 0.022, 0.0006 * d);
-    bar(out, x, y0, -d, x + (rng() - 0.5) * 0.4, cy - R * 0.2, -d, tr, C.bark, 2, kind);
-    out(x, cy, -d, R * 0.42, R * 0.36, R * 0.42, col[0] * 0.32, col[1] * 0.32, col[2] * 0.32, 1, 0, 0, 0, 1, kind);
-    const nl = 4 + Math.floor(rng() * 3), lumps = [];
-    for (let i = 0; i < nl; i++) { const a = (i / nl) * Math.PI * 2 + rng(), o = R * (0.3 + 0.15 * rng()); lumps.push([Math.cos(a) * o, (rng() - 0.35) * R * 0.5, Math.sin(a) * o * 0.8, R * (0.66 + 0.16 * rng())]); }
-    const m = n - 3, s = clamp(Math.sqrt((9 * R * R) / m), 0.2, R * 0.3);
+    // (and its leaf masses were as big as a third of the crown's radius at any count, so it was a
+    // smooth ball still. Now: the masses small, a tenth of the radius or so, over a dark filling in
+    // each lump that keeps the sky out; boughs from the trunk into the lumps; its shade on the grass.)
+    const lean = (rng() - 0.5) * 0.5;
+    out(x + R * 0.15, y0 + 0.2, -d, R * 0.95, 0.05, R * 0.6, 0.06, 0.13, 0.05, 0.55, 0, 0, 0, 1, KIND.GROUND);
+    bar(out, x, y0, -d, x + lean, cy - R * 0.45, -d, tr, C.bark, 3, kind);
+    const nl = 5 + Math.floor(rng() * 3), lumps = [];
+    for (let i = 0; i < nl; i++) { const a = (i / nl) * Math.PI * 2 + rng(), o = R * (0.34 + 0.2 * rng()) * (i === 0 ? 0.2 : 1); lumps.push([Math.cos(a) * o, (i === 0 ? 0.35 : rng() - 0.45) * R * 0.55, Math.sin(a) * o * 0.8, R * (i === 0 ? 0.62 : 0.5 + 0.16 * rng())]); }
+    const fill = n >= 60 ? nl : 1;
+    if (fill === 1) out(x, cy, -d, R * 0.5, R * 0.42, R * 0.5, col[0] * 0.36, col[1] * 0.36, col[2] * 0.36, 1, 0, 0, 0, 1, kind);
+    else for (const lp of lumps) {
+      out(x + lp[0], cy + lp[1] - lp[3] * 0.12, -(d + lp[2]), lp[3] * 0.56, lp[3] * 0.48, lp[3] * 0.56, col[0] * 0.36, col[1] * 0.38, col[2] * 0.36, 1, 0, 0, 0, 1, kind);
+      if (lp[0] !== lumps[0][0]) bar(out, x + lean, cy - R * 0.45, -d, x + lp[0] * 0.8, cy + lp[1] - lp[3] * 0.5, -(d + lp[2] * 0.8), tr * 0.6, C.bark, 2, kind);
+    }
+    // (the leaves in sprays: each lump carries a few, a spray lit on its top and sunward side and dark
+    // under, so the crown is mottled light and shade and not one even tone)
+    const m = n - 4 - fill * 3, s = clamp(Math.sqrt((3.4 * R * R) / m), 0.12, R * 0.17);
+    const sprays = [], per = m >= 200 ? 5 : m >= 80 ? 3 : 1;
+    for (const lp of lumps) for (let j = 0; j < per; j++) {
+      const u = rng() * 1.6 - 0.6, a = rng() * Math.PI * 2, h = Math.sqrt(Math.max(0, 1 - u * u)), rr = lp[3] * (per === 1 ? 0 : 0.62);
+      sprays.push([lp[0] + h * Math.cos(a) * rr, lp[1] + u * rr * 0.85, lp[2] + h * Math.sin(a) * rr, lp[3] * (per === 1 ? 0.95 : 0.5), h * Math.cos(a) * SX + u * SY + h * Math.sin(a) * SZ]);
+    }
+    const ns = sprays.length;
     for (let i = 0; i < m; i++) {
-      const lp = lumps[i % nl], u = rng() * 2 - 1, a = rng() * Math.PI * 2, h = Math.sqrt(1 - u * u);
-      const nx = h * Math.cos(a), ny = u, nz = h * Math.sin(a), rr = lp[3] * (0.72 + 0.3 * rng());
-      const li = clamp(0.5 + 0.38 * (nx * SX + ny * SY + nz * SZ) + 0.22 * ny + 0.2 * (rng() - 0.5), 0, 1);
-      const k = 0.4 + 1.0 * li, yq = YAW8[i & 7];
-      out(x + lp[0] + nx * rr, cy + lp[1] + ny * rr * 0.8, -(d + lp[2] + nz * rr), s * (0.9 + 0.5 * rng()), s * 0.5, s * 0.8, Math.min(0.8, col[0] * k), Math.min(0.8, col[1] * k), Math.min(0.8, col[2] * k * 0.95), 1, yq[0], yq[1], yq[2], yq[3], kind);
-      if ((i & 255) === 255 && out.due()) yield;
+      const sp = sprays[i % ns], u = rng() * 2 - 1, a = rng() * Math.PI * 2, h = Math.sqrt(1 - u * u);
+      const nx = h * Math.cos(a), ny = u, nz = h * Math.sin(a), rr = sp[3] * (0.55 + 0.5 * rng());
+      const li = clamp(0.42 + 0.3 * (nx * SX + ny * SY + nz * SZ) + 0.2 * ny + 0.2 * sp[4] + 0.2 * (rng() - 0.5), 0, 1);
+      const k = 0.26 + 1.25 * li, yq = YAW8[i & 7];
+      out(x + sp[0] + nx * rr, cy + sp[1] + ny * rr * 0.8, -(d + sp[2] + nz * rr), s * (1 + 0.6 * rng()), s * 0.48, s * 0.8, Math.min(0.8, col[0] * k * (1 + 0.3 * li)), Math.min(0.8, col[1] * k), Math.min(0.8, col[2] * k * 0.9), 1, yq[0], yq[1], yq[2], yq[3], kind);
+      if ((i & 127) === 127 && out.due()) yield;
     }
     return;
   }
@@ -1856,7 +1954,7 @@ function planTree(ctx, out, W, wx, d, rng, opts = {}) {
   const y = opts.y != null ? opts.y : W.H(wx, d) - 0.15;
   const side = opts.side != null ? opts.side : hashInts(Math.round(wx * 2), Math.round(d * 2), 922);
   // (the tree is drawn from an rng of its own, so it comes out the same whichever chunk or band draws it and in whatever order)
-  return { fn: leaf ? leafTree : conifer, g: opts.kind != null ? null : treeGroup(leaf, larch, side), x: wx - ctx.x0, d, w: (H * Wd) / (d * d), nMax, opts: { rng: makeRng(hashInts(W.ws, 921, Math.round(wx * 8), Math.round(d * 8))), height: H, width: leaf ? undefined : Wd, y, kind: opts.kind, larch } };
+  return { fn: leaf ? leafTree : conifer, g: opts.kind != null ? null : treeGroup(leaf, larch, side), x: wx - ctx.x0, d, w: (H * Wd) / (d * d) * (leaf ? 2.6 : 1), nMax, opts: { rng: makeRng(hashInts(W.ws, 921, Math.round(wx * 8), Math.round(d * 8))), height: H, width: leaf ? undefined : Wd, y, kind: opts.kind, larch } };
 }
 function isForest(W, wx, d) {
   if (d < 100) return false;
@@ -2094,9 +2192,11 @@ function* chalet(ctx, out, W, hs, o = {}) {
 // A square Swiss flag hanging from (x, y, z) to the right of its pole (MOVE.FLAG).
 function flag(out, x, y, z, hs_, kind = KIND.OTHER) {
   const R = [0.8, 0.08, 0.06], Wc = [0.8, 0.8, 0.78];
-  for (const [u, v] of [[0.5, 0.5], [1.5, 0.5], [0.5, -0.5], [1.5, -0.5]]) out(x + u * hs_, y + v * hs_, z, hs_ * 0.56, hs_ * 0.56, 0.03, R[0], R[1], R[2], 1, 0, 0, 0, 1, kind, MOVE.FLAG);
-  out(x + hs_, y, z + 0.03, hs_ * 0.62, hs_ * 0.16, 0.03, Wc[0], Wc[1], Wc[2], 1, 0, 0, 0, 1, kind, MOVE.FLAG);
-  out(x + hs_, y, z + 0.03, hs_ * 0.16, hs_ * 0.62, 0.03, Wc[0], Wc[1], Wc[2], 1, 0, 0, 0, 1, kind, MOVE.FLAG);
+  // (a square of nine small pieces with an edge, the cross in two thin strokes: four pieces each half
+  // the flag across made a round red glow)
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) out(x + (0.36 + 0.64 * i) * hs_, y + (j - 1) * 0.64 * hs_, z, hs_ * 0.3, hs_ * 0.3, 0.03, R[0] * (1 - 0.08 * i), R[1], R[2], 1, 0, 0, 0, 1, kind, MOVE.FLAG);
+  out(x + hs_, y, z + 0.03, hs_ * 0.4, hs_ * 0.11, 0.03, Wc[0], Wc[1], Wc[2], 1, 0, 0, 0, 1, kind, MOVE.FLAG);
+  out(x + hs_, y, z + 0.03, hs_ * 0.11, hs_ * 0.4, 0.03, Wc[0], Wc[1], Wc[2], 1, 0, 0, 0, 1, kind, MOVE.FLAG);
 }
 // Smoke from a chimney, rising and spreading as it drifts (MOVE.VAPOUR). (x, y, d) in chunk x.
 function smoke(out, x, y, d, r, k = 1) {
@@ -3226,6 +3326,8 @@ function* near(ctx0, emit) {
   out.limit = Math.min(ctx.count * 0.84, out.n + ctx.count * 0.47);
   yield* meadow(ctx, out, W, Math.round(ctx.count * 0.33), ctx.zNear, DRIFT_D, { power: 1.6, zones, grass: 0.3 });
   yield* meadow(ctx, out, W, Math.round(ctx.count * 0.14), DRIFT_D, ctx.zFar, { power: 1.1, zones, drift: 0, grass: 0.5 });
+  out.limit = Infinity;
+  yield* lakeMirror(ctx, out, W, Math.round(ctx.count * 0.02), ctx.zNear, ctx.zFar * 1.04);
   yield* fillView(ctx, out, W, { cover: 3.4, strips: 4, maxR: 0.03 });
 }
 
@@ -3257,6 +3359,8 @@ function* mid(ctx0, emit) {
   // drifts of bloom on the floor beyond the near band and up the slope meadows (from the ground fill)
   out.limit = Math.min(ctx.count * 0.72, out.n + ctx.count * 0.18);
   yield* meadow(ctx, out, W, Math.round(ctx.count * 0.18), lo, 1300, { power: 1.3, drift: 0, grass: 0.3, cell: 20, slope: 0.6 });
+  out.limit = Infinity;
+  yield* lakeMirror(ctx, out, W, Math.round(ctx.count * 0.12), ctx.zNear * 0.96, 2200);
   yield* fillView(ctx, out, W, { cover: 3.3, strips: 10, far: true });
 }
 

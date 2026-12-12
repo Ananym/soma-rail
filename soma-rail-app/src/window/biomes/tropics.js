@@ -53,7 +53,7 @@ import { makeTerrain } from '../terrain.js';
 import {
   KIND, MOVE, makeOut, worldSeed, cellsAround, detail, shade, jitter, mul3, mix3, smooth, clamp, lerp, norm3,
   quatYaw, quatPitch, quatMul, quatXTo, quatRoll, strut, lamp, blob, treeSplats, wires, flightCell, flyBody, flyWing, Q_ID, facetRock,
-  grove, chorus, FLIGHT, FLY_CELL,
+  grove, chorus, FLIGHT, FLY_CELL, swayStrut, swayBlob,
 } from './kit.js';
 
 // ---------------------------------------------------------------------------------------------
@@ -600,6 +600,11 @@ function landColor(W, X, s, wx, d, rng) {
       const wl = 7 + 2 * noise1(wx / 30, W.ws + 51);
       if (Math.abs(s.u - wl) < 0.5 + 0.004 * d) c = mix3(c, C.wrack, 0.5 * noise1(wx / 3, W.ws + 52) + 0.2);
       c = mul3(c, 0.95 + 0.08 * noise2(wx / 4, d / 3, W.ws + 53));
+      // the sand's own relief: damp hollows the tide left, darker and greyer, between pale dry
+      // crests the wind has combed; lens shapes lying along the shore, none like the next
+      const hw = noise2(wx / 17, (d + 4 * noise1(wx / 11, W.ws + 74)) / 3.6, W.ws + 75);
+      c = mix3(c, [0.6, 0.55, 0.43], smooth(0.57, 0.72, hw) * 0.6);
+      c = mix3(c, [0.8, 0.79, 0.73], smooth(0.4, 0.24, hw) * 0.55);
       break;
     }
     case T.SCRUB: {
@@ -632,7 +637,11 @@ function landColor(W, X, s, wx, d, rng) {
 // green there was passed the window as a flat slab over the bottom third of the frame.
 function vergeTone(W, c, wx, d) {
   if (d > 48) return c;
-  const k = smooth(48, 30, d), st = noise2(wx / 50, d / 1.5, W.ws + 68);
+  // (drifts, not stripes: each still lies along the track, but it wanders in and out as it goes,
+  // swells, thins and stops, and no two are of a length; the even bands 1.5 m deep and 50 m long
+  // that were here read as a mown lawn)
+  const wd = d + 5 * noise1(wx / 37, W.ws + 71) + 1.8 * noise1(wx / 7.3, W.ws + 72);
+  const k = smooth(48, 30, d) * smooth(0.3, 0.52, noise2(wx / 23, d / 8, W.ws + 73)), st = noise2(wx / 31, wd / 3.4, W.ws + 68);
   if (st > 0.6) c = mix3(c, [0.5, 0.52, 0.24], smooth(0.6, 0.72, st) * 0.7 * k);
   else if (st < 0.38) c = mix3(c, [0.17, 0.33, 0.09], smooth(0.38, 0.26, st) * 0.7 * k);
   if (noise1(wx / 700, W.ws + 69) > 0.35) {
@@ -2157,6 +2166,113 @@ function* fire(ctx, out, x, y, d, r, night) {
   }
 }
 
+// --- The beach's small things (trackside, 9 to 28 m) ---------------------------------------------------
+// All lie low and along the line, so the window's blur keeps them. Each has a shade on the sand
+// beside it (the sun is on the left): on white sand that is what makes a thing stand on the beach.
+const BLEACH = [0.66, 0.62, 0.54];
+function sandShade(out, x, y, d, a, b, o = 0.34) { out(x + a * 0.25, y + 0.03, -(d - 0.05), a, 0.02, b, 0.36, 0.33, 0.3, o, 0, 0, 0, 1, KIND.GROUND, ST); }
+// Driftwood: a bleached trunk the sea threw up, a root plate at one end and two or three stubs of
+// branch standing off it, pale along its top and dark underneath.
+function driftwood(out, x, y0, d, r) {
+  const L = 2.4 + 3 * r(), tr = 0.13 + 0.08 * r(), dir = r() < 0.5 ? -1 : 1, tilt = (r() - 0.5) * 0.8, y = y0 + tr * 0.9;
+  const ax = x - dir * L / 2, bx = x + dir * L / 2, ad = d - tilt, bd = d + tilt;
+  sandShade(out, x, y0, d, L * 0.5, 0.3 + Math.abs(tilt) * 0.4);
+  strutM(out, ax, y - tr * 0.35, -ad, bx, y - tr * 0.2, -bd, tr * 0.9, mul3(BLEACH, 0.5), 5, KIND.OTHER, ST);
+  strutM(out, ax, y + tr * 0.25, -ad, bx, y + tr * 0.5, -bd, tr * 0.7, mul3(BLEACH, 1.12), 5, KIND.OTHER, ST);
+  for (let k = 0; k < 4; k++) { const a = (k / 4) * Math.PI * 2 + r(), rl = 0.35 + 0.3 * r(); strutM(out, ax, y, -ad, ax - dir * 0.15 + Math.cos(a) * 0.1, y + Math.sin(a) * rl, -ad + Math.cos(a) * rl * 0.6, tr * 0.4, mul3(BLEACH, 0.8), 2, KIND.OTHER, ST); }
+  const nb = 2 + Math.floor(r() * 2);
+  for (let k = 0; k < nb; k++) {
+    const t = 0.3 + 0.6 * (k + r()) / nb, px = lerp(ax, bx, t), pd = lerp(ad, bd, t), bl = 0.5 + 0.7 * r();
+    strutM(out, px, y, -pd, px + dir * bl * 0.6, y + bl * 0.75, -pd - (r() - 0.5) * 0.4, tr * 0.34, BLEACH, 3, KIND.OTHER, ST);
+  }
+}
+// Beach morning glory: runners out over the sand from one root, pairs of round leaves along them
+// and pink trumpets here and there (the flowers answer in the bougainvillea's chorus).
+function creeper(out, x, y0, d, r) {
+  const nr = 4 + Math.floor(r() * 4), g = chorus(CH.BOUGAIN), y = y0 + 0.06;
+  for (let k = 0; k < nr; k++) {
+    const a = (k / nr) * Math.PI * 2 + r(), L = 1.2 + 2.2 * r(), ex = Math.cos(a) * L, ed = Math.sin(a) * L * 0.45;
+    strutM(out, x, y, -d, x + ex, y, -(d + ed), 0.035, [0.3, 0.36, 0.16], 3, KIND.HEDGE, ST);
+    const nl = Math.round(L * 2.4);
+    for (let j = 0; j < nl; j++) {
+      const t = (j + 0.6) / nl, c = mul3([0.2, 0.42, 0.14], 0.8 + 0.45 * r());
+      out(x + ex * t + (r() - 0.5) * 0.2, y + 0.05, -(d + ed * t + (r() - 0.5) * 0.25), 0.15, 0.03, 0.11, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.HEDGE, ST);
+      if (r() < 0.22) out(x + ex * t, y + 0.13, -(d + ed * t), 0.085, 0.07, 0.085, 0.78, 0.36, 0.62, 1, 0, 0, 0, 1, KIND.OTHER, g);
+    }
+  }
+}
+// Dune grass: a few tussocks of stiff blades, pale at the tips, that bend with the music (kit
+// MOVE.SWAY), each with its shade.
+function beachGrass(out, x, y0, d, r) {
+  const nt = 2 + Math.floor(r() * 3);
+  for (let t = 0; t < nt; t++) {
+    const tx = x + (r() - 0.5) * 3.4, td = d + (r() - 0.5) * 1.4, h = 0.5 + 0.5 * r(), nb = 6 + Math.floor(r() * 4);
+    sandShade(out, tx + 0.2, y0, td, 0.45, 0.2, 0.3);
+    for (let k = 0; k < nb; k++) {
+      const a = (k / (nb - 1) - 0.5) * 1.7, hh = h * (0.6 + 0.4 * r()), c = mix3([0.3, 0.42, 0.16], [0.62, 0.6, 0.34], r());
+      swayStrut(out, tx + Math.sin(a) * 0.08, y0, -td, tx + Math.sin(a) * hh * 0.7, y0 + hh * Math.cos(a * 0.7), -td - (r() - 0.5) * 0.3, 0.03, c, 2, y0, KIND.HEDGE);
+    }
+  }
+}
+// A palm frond the wind brought down: a brown rib along the sand, dry leaflets off both sides.
+function fallenFrond(out, x, y0, d, r) {
+  const L = 2.6 + 1.4 * r(), dir = r() < 0.5 ? -1 : 1, tilt = (r() - 0.5) * 0.9, y = y0 + 0.07, n = 11;
+  sandShade(out, x, y0, d, L * 0.5, 0.35, 0.22);
+  strutM(out, x - dir * L / 2, y, -(d - tilt), x + dir * L / 2, y + 0.12, -(d + tilt), 0.04, [0.4, 0.3, 0.16], 4, KIND.OTHER, ST);
+  for (let k = 0; k < n; k++) {
+    const t = (k + 0.5) / n, px = x + dir * L * (t - 0.5), pd = d + tilt * (2 * t - 1), ll = 0.55 * (1 - 0.6 * Math.abs(2 * t - 1)) + 0.15;
+    const c = mix3([0.5, 0.42, 0.2], [0.36, 0.4, 0.16], r());
+    for (const sg of [-1, 1]) strutM(out, px, y + 0.04, -pd, px + dir * 0.18, y + 0.03 + (sg > 0 ? 0.1 : 0), -(pd + sg * ll), 0.035, c, 1, KIND.OTHER, ST);
+  }
+}
+// Fireflies, by night, along the forest's edge and over the verge in front of it: points of
+// yellow-green light at every height from the grass to the lower boughs, in loose swarms, each a
+// light source (it ignores the night's tint and pulses with the music's hats). Away from a village
+// the inland night was black from the track to the skyline.
+const FIREFLY = [0.78, 1.0, 0.3];
+function* fireflies(ctx, out, W, X, dLo, dHi) {
+  for (const { i, wx0 } of cellsAround(ctx, 6, 4)) {
+    const r = makeRng(hashInts(W.ws, 497, i));
+    const wx = wx0 + 6 * r(), x = wx - ctx.x0;
+    if (x < -4 || x >= ctx.length + 4 || xv(X, 'coast', Math.min(ctx.x0 + ctx.length, Math.max(ctx.x0, wx))) > 0.5) continue;
+    const sw = noise1(wx / 55, W.ws + 498);
+    if (r() > 0.25 + 0.75 * smooth(0.35, 0.65, sw)) continue;
+    const cw = Math.min(ctx.x0 + ctx.length, Math.max(ctx.x0, wx));
+    const edge = xv(X, 'forest', cw) > 0.5 ? xv(X, 'edge', cw) : 40 + 30 * r();
+    const n = 6 + Math.floor(r() * 8);
+    for (let k = 0; k < n; k++) {
+      // (most of them over the verge and against the edge; a few up among the lower boughs)
+      const d = Math.max(9, lerp(10, edge + 8, r()));
+      const fx = x + (r() - 0.5) * 8, hy = 0.3 + (r() < 0.25 ? 12 * r() : 3.5 * r() * r()), o = 0.7 + 0.3 * r();
+      if (d < dLo || d >= dHi || fx < 0 || fx >= ctx.length) continue;
+      const sz = Math.max(0.05, 0.0016 * d);
+      out(fx, W.H(wx, d) + hy, -d, sz, sz, sz, FIREFLY[0], FIREFLY[1], FIREFLY[2], o, 0, 0, 0, 1, KIND.LIGHT, B);
+    }
+    if (out.due()) yield;
+  }
+}
+// Beach torches, by night: a bamboo pole stuck in the sand with a flame in a cup at its top (a
+// light source, on the beat) and a pool of warm light on the sand round its foot. They stand in
+// ones and twos along the back of the beach, between the palms.
+function* torches(ctx, out, W, X, dLo, dHi) {
+  for (const { i, wx0 } of cellsAround(ctx, 18, 3)) {
+    const r = makeRng(hashInts(W.ws, 499, i));
+    if (r() > 0.8) continue;
+    const wx = wx0 + 18 * r(), x = wx - ctx.x0;
+    if (x < 0 || x >= ctx.length || xv(X, 'coast', wx) < 0.7) continue;
+    const sd = xv(X, 'shore', wx), d = Math.max(31, sd - 12 - 26 * r());
+    if (d < dLo || d >= dHi || d > sd - 5) continue;
+    const y = W.H(wx, d), h = 2.3 + 0.5 * r(), lean = (r() - 0.5) * 0.3, k0 = Math.max(1, d / 38);
+    strutM(out, x, y - 0.1, -d, x + lean, y + h, -d, 0.05 * k0, C.bamboo, 4, KIND.OTHER, ST);
+    out(x + lean, y + h + 0.05, -d, 0.12 * k0, 0.1 * k0, 0.12, 0.2, 0.15, 0.1, 1, 0, 0, 0, 1, KIND.OTHER, ST);
+    for (let k = 0; k < 3; k++) out(x + lean + (r() - 0.5) * 0.08, y + h + (0.2 + 0.15 * k) * k0, -d, (0.11 - 0.02 * k) * k0, 0.17 * k0, 0.1, 1, 0.5 + 0.18 * k, 0.12, 1, 0, 0, 0, 1, KIND.LIGHT, B);
+    out(x + lean, y + h + 0.3, -(d - 0.1), 0.9 * k0, 0.9 * k0, 0.5, 1, 0.55, 0.2, 0.16, 0, 0, 0, 1, KIND.LIGHT);
+    // (the pool on the sand: metres deep, or the ground's foreshortening leaves a hairline)
+    for (let k = 0; k < 6; k++) out(x + (r() - 0.5) * 5, y + 0.16, -(d + (r() - 0.5) * 9), 2.2, 0.03, 3.2, 1, 0.62, 0.3, 0.2, 0, 0, 0, 1, KIND.LIGHT);
+    if (out.due()) yield;
+  }
+}
+
 // --- Water furniture ------------------------------------------------------------------------------
 // The surf on the reef: a broken line of white standing proud of the water (a flat strip parallel to
 // the track would be thinner than a pixel), the pale wash behind it, spray (MOVE.VAPOUR).
@@ -2184,7 +2300,7 @@ function* surfLine(ctx, out, W, X, dLo, dHi) {
 }
 // The waterline: a thin line of foam where small waves break on the sand, standing a little proud.
 function* shoreLine(ctx, out, W, X, dLo, dHi) {
-  const L = ctx.length;
+  const L = ctx.length, glow = lightsOn(ctx);
   let x = 0;
   while (x < L) {
     const wx = ctx.x0 + x, sd = xv(X, 'shore', wx);
@@ -2193,6 +2309,9 @@ function* shoreLine(ctx, out, W, X, dLo, dHi) {
       const k = noise1(wx / 6, W.ws + 84);
       out(x, SEA + 0.08 + 0.1 * k, -(sd + 0.6), st * 0.8, 0.07 + 0.08 * k, 0.5, 0.8, 0.8, 0.78, 1, 0, 0, 0, 1, KIND.GROUND);
       if (k > 0.55) out(x, SEA + 0.2, -(sd + 3 + 4 * k), st * 0.8, 0.12, 0.25, 0.68, 0.84, 0.8, 0.9, 0, 0, 0, 1, KIND.GROUND);
+      // by night the breaking edge shines of itself (the sea's phosphorescence): broken runs of
+      // blue-green light along the wash, on the beat
+      if (glow && noise1(wx / 11, W.ws + 85) > 0.42) out(x, SEA + 0.12 + 0.1 * k, -(sd + 0.5 + (k > 0.55 ? 3.4 : 0)), st * 0.8, 0.05 + 0.05 * k, 0.3, 0.3, 0.86, 1.0, 0.55 + 0.4 * k, 0, 0, 0, 1, KIND.LIGHT, B);
     }
     x += st;
     if (out.due()) yield;
@@ -2257,6 +2376,19 @@ function* palms(ctx, out, W, dLo, dHi, opts = {}) {
       // the first palm of a clump on one pair of groups, the others on the other; cell by cell
       // they alternate within the pair
       yield* coconutPalm(ctx, gOut(out, k === 0 ? PAIR.PALM : PAIR.PALM2, i), q);
+      // its shade on the sand (the sun is high on the left): the crown's ragged blot a little to
+      // the right of its foot. Without it the palms stood on the beach like cut-outs. (Seen from
+      // 2.6 m up at 60 m the ground is foreshortened fifteen times: the blot is metres deep, and a
+      // trunk's line of shade would be a fifth of a pixel, so there is none.)
+      if (p.d < 160 && !opts.noShade) {
+        const sr = makeRng(hashInts(W.ws, 405, i, k)), top = palmP(q, 1), sx = top[0] + p.H * 0.42, sdp = top[2] + p.H * 0.06, gy = W.H(ctx.x0 + sx, sdp) + 0.14;
+        if (gy > SEA + 0.3) {
+          for (let f = 0; f < 7; f++) {
+            const a = (f / 7) * Math.PI * 2 + sr(), fl = p.H * (0.16 + 0.1 * sr());
+            out(sx + Math.cos(a) * fl, gy, -(sdp + Math.sin(a) * fl * 0.8), fl * 0.75, 0.02, fl * 0.6, 0.36, 0.34, 0.31, 0.42, 0, 0, 0, 1, KIND.GROUND, ST);
+          }
+        }
+      }
       // now and then a monkey or two in the crown, or one halfway up the trunk
       const mr = makeRng(hashInts(W.ws, 403, i, k));
       if (mr() < 0.12 && p.d < 150) {
@@ -3329,6 +3461,7 @@ function* trackside(ctx0, emit) {
   // the fast fliers and the butterflies first (a few splats each, never squeezed out)
   yield* fastFlocks(ctx, out, W, X, 14, 30);
   yield* butterflies(ctx, out, W, X, 8, 30);
+  if (night) yield* fireflies(ctx, out, W, X, 8, 30);
   yield* forestEdge(ctx, out, W, X, 8, 29);
   yield* coastFlowers(ctx, out, W, X, 8, 29);
   yield* fields(ctx, out, W, X, 8, 29);
@@ -3343,8 +3476,11 @@ function* trackside(ctx0, emit) {
     if (c > 0.5 && d < sd - 3) {
       // (no canoes here any more: at 9 to 28 m the blur smeared a hull into a red haze; they lie
       // further up the beach, 36 m out and more, in beachLife)
-      if (u < 0.08) { /* bare sand */ }
-      else if (u < 0.16) { const L = 2 + 3 * r(), y = W.H(wx, d) + 0.15; strut(out, x - L / 2, y, -d, x + L / 2, y + 0.1, -(d + (r() - 0.5)), 0.16, [0.5, 0.44, 0.36], 3, 1, KIND.OTHER); }
+      if (u < 0.06) { /* bare sand */ }
+      else if (u < 0.16) driftwood(out, x, W.H(wx, d), d, r);
+      else if (u >= 0.5 && u < 0.74) creeper(out, x, W.H(wx, d), d, r);
+      else if (u >= 0.74 && u < 0.92) beachGrass(out, x, W.H(wx, d), d, r);
+      else if (u >= 0.92) fallenFrond(out, x, W.H(wx, d), d, r);
       else if (u < 0.4 && d < sd - xv(X, 'beach', wx) + 6) {
         const bs = detail(out, d, 1.3), w = 2 + 3 * r(), h = 0.7 + 0.7 * r();
         yield* blob(ctx, out, x, W.H(wx, d) + h * 0.35, d, w / 2, h * 0.6, w * 0.35, { n: clamp(Math.round(w * h * 1.8 / (bs * bs)), 8, 200), color: mix3(C.scrub, [0.3, 0.42, 0.12], r()), rng: r, kind: KIND.HEDGE, inner: 0.4 });
@@ -3380,6 +3516,7 @@ function* near(ctx0, emit) {
   if ((dz.logic || 0) > 0) yield* skyFish(ctx, out, W, X, lo, hi, dz.logic);
   // the coast
   yield* coastSites(ctx, out, W, X, lo, hi, night);
+  if (night) { yield* torches(ctx, out, W, X, lo, hi); yield* fireflies(ctx, out, W, X, lo, 120); }
   yield* palms(ctx, out, W, lo, hi);
   yield* beachLife(ctx, out, W, X, lo, hi, night);
   yield* surfLine(ctx, out, W, X, lo, hi);

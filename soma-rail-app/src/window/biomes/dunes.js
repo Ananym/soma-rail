@@ -659,9 +659,17 @@ function* crestLines(ctx, out, W, fi, dLo, dHi, n, extra = null) {
       out(wx - ctx.x0, y - w * 0.15, -d, dv * 0.6, w * 0.3, w, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.GROUND);
       // and the top of the slip face just under it, in shadow, lying in the slip face: the ground
       // fill leaves a strip there so that no disc stands above the brink
-      const sOff = 0.35 + 0.005 * d;
+      // (and the last strip of the lit flank on the other side of it, lying level across the wind
+      // as the windward slope does where it meets the brink: the fill's discs stop short of the
+      // brink on both flanks, see fillSand)
+      const lw = 0.3 + 0.013 * d;
+      {
+        const yw = heightAt(W, wx - F.ca * lw * 0.95, d - F.sa * lw * 0.95);
+        if (SURF.fam === fi) out(wx - F.ca * lw * 0.95 - ctx.x0, (y + yw) * 0.5 - 0.02, -(d - F.sa * lw * 0.95), Math.min(dv * 0.6, 2.5 * lw), Math.max(0.02, w * 0.15), lw * 0.8, c[0], c[1], c[2], 1, q[0], q[1], q[2], q[3], KIND.GROUND);
+      }
+      const sOff = 0.3 + 0.014 * d;
       const sn = norm3(F.ca * 0.55, 0.84, -F.sa * 0.55);
-      if (sn[2] > -0.05) {
+      if (sn[2] > -0.45) {
         const qs = quatBasis(ex, ey, -ed, sn[0], sn[1], sn[2]);
         let cs = sandColor(sandLight(sn, 1));
         if (d > 700) cs = mix3(cs, tn(C.sandFar), smooth(700, 9000, d) * 0.45);
@@ -724,19 +732,38 @@ function* fillSand(ctx, out, W, opts = {}) {
     // fringe: leave the top of the slip face to the windward discs reaching over it
     let rr = r / Math.sqrt(Math.max(0.45, nn[1]));
     const slip = s.side > 0 && s.fam > 0 && s.dune > 0.5;
-    if (slip && s.p < rr * (nn[2] < -0.05 ? 2.6 : 1.1)) continue;   // (a slip face turned away is hidden behind its brink anyway)
+    // (a slip face turned well away is hidden behind its brink; one turned a little away is in
+    // plain view from up or down the line, where the window looks 40 degrees either side of square)
+    if (slip && nn[2] < -0.45 && s.p < rr * 2.6) continue;
+    // Beside a brink, on either flank, a disc is kept from reaching past it: a slip-face disc that
+    // did stood out over the lit flank as a dark smoke, and a windward one out over the slip face
+    // as a pale tongue against the sky, wherever a brink was seen from its end. It shrinks to fit
+    // (to a third at most); the last strip either side of the brink is the crest lines' to draw.
+    // (Only where the dune stands well over the disc and has crest lines: at a dune's low tapered
+    // ends the old rule holds, a slip-face disc within a radius of the brink is left out.)
+    if (s.fam > 0 && s.dune > 0.5 && s.H > 1 + 0.006 * d + 0.6 * r) {
+      if (Math.abs(s.p) < 1.6 * rr) {
+        if (Math.abs(s.p) < 0.6 * r) continue;
+        rr = Math.abs(s.p) / 1.6;
+      }
+    } else if (slip && s.p < rr * 1.1) continue;
     const ax = slip ? 1 : 0.8 + 0.5 * rng();
     // A flat disc on a sloping face reaches up the slope; under a brink, a peak or a ridge its upper
     // edge would stand out against the sky as a spike. Where the slope is steep, look up the slope
     // by the disc's reach and shrink the disc until its edge stays under the ground there (never
     // below a third: a small disc pokes out by little, and a hole would show the backdrop).
     const g = Math.hypot(s.gx, s.gd);
-    if (g > (d < 300 ? 0.12 : 0.22)) {
+    // (on a gentle slope too, where the disc is seen nearly edge on and so may be the dune's
+    // outline against the sky: a rounded top drawn by discs that each stand a metre proud of it
+    // was a soft, ragged skyline. There the allowance is a pixel or so, not three.)
+    const steep = g > (d < 300 ? 0.12 : 0.22);
+    const graze = !steep && g > 0.035 && d > 40 && Math.abs(nn[1] * (s.y - 2.6) - nn[2] * d) < 0.3 * Math.hypot(s.y - 2.6, d);
+    if (steep || graze) {
       const gx = s.gx / g, gd = s.gd / g;
       const reach = 2 * rr * Math.max(ax, 1.8 - ax) / Math.sqrt(1 + g * g);   // a splat shows to about 2 radii
       const yu = heightAt(W, wx + gx * reach, d + gd * reach);
       const over = s.y + g * reach - yu;           // how far the disc's edge would stand proud
-      if (over > 0.03 * reach * g + 0.002 * d) {
+      if (over > (graze ? 0.0009 * d : 0.03 * reach * g + 0.002 * d)) {
         const f = 1 - over / (g * reach);
         if (f < 0.35 && d >= 300) continue;       // far off, on a peak or ridge: leave it to the slope below
         rr = Math.max(rr * f, r * 0.35);
@@ -744,7 +771,7 @@ function* fillSand(ctx, out, W, opts = {}) {
     }
     const c = opts.color ? opts.color(s, wx, d, rng) : groundColor(W, s, wx, d, rng);
     const q = quatUpTo(nn[0], nn[1], nn[2]);
-    out.q(x, s.y + (opts.lift || 0), -d, rr * ax, rr * 0.1, rr * (1.8 - ax), c, 1, q, KIND.GROUND);
+    out.q(x, s.y + (opts.lift || 0), -d, rr * ax, rr * 0.035, rr * (1.8 - ax), c, 1, q, KIND.GROUND);
     if (out.due()) yield;
   }
 }
@@ -1381,7 +1408,29 @@ function* acacia(ctx, out, x, d, rng, scale = 1, move = gPair(1, 1403, ctx.x0 + 
     yield* stick(ctx, out, x, y0, d, H * 0.8, 0.1 + 0.02 * H, { color: [0.26, 0.2, 0.16], kind: KIND.TREE, n: 5, lean: [0.12, 0] });
     yield* stick(ctx, out, x, y0 + H * 0.3, d, H * 0.55, 0.07 + 0.01 * H, { color: [0.26, 0.2, 0.16], kind: KIND.TREE, n: 4, lean: [-0.3, 0.05] });
   }
-  yield* blob(ctx, out, x, y0 + H * 0.9, d, Wc / 2, H * 0.12, Wc * 0.38, { n, color: jitter(C.acacia, rng, 0.1), rng, kind: KIND.TREE, inner: 0.35, clump: 0.6 });
+  // The umbrella: flat pads of leaf side by side, each a dark underside with sunlit leaf laid on
+  // top of it, the pads a little higher toward the middle, and under them the limbs fanning out
+  // from the fork. (It was one blob: a soft green ball on a stick, with no flat top, no shade
+  // under it and nothing to say acacia.)
+  const col = jitter(C.acacia, rng, 0.1), bark = [0.26, 0.2, 0.16];
+  const lit = [col[0] * 1.5, col[1] * 1.42, col[2] * 1.15], under = mul3(col, 0.42);
+  const th = H * 0.11, yc = y0 + H * 0.9, mn = 0.0007 * d;
+  const pads = clamp(Math.round(n / 7), 2, 9), per = Math.max(1, Math.round((n - pads) / pads));
+  const fx = x + 0.12 * H * 0.6, fy = y0 + H * 0.55;
+  for (let k = 0; k < pads; k++) {
+    const u = pads > 1 ? (k + 0.5) / pads * 2 - 1 : 0;                 // -1..1 across the crown
+    const px = x + 0.08 * H + u * Wc * 0.42 + (rng() - 0.5) * Wc * 0.08, pd = d + (rng() - 0.5) * Wc * 0.4;
+    const py = yc - th * 1.3 * u * u + (rng() - 0.5) * th * 0.7;
+    const pr = Math.max(Wc * (0.62 / pads + 0.07) * (0.8 + 0.4 * rng()), mn);
+    out(px, py - th * 0.3, -pd, pr, Math.max(th * 0.42, mn * 0.6), pr * 0.8, under[0], under[1], under[2], 1, 0, 0, 0, 1, KIND.TREE);
+    for (let t = 0; t < per; t++) {
+      const a = rng() * 6.283, rr = Math.sqrt(rng()) * pr * 0.8, s = Math.max(pr * (per > 3 ? 0.36 : 0.6) * (0.7 + 0.6 * rng()), mn);
+      const c = mul3(lit, 0.72 + 0.4 * rng() + 0.12 * Math.cos(a - 2.4));
+      out(px + Math.cos(a) * rr, py + th * (0.18 + 0.3 * rng()), -(pd + Math.sin(a) * rr * 0.8), s, Math.max(s * 0.3, mn * 0.5), s * 0.8, c[0], c[1], c[2], 1, 0, 0, 0, 1, KIND.TREE);
+    }
+    if (n > 30 && (k & 1) === 0) strut(out, fx, fy, -d, px, py - th * 0.5, -pd, 0.035 + 0.006 * H, bark, 4, 1, KIND.TREE);
+    if (out.due()) yield;
+  }
 }
 // A tamarisk: a rounded, feathery grey-green tree.
 //   (grove group 0 or 2 by its place)
