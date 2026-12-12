@@ -379,3 +379,21 @@ Not seen in motion on real music by anyone when this was written: any of the bea
 were checked in stills with the pulse held at 0 and 1, and on a synthetic beat in the life runs).
 Judged only in stills: herd camels (left out of the table), spindrift (faint), the avalanche on
 alps (mostly hidden; weight 1).
+
+### Later the same day: shows floating, and riders added where the scenery has its own
+
+The owner saw elephants walking on thin air in the monsoon and a motorbike couple twice the size
+of everyone else, also in the air. What it was:
+
+- A show stands things on `ctx.terrain.height`, the shared terrain. Eleven sceneries draw their own
+  ground far from it (monsoon 8 to 48 m lower, autumn 20 to 40 m, tuscany 11 to 30 m, atlantic 4 to
+  15 m; dunes up to 20 m higher), and only four had the `ground()` hook the runner hands to shows.
+  Every scenery with its own height function now has one (monsoon, autumn, fuji, karst, mesa,
+  tuscany, bayou, atlantic, tropics, dunes, estuary). A new scenery with its own ground needs it too.
+- Riders were drawn 2.3 times life size so that they read; beside the scenery's own life-size
+  people that looks wrong. They are now about 1.25 times life size.
+- The owner: where a scenery already has riders (monsoon, fuji, tuscany, alps), do not add more as
+  a show; make the existing ones livelier. The added riders are out of those lists, and the
+  shader's RIDE class (the scenery's own mopeds and cyclists) now rides up to twice as fast as the
+  music grows loud (`uRide`, the director's slow loudness) and bumps on each kick.
+- Autumn is mostly lake and a show cannot tell water from land, so nothing that walks is listed there.

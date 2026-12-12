@@ -1245,7 +1245,7 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
     fuji: {
       drop: [['fireworks', 4, 'kn'], ['flurry', 3, 'dk', 'petals'], ['murmuration', 2, 'k'], ['train', 3], ['kites', 1, 'd']],
       calm: [['flurry', 3, 'dk', 'petals'], ['lanterns', 3, 'kn'], ['skein', 2, 'dk', 'cranes'], ['fireflies', 2, 'n'], ['meteors', 1, 'n']],
-      ambient: [['kites', 2, 'd', '', { n: 3 }], ['raptors', 2, 'dk', 'cranes', { n: 2 }], ['flurry', 1, 'd', 'dragonflies'], ['rider', 2, 'dkn', 'cyclists'],
+      ambient: [['kites', 2, 'd', '', { n: 3 }], ['raptors', 2, 'dk', 'cranes', { n: 2 }], ['flurry', 1, 'd', 'dragonflies'], ['skein', 1, 'dk', 'cranes', { n: 5 }],
         ['lanterns', 2, 'kn', '', { n: 12 }], ['fireflies', 1, 'n', '', { n: 60 }], ['satellite', 1, 'n']],
     },
     tropics: {
@@ -1258,24 +1258,24 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
       drop: [['jets', 3, 'dk', 'tricolore'], ['balloons', 3, 'd', 'paraglider'], ['avalanche', 1, 'dk'], ['lightning', 2], ['train', 3], ['fireworks', 3, 'n']],
       calm: [['balloons', 3, 'dk'], ['flurry', 2, 'd', 'butterflies'], ['meteors', 3, 'n']],
       ambient: [['raptors', 3, 'dk', 'eagles'], ['balloons', 1, 'd', 'paraglider', { n: 1 }], ['contrail', 2, 'dk'], ['flurry', 1, 'd', 'thistledown'],
-        ['rider', 1, 'dkn', 'cyclists'], ['satellite', 2, 'n'], ['satellite', 1, 'n', 'flare']],
+        ['aircraft', 1, 'kn'], ['satellite', 2, 'n'], ['satellite', 1, 'n', 'flare']],
     },
     monsoon: {
       drop: [['lightning', 5], ['fireflies', 3, 'n', 'sync'], ['flock', 2, 'dk'], ['train', 2]],
       calm: [['lanterns', 3, 'kn'], ['fireflies', 3, 'kn'], ['flock', 2, 'dk'], ['kites', 1, 'd']],
-      ambient: [['caravan', 2, 'dk', 'elephants'], ['rainbow', 3, 'd'], ['rider', 2, 'dkn', 'motorbike'], ['flurry', 2, 'd', 'dragonflies'],
+      ambient: [['rainbow', 3, 'd'], ['aircraft', 1, 'n'], ['flock', 1, 'dk', '', { n: 6 }], ['flurry', 2, 'd', 'dragonflies'],
         ['kites', 1, 'd', '', { n: 2 }], ['raptors', 2, 'dk', 'storks'], ['lanterns', 2, 'kn', '', { n: 12 }], ['fireflies', 2, 'n', '', { n: 80 }]],
     },
     tuscany: {
       drop: [['fireworks', 4, 'kn'], ['jets', 3, 'd', 'tricolore'], ['murmuration', 2, 'k'], ['herd', 1, 'dk', 'horses'], ['train', 3]],
       calm: [['balloons', 4, 'dk'], ['murmuration', 2, 'dk'], ['fireflies', 3, 'kn'], ['meteors', 2, 'n']],
-      ambient: [['rider', 3, 'dkn', 'scooter'], ['raptors', 1, 'dk', 'kites', { n: 1 }], ['flurry', 1, 'd', 'thistledown'], ['balloons', 1, 'dk', '', { n: 2 }],
+      ambient: [['aircraft', 1, 'n'], ['raptors', 1, 'dk', 'kites', { n: 1 }], ['flurry', 1, 'd', 'thistledown'], ['balloons', 1, 'dk', '', { n: 2 }],
         ['rider', 1, 'dk', 'horse'], ['contrail', 1, 'dk'], ['fireflies', 2, 'n', '', { n: 60 }], ['satellite', 1, 'n']],
     },
     autumn: {
       drop: [['flurry', 4, 'dk', 'leaves'], ['murmuration', 3, 'dk'], ['aurora', 4, 'n'], ['train', 2]],
       calm: [['skein', 3, 'dk'], ['flurry', 2, 'dk', 'leaves'], ['balloons', 1, 'd'], ['aurora', 3, 'n'], ['meteors', 2, 'n']],
-      ambient: [['skein', 2, 'dk', 'swans', { n: 5 }], ['herd', 2, 'dk', 'deer', { n: 3 }], ['flock', 1, 'dk', '', { n: 8 }], ['rider', 1, 'dkn', 'runner'],
+      ambient: [['skein', 2, 'dk', 'swans', { n: 5 }], ['flock', 1, 'dk', '', { n: 8 }], ['raptors', 1, 'dk', 'eagles', { n: 1 }], ['contrail', 1, 'dk'], ['aircraft', 1, 'n'],   // (nothing on the ground: it is mostly lake)
         ['flurry', 1, 'd', 'thistledown'], ['satellite', 2, 'n', 'flare'], ['fireflies', 1, 'n', '', { n: 60 }]],
     },
     atlantic: {

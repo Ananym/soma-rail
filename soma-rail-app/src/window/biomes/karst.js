@@ -4131,6 +4131,8 @@ export const karstBiome = {
   // are MOVE.STILL, people and animals MOVE.FLASH. Lights always answer it.
   beatKinds: [KIND.BUILDING, KIND.TREE],
   generators: { trackside, near, mid, far },
+  // where a show should stand here: this scenery's own ground (events.js)
+  ground: (wx, d, terrain) => world({ terrain }).H(wx, d),
 };
 
 // for scripts that inspect the layout

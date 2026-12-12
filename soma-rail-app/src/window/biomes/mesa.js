@@ -2099,6 +2099,8 @@ export const mesaBiome = {
   horizon: 0.06,
   sky: { stars: 1.3, deep: 0.9, milkyWay: 1, clear: 0.9 },
   generators: { trackside, near, mid, far },
+  // where a show should stand here: this scenery's own ground (events.js)
+  ground: (wx, d, terrain) => world({ terrain }).H(wx, d),
 };
 
 // layout(seed, x0, x1): what stands where between world x0 and x1, for finding things.

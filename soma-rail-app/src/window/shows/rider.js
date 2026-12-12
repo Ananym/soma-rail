@@ -40,7 +40,7 @@ export function make(T, rng, ctx, strength, opt = {}) {
   const { S, set, block, blockShow, touched, SHARP, pick } = T;
   const style = STYLES[opt.style] ? opt.style : 'cyclists', K = STYLES[style];
   const n = opt.n || K.n[0] + Math.floor(rng() * (K.n[1] - K.n[0] + 1));
-  const d = opt.d || K.d[0] + (K.d[1] - K.d[0]) * rng(), s = 1.8 * (1 + d / 100), from = S.travelled;
+  const d = opt.d || K.d[0] + (K.d[1] - K.d[0]) * rng(), s = opt.s || 1.1 * (1 + d / 200), from = S.travelled;
   const W = ctx.tanHalfH * d, len = (n - 1) * K.gap * s + 8 * s;
   // In view for 12 to 20 s: the train gains on them by the window's width and their own length in
   // that time. If the train is too slow for that (standing, or just starting), they overtake it

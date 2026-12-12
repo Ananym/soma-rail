@@ -2622,5 +2622,7 @@ export const bayouBiome = {
   beatKinds: [KIND.LIGHT],
   sky: { stars: 1.05, deep: 0.3 },
   generators: { trackside, near, mid, far },
+  // where a show should stand here: this scenery's own ground (events.js)
+  ground: (wx, d, terrain) => world({ terrain }).H(wx, d),
 };
 export const _debug = { world, xAt, heightAt, sectOf, clumpOf, siteOf, hiSiteOf, steamerOf, towOf, edgeTree, oakOf, walkOf, walkD, spurEnd, mossTreeOf, leanOf, SECLEN };

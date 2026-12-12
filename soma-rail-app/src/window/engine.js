@@ -453,6 +453,7 @@ export function createEngine({ canvas, params, reducedMotion = false, profile = 
     uniforms.uBeatSeq.value = params.beatSeq >= 0 ? params.beatSeq : beatSeq;
     uniforms.uBeatRaised.value = biome.beatKinds ? 0 : 1;
     uniforms.uSparkle.value = S.sparkle;
+    uniforms.uRide.value = reducedMotion ? 0 : Math.min(1, Math.max(0, S.energy));
     uniforms.uClock.value = S.time % 1000;
     uniforms.uMoveDebug.value = params.tags ? 1 : 0;
     // Things that move (sparkPatch.js): their clock runs only while the train does, so a stopped

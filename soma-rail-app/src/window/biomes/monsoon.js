@@ -2686,6 +2686,8 @@ export const monsoonBiome = {
   beatKinds: [KIND.BUILDING, KIND.LIGHT],
   sky: { overcast: 1 },
   generators: { trackside, near, mid, far },
+  // where a show should stand here: this scenery's own ground (events.js)
+  ground: (wx, d, terrain) => world({ terrain }).H(wx, d),
 };
 
 // ---------------------------------------------------------------------------------------------

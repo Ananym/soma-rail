@@ -23,6 +23,7 @@ export const PATCH_UNIFORMS = () => ({
   uChaseOn: { value: 0 },           // 0..1: how much the chase shows; 0 rests the lamps
   uBeatSeq: { value: 0 },           // counts the beats (wrapped at 1024): which chorus groups answer this one
   uSparkle: { value: 0 },           // 0..1, follows the treble (hi-hats, cymbals, air)
+  uRide: { value: 0 },              // 0..1, the music's slow loudness: riders on the ground go faster with it
   uClock: { value: 0 },             // seconds, for the sparkle's flicker
   uBeatRaised: { value: 1 },        // 1: everything above eye level swells on the beat; 0: only splats tagged for it
   uMove: { value: 0 },              // strength of the motion classes (flags, traffic, vapour); 0 = everything still
@@ -60,6 +61,7 @@ uniform float uWeather;
 uniform float uChase;
 uniform float uChaseOn;
 uniform float uSparkle;
+uniform float uRide;
 uniform float uClock;
 uniform float uBeatRaised;
 uniform float uMove;
@@ -99,8 +101,12 @@ uniform float uMidHue;`,
             float cellI = floor((center.x + uFly) / 24.0 + 0.5);
             float home = cellI * 24.0 - uFly;
             float hf = fract(sin(mod(cellI, 2048.0) * 12.9898) * 43758.5453);
-            float kr = (mod(cellI, 2.0) < 0.5 ? 1.0 : -1.0) * (0.13 + 0.07 * hf) * min(uMove, 1.0);
+            // The music drives them: they ride up to twice as fast as it grows loud (uRide moves
+            // slowly, so they gather speed and never jump), and every kick bumps them a hand's
+            // breadth off the road, the cells of a line in turn with the beat's count.
+            float kr = (mod(cellI, 2.0) < 0.5 ? 1.0 : -1.0) * (0.13 + 0.07 * hf) * (1.0 + uRide) * min(uMove, 1.0);
             center.x -= kr * home;
+            center.y += 0.16 * uBeatBig * min(uMove, 1.0) * (mod(cellI + uBeatSeq, 2.0) < 0.5 ? 1.0 : 0.35);
             mvBlur = 1.0 - kr;
         } else if (uMove > 0.0 && mv == 4) {
             // Sway (class 12: see kit.js swayBlob and swayStrut): standing crops and grasses. A piece

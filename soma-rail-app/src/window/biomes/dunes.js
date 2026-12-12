@@ -3368,6 +3368,8 @@ export const dunesBiome = {
   // a stronger beat than elsewhere (the owner: "stronger beat magnitude?"); the engine caps a pulse at 1.6
   beatGain: 1.5,
   generators: { trackside, near, mid, far },
+  // where a show should stand here: this scenery's own ground (events.js)
+  ground: (wx, d, terrain) => heightAt(world({ terrain }), wx, d),
 };
 
 // layout(seed, x0, x1, cactiToo): the places, oases, wadis and animals (and, if asked, every cactus)

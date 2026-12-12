@@ -3592,6 +3592,8 @@ export const fujiBiome = {
   beatKinds: [KIND.LIGHT],
   sky: { clear: 0.55 },
   generators: { trackside, near, mid, far },
+  // where a show should stand here: this scenery's own ground (events.js)
+  ground: (wx, d, terrain) => world({ terrain }).H(wx, d),
 };
 
 // ---------------------------------------------------------------------------------------------

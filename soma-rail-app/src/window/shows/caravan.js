@@ -35,7 +35,7 @@ export function make(T, rng, ctx, strength, opt = {}) {
   const { S, set, hide, block, blockShow, touched, pick } = T;
   const style = STYLES[opt.style] ? opt.style : 'camels', K = STYLES[style];
   const n = opt.n || K.n[0] + Math.floor(rng() * (K.n[1] - K.n[0] + 1));
-  const d = opt.d || K.d[0] + (K.d[1] - K.d[0]) * rng(), s = 1 + d / 65, from = S.travelled;
+  const d = opt.d || K.d[0] + (K.d[1] - K.d[0]) * rng(), s = opt.s || 1 + d / 65, from = S.travelled;
   const dir = rng() < 0.5 ? 1 : -1, W = ctx.tanHalfH * d;
   // the column, front first: who walks where (dx along the line, m at life size, ahead of the
   // column's middle), what they are and how they are dressed or loaded

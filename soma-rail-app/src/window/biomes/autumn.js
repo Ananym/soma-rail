@@ -3858,6 +3858,8 @@ export const autumnBiome = {
   beatKinds: [KIND.BUILDING, KIND.LIGHT],
   sky: { clear: 0.7, stars: 1.1, deep: 0.5 },
   generators: { trackside, near, mid, far },
+  // where a show should stand here: this scenery's own ground (events.js)
+  ground: (wx, d, terrain) => world({ terrain }).H(wx, d),
 };
 
 // ---------------------------------------------------------------------------------------------

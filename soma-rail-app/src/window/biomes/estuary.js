@@ -2076,6 +2076,8 @@ export const estuaryBiome = {
   horizon: 0.12,
   sky: { stars: 0.5, clear: 0 },
   generators: { trackside, near: nearBand, mid, far },
+  // where a show should stand here: this scenery's own ground (events.js)
+  ground: (wx, d, terrain) => d < 14.4 ? terrain.height(wx, d) : surface(world({ terrain }), wx, d).y,
 };
 
 // For scripts: the layout for a seed string. w = _debug.at('7'); w.pieces(0, 20000)

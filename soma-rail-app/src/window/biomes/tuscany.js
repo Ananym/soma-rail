@@ -3194,6 +3194,8 @@ export const tuscanyBiome = {
   bigGain: 0.7,
   sky: { stars: 1.1, deep: 0.5, milkyWay: 0.6, clear: 0.9 },
   generators: { trackside, near, mid, far },
+  // where a show should stand here: this scenery's own ground (events.js)
+  ground: (wx, d, terrain) => world({ terrain }).H(wx, d),
 };
 
 // ---------------------------------------------------------------------------------------------

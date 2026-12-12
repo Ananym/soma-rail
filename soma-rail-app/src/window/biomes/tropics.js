@@ -3402,6 +3402,8 @@ export const tropicsBiome = {
     const x = xinfo(world({ terrain }), wx, {});
     return x.coast > 0.6 ? { near: x.reef + 60, far: 8000, level: SEA, shore: x.shore + 20 } : null;
   },
+  // where a show should stand here: this scenery's own ground (events.js)
+  ground: (wx, d, terrain) => world({ terrain }).H(wx, d),
 };
 
 // ---------------------------------------------------------------------------------------------

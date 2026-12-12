@@ -2639,6 +2639,8 @@ export const atlanticBiome = {
   sky: { overcast: 0.4 },
   generators: { trackside, near, mid, far },
   seaAt: (wx, terrain) => seaAt(world({ terrain }), wx),
+  // where a show should stand here: this scenery's own ground (events.js)
+  ground: (wx, d, terrain) => world({ terrain }).H(wx, d),
 };
 
 // For the shows (events.js): the open sea at world x, as distances out from the line. near: past
