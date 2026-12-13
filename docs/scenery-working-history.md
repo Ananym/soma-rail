@@ -530,3 +530,11 @@ between screenshots stalls a test: take a small zoom every few seconds to keep i
 - Petals: a scenery may veto an event for the country outside (`biome.suits(show, style, wx,
   terrain)`, asked in events.js when choosing). Japan allows petals only in its spring stretches
   (about a third of the line); the karst has none; the flurry is 150 petals, was 320.
+- The murmuration "having an aerial seizure": measured by running the show outside the engine at
+  60 frames a second with a 124 bpm kick and timing each bird between frames. Birds moved at a
+  median 24 m/s but 155 m/s at the 95th centile (starlings fly about 20), because the raw kick
+  pulled the whole cloud in by 30% and back every beat, a density band crossed it every beat, and
+  each bar the spine swung to a new heading in 0.6 s. Now the birds ride a spine that follows the
+  traced one with a half-second lag, the kick is eased and pulls 4%, the band crosses once a bar,
+  turns ease over two bars: 95th centile 22 m/s, accelerations about seventy times lower. It was
+  also a tenth of the window wide (one shrink factor for width and height); now about a third.
