@@ -515,3 +515,18 @@ finished chunks at the swap. Tunnels are 1.9 s from mouth to clear, under a seco
 the build takes none of it. Ordinary tunnels are a second shorter too (150 m, was 180).
 A browser tab that is not in front does not run the view (the hidden-tab guard), so a long wait
 between screenshots stalls a test: take a small zoom every few seconds to keep it alive.
+
+## 13 December 2026: legs, rain that looked still, petals only where cherries are
+
+- Animal legs (herd, caravan, rider): the old legs were single sticks or pendulums swung from the
+  hip. `shows/gait.js` now holds gait tables (walk, pace, trot, canter, gallops, bound, two-legged
+  run) and two-bone IK; a foot is planted for its stance and carried back at the body's ground
+  speed. Judged from stepped side-on strips made by running the show code outside the engine, not
+  in motion. The riders go at about 17 m/s beside a train at speed, faster than any horse or dog,
+  so their feet are down only about 15% of the stride.
+- Tropics rain "weirdly static": it was falling, but each streak was 0.25 + 0.012 d tall as a
+  sigma, a line four to nine metres long in a 16 m column, which reads as a scratch on the glass.
+  Now the monsoon's short drops.
+- Petals: a scenery may veto an event for the country outside (`biome.suits(show, style, wx,
+  terrain)`, asked in events.js when choosing). Japan allows petals only in its spring stretches
+  (about a third of the line); the karst has none; the flurry is 150 petals, was 320.

@@ -3,9 +3,13 @@
 // herd does): two or three cyclists, a rider at a canter, a dog sled, a runner, a scooter, a
 // motorbike, a tuk-tuk or a camel at the trot (opt.style). Set in the land and SHARP: they barely
 // move in the window. Each is drawn side on, larger than life, from small firm splats: wheels are
-// rings, legs are thigh and shin. The pedalling or the stride keeps time with the music while
-// there is a tempo to believe (a downstroke or a footfall on the beat), and by dusk and night they
-// carry a lamp, whose halo swells a little on the beat.
+// rings, legs are thigh and shin. What runs does so by a gait (./gait.js) chosen by its speed (a
+// horse beside a train at speed gallops; overtaking a slow one it trots or canters; a camel
+// paces; the dogs trot or gallop), each foot planted and carried back under the body at the
+// ground's speed, the stride as long as the ground covered in it. The pedalling or the stride
+// keeps time with the music while there is a tempo to believe (a downstroke or a footfall on the
+// beat), and by dusk and night they carry a lamp, whose halo swells a little on the beat.
+import { GAITS, gaitAt, stride, foot, bones } from './gait.js';
 export const name = 'rider';
 
 const BRIGHT = [[0.8, 0.1, 0.08], [0.8, 0.68, 0.05], [0.05, 0.3, 0.75], [0.1, 0.6, 0.25], [0.8, 0.3, 0.55], [0.8, 0.4, 0.05], [0.05, 0.55, 0.6], [0.8, 0.8, 0.78]];
@@ -16,13 +20,13 @@ const DARK = [0.06, 0.06, 0.065], LAMP = [1.0, 0.95, 0.82];
 // legs, and where its lamp is (in the figure's own metres; it faces +x, its feet at y = 0).
 const STYLES = {
   cyclists: { n: [2, 3], gap: 2.4, d: [25, 45], f0: 1.5, per: 2, lamp: [0.52, 0.92], tail: [-0.62, 0.86], splats: 48 },
-  horse: { n: [1, 1], gap: 0, d: [30, 55], f0: 1.8, per: 1, lamp: [0.24, 2.42], splats: 30 },
-  dogsled: { n: [1, 1], gap: 0, d: [30, 50], f0: 2.4, per: 1, lamp: [-0.84, 1.72], splats: 130 },
-  runner: { n: [1, 2], gap: 1.6, d: [25, 38], f0: 2.8, per: 2, lamp: [0.2, 1.66], splats: 20 },
+  horse: { n: [1, 1], gap: 0, d: [30, 55], f0: 1.8, per: 1, lamp: [0.24, 2.42], splats: 36 },
+  dogsled: { n: [1, 1], gap: 0, d: [30, 50], f0: 2.4, per: 1, lamp: [-0.84, 1.72], splats: 150 },
+  runner: { n: [1, 2], gap: 1.6, d: [25, 38], f0: 2.8, per: 2, lamp: [0.2, 1.66], splats: 22 },
   scooter: { n: [1, 1], gap: 0, d: [25, 42], f0: 0, per: 1, lamp: [0.7, 1.06], tail: [-0.78, 0.6], splats: 52 },
   motorbike: { n: [1, 1], gap: 0, d: [25, 42], f0: 0, per: 1, lamp: [0.74, 0.98], tail: [-0.92, 0.9], splats: 52 },
   tuktuk: { n: [1, 1], gap: 0, d: [25, 42], f0: 0, per: 1, lamp: [0.94, 1.0], tail: [-1.02, 0.7], splats: 48 },
-  camel: { n: [1, 2], gap: 3.4, d: [35, 60], f0: 1.6, per: 1, lamp: [0.3, 2.0], splats: 36 },
+  camel: { n: [1, 2], gap: 3.4, d: [35, 60], f0: 1.6, per: 1, lamp: [0.3, 2.0], splats: 40 },
 };
 
 // The cycles of a gait t seconds in. While the beat clock is to be believed it runs from that
@@ -34,6 +38,14 @@ function gait(S, f0, per, t, ph) {
     return (S.chase * k + ph) / per;
   }
   return (f0 * t + ph) / per;
+}
+// ...and how many of those cycles a second that is (the stride's length follows from it)
+function cadence(S, f0, per) {
+  if (S.chaseOn > 0.5 && S.bpm > 40) {
+    const r = S.bpm / 60 / f0, k = r >= 1 ? 1 / Math.round(r) : Math.round(1 / r);
+    return ((S.bpm / 60) * k) / per;
+  }
+  return f0 / per;
 }
 
 export function make(T, rng, ctx, strength, opt = {}) {
@@ -48,6 +60,14 @@ export function make(T, rng, ctx, strength, opt = {}) {
   const dur = 12 + 8 * rng(), vr = (2 * W + len) / dur;
   const behind = ctx.pace - vr < 3, v = behind ? ctx.pace + vr : ctx.pace - vr;
   const x0 = behind ? -W - 4 * s : W + len;
+  // What has legs: its speed over the ground in its own metres, the gait that goes with it, and
+  // (each frame, in the update) the ground one stride covers. A runner keeping up with a train
+  // takes a sprinter's quick steps rather than its own easy ones.
+  const pace = Math.abs(v) / s, DOG = 1.3;
+  const f0 = style === 'runner' ? Math.min(4.4, Math.max(K.f0, pace / 2.3)) : K.f0;
+  const GAIT = GAITS[style === 'horse' ? gaitAt(pace, 1.15) : style === 'camel' ? 'pace' : style === 'dogsled' ? (gaitAt(pace / DOG, 0.45, 'trot') === 'trot' ? 'trot' : 'rotary') : 'run'];
+  const ft = {}, bn = [];
+  let span = 1;
   const figs = [];
   for (let k = 0; k < n; k++) {
     figs.push({
@@ -109,22 +129,26 @@ export function make(T, rng, ctx, strength, opt = {}) {
       L(sh[0], sh[1], 0.34, 1.08, 0.06, 0.3, o.c1); L(0.34, 1.08, 0.47, 0.88, 0.05, 0.3, o.skin);
     },
     horse(o, c) {
-      const w = c * 6.283, bob = 0.07 * Math.sin(w), rock = 0.06 * Math.sin(w + 1.2), col = o.coat, dk = dim(col, 0.65);
-      const by = 1.3 + bob;
-      // legs: [hip x, lag, fore?, near?] (a canter: the far hind, then the near hind with the far fore, then the near fore)
-      for (const [hx, lag, fore, near] of [[0.5, 0.3, 1, 0], [-0.5, 0, 0, 0], [0.5, 0.55, 1, 1], [-0.5, 0.3, 0, 1]]) {
-        const a = w - lag * 6.283, th = 0.55 * Math.sin(a), fold = Math.max(0, Math.cos(a));
-        const hy = by - 0.15 + hx * rock, kn = [hx + 0.55 * Math.sin(th), hy - 0.55 * Math.cos(th)];
-        const la = fore ? th - 1.3 * fold : th + 0.2 - 0.6 * fold, ft = [kn[0] + 0.62 * Math.sin(la), kn[1] - 0.62 * Math.cos(la)];
+      const w = c * 6.283, p = c + GAIT.beat, H = 1.15, rise = H * GAIT.bob(p), rock = GAIT.pitch(p), col = o.coat, dk = dim(col, 0.65);
+      const by = 1.3 + rise, St = stride(GAIT, span, 1.05 * H, 0.14), nod = 0.7 * rock;
+      // the legs, the far pair first (darker, behind): two bones from hip to hoof, the fore knee
+      // folding forward as the leg comes through, the hock back; a foot in the air comes up with the body
+      for (const j of [2, 3, 0, 1]) {
+        const fore = j % 2, near = j < 2, hx = (fore ? 0.5 : -0.52) + (near ? 0 : 0.05), hy = by - 0.15 + hx * rock;
+        foot(St, j, p, ft);
+        const fy = H * ft.y + (1 - ft.down) * Math.max(0, 0.85 * rise);
+        if (fore) bones(hx, hy, hx + 0.04 + ft.x, fy, 0.505 * H, 0.505 * H, 1, 0.1, ft.down, bn);
+        else bones(hx, hy, hx - 0.04 + ft.x, fy, 0.6 * H, 0.5 * H, -1, 0, 0, bn);
         const dz = near ? 0.3 : -0.3, cc = near ? col : dk;
-        L(hx, hy, kn[0], kn[1], 0.11, dz, cc); L(kn[0], kn[1], ft[0], ft[1], 0.055, dz, dim(cc, 0.8));
+        L(hx, hy, bn[0], bn[1], fore ? 0.1 : 0.12, dz, cc); L(bn[0], bn[1], bn[2], bn[3], 0.055, dz, dim(cc, 0.8));
+        P(bn[2] + 0.02, bn[3] + 0.02, dz, 0.055, 0.035, dim(cc, 0.4));
       }
       L(-0.62, by + 0.05, 0.62, by + 0.05 + 1.24 * rock, 0.3, 0, col);                    // the body
       P(-0.45, by + 0.06, 0.02, 0.26, 0.26, col); P(0.45, by + 0.04, 0.02, 0.24, 0.26, col);
-      L(0.55, by + 0.2, 0.92, by + 0.72, 0.15, 0.02, col);                                 // the neck, and the mane along it
-      L(0.5, by + 0.32, 0.86, by + 0.8, 0.05, -0.02, o.mane);
-      L(0.9, by + 0.8, 1.18, by + 0.58, 0.09, 0.03, dk);                                   // the head
-      P(0.86, by + 0.88, 0.03, 0.025, 0.06, dk);
+      L(0.55, by + 0.2, 0.92, by + 0.72 + nod, 0.15, 0.02, col);                           // the neck (it nods with the stride), and the mane along it
+      L(0.5, by + 0.32, 0.86, by + 0.8 + nod, 0.05, -0.02, o.mane);
+      L(0.9, by + 0.8 + nod, 1.18, by + 0.58 + 1.4 * nod, 0.09, 0.03, dk);                 // the head
+      P(0.86, by + 0.88 + nod, 0.03, 0.025, 0.06, dk);
       L(-0.66, by + 0.12, -0.86, by - 0.35 + 0.08 * Math.sin(w), 0.06, -0.05, o.mane);   // the tail
       // the rider, rising and falling with the horse
       const sy = by + 0.33;
@@ -148,30 +172,38 @@ export function make(T, rng, ctx, strength, opt = {}) {
       L(1.2, 0.38, lead + 0.3, 0.5 * g, 0.012, 0, [0.15, 0.13, 0.1], 0.8);                 // the gangline
       for (let k = 0; k < nd; k++) {
         const pr = k >> 1, far = k % 2 === 0, x = 2.1 + pr * 1.25 * g + (far ? 0.3 : 0), dz = far ? -0.7 : 0.35;
-        const w = c * 6.283 + pr * 0.7 + (far ? 0.35 : 0), col = dim(o.coats[k], far ? 0.75 : 1), dk = dim(col, 0.6), lt = far ? [0.6, 0.6, 0.58] : [0.78, 0.78, 0.76];
-        const by = (0.5 + 0.04 * Math.sin(w * 2) + (o.ys[k] || 0)) * g, D = (dx, dy, sx, sy, cc, rot = 0, zz = 0) => P(x + dx * g, by + dy * g, dz + zz, sx * g, sy * g, cc, rot);
-        for (const [hx, lag, nr] of [[-0.25, 0, 0], [-0.25, 0.4, 1], [0.24, 2.8, 0], [0.24, 3.2, 1]]) {
-          const a = 0.75 * Math.sin(w + lag), hy = by - 0.05 * g;
-          L(x + hx * g, hy, x + (hx + 0.38 * Math.sin(a)) * g, hy - 0.38 * g * Math.cos(a), 0.04 * g, dz + (nr ? 0.08 : -0.08), nr ? dk : dim(dk, 0.75));
+        // (each pair a little behind the pair ahead in its stride, and the two of a pair not quite together)
+        const pd = c + GAIT.beat + pr * 0.11 + (far ? 0.055 : 0), w = pd * 6.283, col = dim(o.coats[k], far ? 0.75 : 1), dk = dim(col, 0.6), lt = far ? [0.6, 0.6, 0.58] : [0.78, 0.78, 0.76];
+        const H = 0.45 + (o.ys[k] || 0), rise = 1.5 * H * GAIT.bob(pd), tilt = GAIT.pitch(pd), St = stride(GAIT, span / g, 0.95 * H, 0.14);
+        const by = (0.05 + H + rise) * g, D = (dx, dy, sx, sy, cc, rot = 0, zz = 0) => P(x + dx * g, by + dy * g, dz + zz, sx * g, sy * g, cc, rot);
+        for (const j of [2, 3, 0, 1]) {
+          const fore = j % 2, nr = j < 2, hx = fore ? 0.24 : -0.25, HL = H + 0.05, hy = HL + rise + hx * tilt;   // (the hip up inside the body)
+          foot(St, j, pd, ft);
+          const fy = H * ft.y + (1 - ft.down) * Math.max(0, 0.85 * rise);
+          if (fore) bones(hx, hy, hx + 0.02 + ft.x, fy, 0.51 * HL, 0.51 * HL, 1, 0.1, ft.down, bn);
+          else bones(hx, hy, hx - 0.02 + ft.x, fy, 0.6 * HL, 0.5 * HL, -1, 0, 0, bn);
+          const zz = dz + (nr ? 0.08 : -0.08), cc = nr ? dk : dim(dk, 0.75);
+          L(x + hx * g, hy * g, x + bn[0] * g, bn[1] * g, 0.04 * g, zz, cc); L(x + bn[0] * g, bn[1] * g, x + bn[2] * g, bn[3] * g, 0.028 * g, zz, cc);
         }
-        D(0, 0, 0.36, 0.12, col, 0.03 * Math.sin(w)); D(-0.02, 0.08, 0.28, 0.05, dk, 0, 0.01);
+        D(0, 0, 0.36, 0.12, col, tilt); D(-0.02, 0.08, 0.28, 0.05, dk, 0, 0.01);
         D(0.18, -0.07, 0.16, 0.06, lt, 0, 0.01);
         D(0.45, 0.15, 0.12, 0.09, col); D(0.57, 0.11, 0.07, 0.04, lt, 0, 0.01); D(0.42, 0.27, 0.03, 0.055, dk, 0, 0.01);
         D(-0.4, 0.16, 0.1, 0.045, col, 1.0 + 0.2 * Math.sin(w));
       }
     },
     runner(o, c) {
-      const w = c * 6.283, bob = 0.045 * Math.abs(Math.cos(w));
+      const p = c + GAIT.beat, H = 0.93, bob = H * GAIT.bob(p), St = stride(GAIT, span, 0.9, 0.16);
       const hip = [0, 0.95 + bob], sh = [0.1, 1.45 + bob];
-      const limbs = (p, dz, k) => {
-        const th = 0.6 * Math.sin(w + p), kn = [hip[0] + 0.46 * Math.sin(th), hip[1] - 0.46 * Math.cos(th)];
-        const sa = th - 0.25 - 1.2 * Math.max(0, Math.sin(w + p + 1.3)), ft = [kn[0] + 0.47 * Math.sin(sa), kn[1] - 0.47 * Math.cos(sa)];
-        L(hip[0], hip[1], kn[0], kn[1], 0.08, dz, dim(o.c2, k)); L(kn[0], kn[1], ft[0], ft[1], 0.06, dz, dim(o.skin, k));
-        P(ft[0] + 0.07, ft[1], dz, 0.08, 0.035, dim([0.78, 0.78, 0.78], k));
-        const ua = -0.55 * Math.sin(w + p), el = [sh[0] + 0.3 * Math.sin(ua), sh[1] - 0.3 * Math.cos(ua)], fa = ua + 1.4;
+      // a leg (thigh and shin to a foot the gait places, the heel kicked up behind as it comes
+      // through) and the arm of that side, swinging against it
+      const limbs = (j, dz, k) => {
+        foot(St, j, p, ft); bones(hip[0], hip[1], ft.x - 0.05, H * ft.y + 0.02, 0.47, 0.48, 1, 0.04, ft.down, bn);
+        L(hip[0], hip[1], bn[0], bn[1], 0.08, dz, dim(o.c2, k)); L(bn[0], bn[1], bn[2], bn[3], 0.06, dz, dim(o.skin, k));
+        P(bn[2] + 0.07, bn[3], dz, 0.08, 0.035, dim([0.78, 0.78, 0.78], k));
+        const ua = -0.6 * Math.max(-1.1, Math.min(1.1, (2 * ft.x) / St.span)), el = [sh[0] + 0.3 * Math.sin(ua), sh[1] - 0.3 * Math.cos(ua)], fa = ua + 1.4;
         L(sh[0], sh[1], el[0], el[1], 0.055, dz, dim(o.skin, k)); L(el[0], el[1], el[0] + 0.26 * Math.sin(fa), el[1] - 0.26 * Math.cos(fa), 0.05, dz, dim(o.skin, k));
       };
-      limbs(Math.PI, -0.2, 0.6);
+      limbs(2, -0.2, 0.6);
       L(hip[0], hip[1], sh[0], sh[1], 0.14, 0, o.c1); P(hip[0], hip[1], 0.01, 0.12, 0.1, o.c2);
       P(sh[0] + 0.05, sh[1] + 0.17, 0, 0.085, 0.095, o.skin); P(sh[0] + 0.06, sh[1] + 0.24, 0.01, 0.1, 0.045, o.c2, -0.1);
       limbs(0, 0.2, 1);
@@ -209,14 +241,18 @@ export function make(T, rng, ctx, strength, opt = {}) {
       P(-0.2, 1.84, 0.02, 0.5, 0.03, dim(body, 0.8));
     },
     camel(o, c) {
-      const w = c * 6.283, bob = 0.06 * Math.abs(Math.sin(w)), col = o.coat, dk = dim(col, 0.65), by = 1.85 + bob;
-      // a pace at the trot: the legs of a side together
-      for (const [hx, lag, near] of [[0.48, Math.PI, 0], [-0.45, Math.PI, 0], [0.48, 0, 1], [-0.45, 0, 1]]) {
-        const a = w + lag, th = 0.42 * Math.sin(a), fold = Math.max(0, Math.cos(a));
-        const hy = by - 0.25, kn = [hx + 0.62 * Math.sin(th), hy - 0.62 * Math.cos(th)];
-        const la = th - (hx > 0 ? 1 : -0.6) * 0.9 * fold, ft = [kn[0] + 0.85 * Math.sin(la), kn[1] - 0.85 * Math.cos(la)];
+      const w = c * 6.283, p = c + GAIT.beat, H = 1.6, bob = 2.5 * H * GAIT.bob(p), col = o.coat, dk = dim(col, 0.65), by = 1.85 + bob;
+      // a pace: the two legs of a side together, the far side first (darker, behind). At speed
+      // each side is down only briefly and it flies between them.
+      const St = stride(GAIT, span, 0.85 * H, 0.14);
+      for (const j of [2, 3, 0, 1]) {
+        const fore = j % 2, near = j < 2, hx = (fore ? 0.48 : -0.45) + (near ? 0 : 0.05), hy = by - 0.25;
+        foot(St, j, p, ft);
+        const fy = H * ft.y + (1 - ft.down) * Math.max(0, 0.85 * bob);
+        if (fore) bones(hx, hy, hx + 0.04 + ft.x, fy, 0.44 * H, 0.57 * H, 1, 0.1, ft.down, bn);
+        else bones(hx, hy, hx - 0.04 + ft.x, fy, 0.52 * H, 0.58 * H, -1, 0, 0, bn);
         const dz = near ? 0.3 : -0.3, cc = near ? col : dk;
-        L(hx, hy, kn[0], kn[1], 0.1, dz, cc); L(kn[0], kn[1], ft[0], ft[1], 0.055, dz, dim(cc, 0.85)); P(ft[0] + 0.04, ft[1] + 0.03, dz, 0.07, 0.035, dim(cc, 0.6));
+        L(hx, hy, bn[0], bn[1], 0.1, dz, cc); L(bn[0], bn[1], bn[2], bn[3], 0.055, dz, dim(cc, 0.85)); P(bn[2] + 0.04, bn[3] + 0.03, dz, 0.07, 0.035, dim(cc, 0.6));
       }
       P(0, by, 0, 0.62, 0.28, col); P(-0.04, by + 0.3, 0.01, 0.3, 0.22, col);          // the body and its hump
       L(0.55, by + 0.02, 0.95, by - 0.28, 0.14, 0.02, col); L(0.95, by - 0.28, 1.2, by + 0.25 + 0.04 * Math.sin(2 * w), 0.11, 0.02, col);   // the neck, down and up
@@ -246,7 +282,8 @@ export function make(T, rng, ctx, strength, opt = {}) {
     for (const o of figs) {
       i = o.k * per;
       const X = x0 + o.dx + v * t;
-      const cyc = K.f0 ? gait(S, K.f0, K.per, t, o.ph) : 0;
+      const cyc = K.f0 ? gait(S, f0, K.per, t, o.ph) : 0;
+      if (K.f0) span = pace / cadence(S, f0, K.per);
       X0 = X; Z0 = -(d + o.dz); Y0 = ctx.terrain.height(from + X, d + o.dz) + 0.08 * s + 0.02 * s * Math.sin(1.3 * t + o.wob) * (K.f0 ? 0 : 1);   // (lifted clear of the ground's own splats; a motor shivers over the bumps)
       DRAW[style](o, cyc);
       // the lamp: a bright point and its halo (swelling a little on the beat), the ground lit ahead, a red tail light

@@ -2379,8 +2379,11 @@ function* rain(ctx, out, X, dLo, dHi, per) {
     const x = rng() * L;
     if (rng() > xv(X, 'rain', ctx.x0 + x)) continue;
     const d = dLo + (dHi - dLo) * Math.pow(rng(), 1.6);
-    const w = Math.max(0.008, 0.0009 * d), h = Math.max(w * 3, 0.25 + 0.012 * d);
-    out(x, -3.4 + 16 * rng(), -d, w, h, w, 0.72, 0.75, 0.78, 0.32, 0, 0, 0, 1, KIND.OTHER, MOVE.FALL);
+    // short, fine drops, as the monsoon's (a splat shows to about twice its size each way: at 0.25 + 0.012 d
+    // a streak was a line four to nine metres tall, and a line that long falling through a 16 m column
+    // looks like a scratch standing still on the glass), fainter with distance
+    const w = Math.max(0.01, 0.0009 * d - 0.0004 * Math.max(0, d - 25)), h = Math.max(w * 3.2, 0.14 + 0.006 * d);
+    out(x, -3.4 + 16 * rng(), -d, w, h, w, 0.72, 0.75, 0.78, 0.4 * (1 - 0.7 * smooth(18, 100, d)), 0, 0, 0, 1, KIND.OTHER, MOVE.FALL);
     if (out.due()) yield;
   }
 }

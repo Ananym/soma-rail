@@ -3770,6 +3770,8 @@ export const fujiBiome = {
   generators: { trackside, near, mid, far },
   // where a show should stand here: this scenery's own ground (events.js)
   ground: (wx, d, terrain) => world({ terrain }).H(wx, d),
+  // does a show suit the country at wx? (events.js) Petals on the wind only where the cherries are in flower.
+  suits: (show, style, wx, terrain) => style !== 'petals' || seasonAt(world({ terrain }), wx) === 0,
 };
 
 // ---------------------------------------------------------------------------------------------

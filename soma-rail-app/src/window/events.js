@@ -50,6 +50,7 @@ import * as rider from './shows/rider.js';
 import * as caravan from './shows/caravan.js';
 import * as dustdevil from './shows/dustdevil.js';
 import * as raptors from './shows/raptors.js';
+import { GAITS, stride, foot, bones } from './shows/gait.js';
 
 const SHOW_MODULES_NAMES = ['lasers', 'jets', 'murmuration', 'avalanche', 'breach', 'contrail', 'helicopter', 'satellite', 'rainbow', 'blimp', 'rider', 'caravan', 'dustdevil', 'raptors'];
 export const SHOWS = ['train', 'flock', 'fireworks', 'meteors', 'balloons', 'lanterns', 'kites', 'flurry', 'fireflies', 'herd', 'skein', 'lightning', 'aurora', 'drones', 'aircraft', 'sandstorm', ...SHOW_MODULES_NAMES];
@@ -709,7 +710,7 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
   // cloud of butterflies. In the eye's frame and tagged SHARP: the wind is going nearly the train's
   // way, so the pieces drift back through the window slowly and are not smeared as the land is.
   const FLURRY = {
-    petals: { n: 320, cols: [[0.8, 0.6, 0.66], [0.8, 0.7, 0.74], [0.78, 0.52, 0.6], [0.8, 0.78, 0.76]], size: [0.05, 0.09], v: [5, 11], fall: 0.5, spin: 5, near: 3, far: 40, top: 7, dur: 14 },
+    petals: { n: 150, cols: [[0.8, 0.6, 0.66], [0.8, 0.7, 0.74], [0.78, 0.52, 0.6], [0.8, 0.78, 0.76]], size: [0.05, 0.09], v: [5, 11], fall: 0.5, spin: 5, near: 3, far: 40, top: 7, dur: 14 },
     leaves: { n: 280, cols: [[0.75, 0.3, 0.06], [0.7, 0.14, 0.05], [0.78, 0.6, 0.1], [0.45, 0.24, 0.08], [0.8, 0.45, 0.1]], size: [0.07, 0.13], v: [6, 14], fall: 0.9, spin: 7, near: 3, far: 45, top: 8, dur: 14 },
     snow: { n: 560, cols: [[0.8, 0.8, 0.8], [0.76, 0.78, 0.8]], size: [0.04, 0.08], v: [9, 18], fall: 1.6, spin: 0, near: 2.6, far: 60, top: 10, dur: 17, round: true },
     butterflies: { n: 80, cols: [[0.12, 0.4, 0.8], [0.8, 0.45, 0.05], [0.8, 0.72, 0.1], [0.8, 0.8, 0.78], [0.75, 0.2, 0.3]], size: [0.1, 0.17], v: [2.5, 6], fall: 0, spin: 0, near: 4, far: 30, top: 5.5, dur: 15, flap: true },
@@ -811,14 +812,17 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
 
   // 10. A herd at the gallop beside the train, going its way a little slower than it, so the train
   // draws past them over twenty seconds. Larger than life and SHARP (they barely move in the
-  // window). Each is a body, neck, head, tail and four legs that swing.
+  // window). Each is a body, neck, head, tail and four legs of two bones each, moved by a gait
+  // (shows/gait.js): each foot is planted and carried back under the body at the ground's speed,
+  // then lifted and swung forward, the far pair darker and behind.
   // hz: strides a second at the gallop (locked to the beat where there is a tempo: see perBeat).
-  // bound: leaps rather than gallops (deer); leg: legs that long; hump, pace (both legs of a side
-  // together): a camel, which paces rather than gallops.
+  // bound: leaps rather than gallops (deer); run: its gallop, where not a horse's (the hinds
+  // together, then stretched out in the air: gazelles, vicunas); leg: legs that long; hump, pace
+  // (both legs of a side together): a camel, which paces rather than gallops.
   const HERDS = {
     horses: { cols: [[0.2, 0.12, 0.08], [0.1, 0.08, 0.07], [0.42, 0.36, 0.3], [0.27, 0.15, 0.09], [0.6, 0.58, 0.55]], s: 1.7, neck: 0.75, tail: 1, hz: 2.15 },
-    vicunas: { cols: [[0.62, 0.42, 0.22], [0.66, 0.48, 0.27]], s: 1.5, neck: 1.15, belly: [0.78, 0.74, 0.66], hz: 2.15 },
-    gazelles: { cols: [[0.66, 0.48, 0.28], [0.6, 0.42, 0.24]], s: 1.4, neck: 0.8, belly: [0.8, 0.78, 0.72], hz: 2.15 },
+    vicunas: { cols: [[0.62, 0.42, 0.22], [0.66, 0.48, 0.27]], s: 1.5, neck: 1.15, belly: [0.78, 0.74, 0.66], hz: 2.15, run: 'rotary' },
+    gazelles: { cols: [[0.66, 0.48, 0.28], [0.6, 0.42, 0.24]], s: 1.4, neck: 0.8, belly: [0.8, 0.78, 0.72], hz: 2.15, run: 'rotary' },
     reindeer: { cols: [[0.36, 0.3, 0.26], [0.45, 0.4, 0.36], [0.3, 0.25, 0.22]], s: 1.7, neck: 0.7, belly: [0.7, 0.7, 0.68], antler: 1, hz: 2.15 },
     deer: { cols: [[0.46, 0.3, 0.17], [0.5, 0.34, 0.2], [0.42, 0.27, 0.16]], s: 1.3, neck: 0.85, belly: [0.72, 0.66, 0.58], hz: 1.6, bound: 1, slow: 0.7 },
     mustangs: { cols: [[0.55, 0.4, 0.24], [0.33, 0.19, 0.1], [0.66, 0.6, 0.52], [0.12, 0.09, 0.07], [0.5, 0.28, 0.14]], s: 1.6, neck: 0.75, tail: 1, hz: 2.15, dust: [0.8, 0.66, 0.5] },
@@ -827,7 +831,7 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
   // Where there is a tempo the gallop (or the bound) keeps it, the herd roughly together, so the
   // hooves come down on the beat; and each kick throws up dust behind them. opt.n: two to four.
   function makeHerd(rng, ctx, strength, opt = {}) {
-    const K = HERDS[opt.style] || HERDS.horses, few = opt.n > 0, n = few ? Math.max(1, Math.round(opt.n)) : Math.round(9 + 9 * Math.min(1, strength) * rng()), per = 13, from = S.travelled;
+    const K = HERDS[opt.style] || HERDS.horses, few = opt.n > 0, n = few ? Math.max(1, Math.round(opt.n)) : Math.round(9 + 9 * Math.min(1, strength) * rng()), per = 18, from = S.travelled;
     const v0 = Math.max(9, Math.min(24, 0.8 * S.speed)) * (K.slow || 1), d0 = 30 + 14 * rng(), G = beatGrid(1 / K.hz), r = G.len ? perBeat(G, K.hz) : 1;
     const pal = ctx.biome.palette || {}, gc = K.dust || pal.ground || [0.55, 0.48, 0.36], dust = gc.map((v, j) => Math.min(0.8, 0.5 * v + 0.5 * [0.75, 0.68, 0.55][j] + (K.dust ? 0 : 0.05)));
     const list = [];
@@ -836,6 +840,15 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
       list.push({ d, x: ctx.tanHalfH * d + 6 + Math.min(70, 14 * n) * rng(), v: v0 * (0.95 + 0.1 * rng()), s: K.s * 1.25 * (0.9 + 0.2 * rng()) * (1 + d / 200), c: pick(rng, K.cols), ph: G.len ? (rng() - 0.5) * (K.bound ? 0.6 : 1.2) : rng() * 6.283 });
     }
     const B = block(n * per), L = K.leg || 1, hip = 0.18 + 0.84 * L;   // (the body's height over the ground, in sizes)
+    // The legs: hips a little way up inside the body, H over the ground. The stride's length is the
+    // ground an animal covers in one (its speed over the strides a second), so its feet do not skate;
+    // at the gallop's speed each foot is down for about a fifth of it. Below a gallop's speed (the
+    // train only pulling away when they set off) they canter.
+    const HIP = -0.14, H = hip + HIP, hz = G.len ? r / G.step : K.hz, ft = {}, bn = [];
+    for (const o of list) {
+      const len = o.v / (hz * o.s);
+      o.St = stride(GAITS[K.bound ? 'bound' : K.pace ? 'pace' : len * hz < 4.2 ? 'canter' : K.run || 'gallop'], len, 1.05 * H, 0.14);
+    }
     return blockShow(B, (tPlain, moved, pinned) => {
       const t = tPlain, bt = G.beats(G.clock(tPlain, pinned)), kick = S.beatBig;
       B.mesh.position.x = -moved;
@@ -844,32 +857,42 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
         let i = k * per;
         const s = o.s, X = o.x + o.v * t, z = -o.d, c = o.c, w = (G.len ? 6.283 * r * bt : 6.283 * K.hz * t) + o.ph;
         const gy = ctx.terrain.height(from + X, o.d), fade = Math.min(1, t / 1.2);
-        // a bound: in the air for most of the stride, legs stretched fore and aft, gathered under on landing
-        const p = fract(w / 6.283), fly = K.bound && p < 0.65 ? Math.sin((Math.PI * p) / 0.65) : 0, gather = K.bound && p >= 0.65 ? Math.sin((Math.PI * (p - 0.65)) / 0.35) : 0;
-        const y = gy + hip * s + (K.bound ? 0.5 * s * fly : 0.07 * s * Math.sin(2 * w) * (1 + 0.5 * kick));
+        // the stride's phase (its heaviest footfall on the beat), and the body's rise and tilt with it:
+        // a bound is in the air for most of the stride, nose up as it leaves the ground, down as it lands
+        const Gt = o.St.G, p = fract(w / 6.283 + Gt.beat), rise = H * Gt.bob(p) * (K.bound ? 1 : 1 + 0.5 * kick), pitch = Gt.pitch(p);
+        const y = gy + (hip + rise) * s;
         const P = (dx, dy, sx, sy, col, rot = 0) => set(B.packed, i++, X + dx * s, y + dy * s, z, sx * s, sy * s, 0.2 * s, col[0], col[1], col[2], fade, rot, SHARP);
         const dark = [c[0] * 0.7, c[1] * 0.7, c[2] * 0.7];
-        const pitch = K.bound ? 0.18 * (p < 0.65 ? Math.cos((Math.PI * p) / 0.65) : 0) : 0;   // nose up as it leaves the ground, down as it lands
+        // the legs, the far pair first: thigh and shin from hip to foot, the fore knee bent forward
+        // as the leg swings, the hock back; a foot in the air comes up with the body
+        const bone = (x1, y1, x2, y2, wd, k, dz) => {
+          const dx = x2 - x1, dy = y2 - y1;
+          set(B.packed, i++, X + ((x1 + x2) / 2) * s, y + ((y1 + y2) / 2) * s, z + dz * s, (0.3 * Math.hypot(dx, dy) + 0.3 * wd) * s, wd * s, 0.05 * s, c[0] * k, c[1] * k, c[2] * k, fade, Math.atan2(dy, dx), SHARP);
+        };
+        for (const j of [2, 3, 0, 1]) {
+          const fore = j % 2, far = j > 1, hx = (fore ? 0.4 : -0.46) + (far ? 0.06 : 0), hy = HIP + hx * pitch;
+          foot(o.St, j, p, ft);
+          const fy = -hip - rise + H * ft.y + (1 - ft.down) * Math.max(0, 0.85 * rise);
+          if (fore) bones(hx, hy, hx + 0.04 + ft.x, fy, 0.505 * H, 0.505 * H, 1, 0.1, ft.down, bn);
+          else bones(hx, hy, hx - 0.02 + ft.x, fy, 0.6 * H, 0.5 * H, -1, 0, 0, bn);
+          const dz = far ? -0.25 : 0.25, k = far ? 0.5 : 0.82;
+          bone(hx, hy, bn[0], bn[1], fore ? 0.05 : 0.06, k, dz); bone(bn[0], bn[1], bn[2], bn[3], 0.032, k * 0.78, dz);
+        }
         P(0, 0, 0.6, K.hump ? 0.22 : 0.27, c, pitch);                                  // the body
-        if (K.belly) P(-0.05, -0.16, 0.42, 0.1, K.belly, pitch); else P(-0.35, 0.03, 0.3, K.hump ? 0.2 : 0.26, c);   // a pale belly, or the quarters
+        if (K.belly) P(-0.05, -0.16, 0.42, 0.1, K.belly, pitch); else P(-0.35, 0.03 - 0.35 * pitch, 0.3, K.hump ? 0.2 : 0.26, c);   // a pale belly, or the quarters
         if (K.hump) {                                                                  // the hump, and a neck that dips forward and rises to the head
+          const nod = 0.03 * Math.sin(2 * w);
           P(-0.02, 0.3, 0.3, 0.25, c);
           P(0.66, 0.02, 0.3, 0.1, c, -0.55);
-          P(0.98, 0.32 + 0.03 * Math.sin(w), 0.08, 0.26, c, -0.25);
-          P(1.12, 0.6 + 0.03 * Math.sin(w), 0.17, 0.08, dark, -0.15);
+          P(0.98, 0.32 + nod, 0.08, 0.26, c, -0.25);
+          P(1.12, 0.6 + nod, 0.17, 0.08, dark, -0.15);
         } else {
           P(0.62, 0.3 * K.neck + pitch, 0.3 * K.neck, 0.12, c, 0.95);                 // the neck
           P(0.86, 0.58 * K.neck + 0.02 * Math.sin(w) + 1.4 * pitch, 0.17, 0.085, dark, -0.35);   // the head
         }
-        if (K.antler) P(0.8, 0.58 * K.neck + 0.22, 0.03, 0.2, [0.5, 0.45, 0.38], 0.3);
-        else if (K.tail) P(-0.72, 0.02, 0.22, 0.055, dark, -0.5 + 0.2 * Math.sin(w));
-        else P(-0.62, 0.1 + (K.bound ? 0.06 * fly : 0), 0.06, 0.06, [0.8, 0.8, 0.78]);   // a white scut
-        // the legs (near fore, far fore, near hind, far hind)
-        const lags = K.pace ? [0, 3.14, 0, 3.14] : [0, 0.6, 3.14, 3.74];
-        [[0.42, lags[0]], [0.36, lags[1]], [-0.42, lags[2]], [-0.36, lags[3]]].forEach(([hx, lag], j) => {
-          const th = K.bound ? (j < 2 ? 1 : -1) * (0.95 * fly - 0.4 * gather) + 0.08 * (j % 2) : (K.pace ? 0.55 : 0.75) * Math.sin(w + lag);
-          P(hx + 0.45 * L * Math.sin(th), -0.22 - 0.42 * L * Math.cos(th), 0.05, 0.42 * L, dark, th);
-        });
+        if (K.antler) P(0.8, 0.58 * K.neck + 0.22 + 1.4 * pitch, 0.03, 0.2, [0.5, 0.45, 0.38], 0.3);
+        else if (K.tail) P(-0.72, 0.02 - 0.6 * pitch, 0.22, 0.055, dark, -0.5 + 0.2 * Math.sin(w));
+        else P(-0.62, 0.1 - 0.6 * pitch, 0.06, 0.06, [0.8, 0.8, 0.78]);   // a white scut
         // the dust a kick throws up behind it, spreading and thinning as the pulse dies away
         if (kick > 0.05 && !K.bound) {
           const g = 1 - kick;
@@ -1226,8 +1249,9 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
       ambient: [['helicopter', 2], ['aircraft', 2], ['blimp', 1, 'dkn', 'glow'], ['satellite', 2, 'n', 'train'], ['satellite', 1, 'n', 'flare']],
     },
     karst: {
-      drop: [['fireworks', 4, 'kn'], ['fireflies', 3, 'n', 'sync'], ['lanterns', 2, 'kn'], ['flock', 3, 'dk'], ['flurry', 2, 'd', 'petals'], ['train', 2]],
-      calm: [['lanterns', 4, 'kn'], ['kites', 2, 'd'], ['flurry', 2, 'd', 'petals'], ['fireflies', 2, 'n'], ['meteors', 1, 'n']],
+      // (no petals here: there are no cherries in this country)
+      drop: [['fireworks', 4, 'kn'], ['fireflies', 3, 'n', 'sync'], ['lanterns', 2, 'kn'], ['flock', 3, 'dk'], ['kites', 2, 'd'], ['train', 2]],
+      calm: [['lanterns', 4, 'kn'], ['kites', 2, 'd'], ['skein', 2, 'dk', 'cranes'], ['fireflies', 2, 'n'], ['meteors', 1, 'n']],
       ambient: [['kites', 2, 'd', '', { n: 3 }], ['flurry', 2, 'd', 'dragonflies'], ['raptors', 2, 'dk', 'cranes'], ['skein', 1, 'dk', 'cranes', { n: 5 }],
         ['lanterns', 2, 'kn', '', { n: 12 }], ['fireflies', 2, 'n', '', { n: 70 }], ['satellite', 1, 'n']],
     },
@@ -1245,7 +1269,7 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
     },
     fuji: {
       drop: [['fireworks', 4, 'kn'], ['flurry', 3, 'dk', 'petals'], ['murmuration', 2, 'k'], ['train', 3], ['kites', 1, 'd']],
-      calm: [['flurry', 3, 'dk', 'petals'], ['lanterns', 3, 'kn'], ['skein', 2, 'dk', 'cranes'], ['fireflies', 2, 'n'], ['meteors', 1, 'n']],
+      calm: [['flurry', 3, 'dk', 'petals'], ['lanterns', 3, 'kn'], ['skein', 2, 'dk', 'cranes'], ['kites', 1, 'd'], ['fireflies', 2, 'n'], ['meteors', 1, 'n']],
       ambient: [['kites', 2, 'd', '', { n: 3 }], ['raptors', 2, 'dk', 'cranes', { n: 2 }], ['flurry', 1, 'd', 'dragonflies'], ['skein', 1, 'dk', 'cranes', { n: 5 }],
         ['lanterns', 2, 'kn', '', { n: 12 }], ['fireflies', 1, 'n', '', { n: 60 }], ['satellite', 1, 'n']],
     },
@@ -1332,7 +1356,9 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
     const phase = ctx.night ? 'n' : ctx.dusk ? 'k' : 'd';
     const tier = kind === 'ambient' ? 'amb' : 'high', last = lastKeys[tier];
     const all = (kind === 'drop' ? tbl.drop : kind === 'breakdown' ? tbl.calm : kind === 'ambient' ? tbl.ambient || EVENTS._default.ambient : [])
-      .filter(([k, , when = 'dkn']) => MAKERS[k] && (when || 'dkn').includes(phase) && (!NEEDS_STARS.has(k) || ctx.starsOut));
+      // (a scenery may say a show does not suit the country outside just now: biome.suits)
+      .filter(([k, , when = 'dkn', style]) => MAKERS[k] && (when || 'dkn').includes(phase) && (!NEEDS_STARS.has(k) || ctx.starsOut)
+        && (!ctx.biome.suits || ctx.biome.suits(k, style, S.travelled + 60, ctx.rawTerrain || ctx.terrain)));
     if (!all.length) return null;
     const key = (e) => keyOf(e[0], optOf(e));
     let list = all.filter((e) => !last.slice(-2).includes(key(e)));
