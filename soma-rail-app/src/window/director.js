@@ -37,7 +37,7 @@ const VIBE = {
 const LISTEN = 7, LISTEN_MAX = 12;   // seconds of a new track heard before its scenery is chosen, and the longest wait for them
 const TILT_MID = -24, TILT_SPAN = 16;   // treble over bass, dB: pink noise measures -18, brown -29 (scratch test, Dec 2026)
 const TUNNEL_LEAD = 70;        // metres ahead that a tunnel mouth appears
-const TUNNEL_MIN_SECONDS = 5;  // shortest time spent inside one
+const TUNNEL_MIN_SECONDS = 4;  // shortest time spent inside one
 
 // Music signals (see the state fields below and audioAnalysis.js for the detectors).
 const PULSE_TAU = 0.17;        // the band pulses decay as the full-band beat does
@@ -132,10 +132,12 @@ export function createDirector({ params, reducedMotion = false }) {
   // window with { hours: [from, to] } (the night city does; add holdHours: true to keep the clock
   // inside it for as long as the biome lasts, as the motorway does) or reweight the slots with
   // { slots: { dawn, day, dusk, night } }. `slot=` in the URL forces one; `hour=` pins the clock.
-  function placeHour() {
-    const b = BIOMES[state.biome];
-    if (params.hour >= 0) return;
-    const roll = ((state.seed >>> 8) % 1000) / 1000, roll2 = ((state.seed >>> 18) % 1000) / 1000;
+  // (hourFor: the hour and slot a world of this seed and kind begins at, or null with hour= pinned)
+  function placeHour() { const h = hourFor(state.seed, state.biome); if (h) { state.hour = h.hour; state.slot = h.slot; } }
+  function hourFor(seed, biomeName) {
+    const b = BIOMES[biomeName], state = {};
+    if (params.hour >= 0) return null;
+    const roll = ((seed >>> 8) % 1000) / 1000, roll2 = ((seed >>> 18) % 1000) / 1000;
     let range = null;
     if (SLOTS[params.slot]) { range = SLOTS[params.slot]; state.slot = params.slot; }
     else if (b && b.hours) { range = b.hours; state.slot = 'biome'; }
@@ -147,7 +149,7 @@ export function createDirector({ params, reducedMotion = false }) {
       if (!range) { range = SLOTS.day; state.slot = 'day'; }
     }
     const [from, to] = range;
-    state.hour = (from + ((to - from + 24) % 24) * roll2) % 24;
+    return { hour: (from + ((to - from + 24) % 24) * roll2) % 24, slot: state.slot };
   }
   placeHour();
   seen(state.biome);
@@ -228,7 +230,7 @@ export function createDirector({ params, reducedMotion = false }) {
     // takes about a second; so the mouth comes at once, it is as short as the build lets it be, and the
     // far portal is kept only just out of sight while the build runs)
     const x0 = state.travelled + (REEL ? 10 : TUNNEL_LEAD);
-    const len = REEL ? 30 : Math.max(180, state.cruise * TUNNEL_MIN_SECONDS);
+    const len = REEL ? 22 : Math.max(150, state.cruise * TUNNEL_MIN_SECONDS);
     state.tunnel = { x0, x1: x0 + len, phase: 'approach', next, ready: false };
   }
 
@@ -238,6 +240,7 @@ export function createDirector({ params, reducedMotion = false }) {
     guardAt = state.time;
     state.seed = t.next.seed; state.biome = t.next.biome; state.level = t.next.level;
     seen(state.biome);
+    state.reelNext = null;
     state.dials = { ...LEVELS[state.level] };
     placeHour();
     t.ready = false;
@@ -526,13 +529,17 @@ export function createDirector({ params, reducedMotion = false }) {
       if (still) { state.beat = 0; state.beatBig = 0; state.beatSmall = 0; state.mid = 0; state.sparkle = 0; state.breath = 0; }
 
       if (REEL && !state.tunnel && !still) {
+        // the next world is settled as soon as this one appears, so the engine can build it meanwhile
+        // (x: about where the train will be when the tunnel hides the change)
+        if (!state.reelNext) {
+          const all = Object.keys(BIOMES).filter((b) => b !== 'placeholder');
+          const seed = hashInts(baseSeed, 9173, ++reelN), biome = all[(all.indexOf(state.biome) + 1) % all.length];
+          const h = hourFor(seed, biome);
+          state.reelNext = { seed, biome, level: pendingLevel(), hour: h ? h.hour : state.hour, x: state.travelled + state.cruise * (REEL - 0.4) + 17 };
+        }
         reelT += dt;
         if (!reelFired && reelT > 0.7) { reelFired = true; fireEvent('drop', 1, 'hand'); }
-        if (reelT > REEL - 0.4) {
-          const all = Object.keys(BIOMES).filter((b) => b !== 'placeholder');
-          const seed = hashInts(baseSeed, 9173, ++reelN);
-          if (all.length) queueTransition({ seed, biome: all[(all.indexOf(state.biome) + 1) % all.length], level: pendingLevel() });
-        }
+        if (reelT > REEL - 0.4) { const n = state.reelNext; queueTransition({ seed: n.seed, biome: n.biome, level: n.level }); }
       } else if (state.tunnel) {
         if (REEL && params.debug && !state.tunnel.t0) state.tunnel.t0 = state.time;
         reelT = 0; reelFired = false;
@@ -540,14 +547,14 @@ export function createDirector({ params, reducedMotion = false }) {
       const t = state.tunnel;
       if (t) {
         guardAt = state.time;
-        if (t.phase === 'approach' && state.travelled > t.x0 + 12) {
+        if (t.phase === 'approach' && state.travelled > t.x0 + (REEL ? 7 : 12)) {
           t.phase = 'inside'; t.swapAt = state.time;
           swap(t);
         }
         if (t.phase === 'inside') {
           // keep the far portal out of sight until the new world exists
-          if (!t.ready) t.x1 = Math.max(t.x1, state.travelled + (REEL ? 16 : 60));
-          else if (state.travelled > t.x1 - 12) t.phase = 'leaving';
+          if (!t.ready) t.x1 = Math.max(t.x1, state.travelled + (REEL ? 10 : 60));
+          else if (state.travelled > t.x1 - (REEL ? 8 : 12)) t.phase = 'leaving';
         }
         if (t.phase === 'leaving' && state.travelled > t.x1 + 20) {
           if (t.t0) console.log(`reel tunnel into ${state.biome}: ${(state.time - t.t0).toFixed(1)} s, built in ${((t.readyAt || state.time) - (t.swapAt || t.t0)).toFixed(1)} s`);

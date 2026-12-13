@@ -505,3 +505,13 @@ all of them on the GPU for console errors.
 app-check's "tuned" case had been failing since the credits panel lost its photo credits (it
 wanted eight items; there are three). Its last line is the last case's, not the run's: read the
 exit code or every PASS/FAIL line.
+
+The reel's tunnel, later the same day: timed with `debug=1` (it logs each tunnel), the wait turned
+out to be the tunnel's own geometry (mouth 28 m ahead, the far portal held 60 m ahead while the
+world built, 5 s in all), not the build (0.6 to 1.4 s). The reel now settles its next world the
+moment the present one appears (`state.reelNext`) and the engine builds it in the spare part of
+each frame's slice (`pre` in engine.js; `startChunk` takes the world to build for), adopting the
+finished chunks at the swap. Tunnels are 1.9 s from mouth to clear, under a second of it dark, and
+the build takes none of it. Ordinary tunnels are a second shorter too (150 m, was 180).
+A browser tab that is not in front does not run the view (the hidden-tab guard), so a long wait
+between screenshots stalls a test: take a small zoom every few seconds to keep it alive.

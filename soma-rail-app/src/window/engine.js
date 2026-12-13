@@ -128,7 +128,10 @@ export function createEngine({ canvas, params, reducedMotion = false, profile = 
 
   const tmp = { c: new THREE.Vector3(), s: new THREE.Vector3(), q: new THREE.Quaternion(), col: new THREE.Color() };
 
-  function startChunk(layer, index) {
+  // The world chunks are made for: the present one, or (the demo reel) the next, built ahead.
+  const worldNow = () => ({ biome, terrain, seed: S.seed, hour: S.hour, dials: S.dials, level: S.level, beat: worldBeat });
+  function startChunk(layer, index, W = worldNow(), into = chunks) {
+    const { biome, terrain } = W;
     const x0 = index * layer.chunkLen;
     const count = Math.max(200, Math.round((params.budget * shareOf(layer, biome)) / expectedActive(layer, tanHalfHfov, LEAD)));
     const packed = new PackedSplats();
@@ -142,14 +145,14 @@ export function createEngine({ canvas, params, reducedMotion = false, profile = 
       packed.pushSplat(tmp.c, tmp.s, tmp.q, opacity, tmp.col); tagLast(packed, move); n++;
     };
     const ctx = {
-      rng: makeRng(hashInts(S.seed, layer.name.length * 131 + layer.name.charCodeAt(0), index)),
+      rng: makeRng(hashInts(W.seed, layer.name.length * 131 + layer.name.charCodeAt(0), index)),
       x0, length: layer.chunkLen, zNear: layer.zNear, zFar: layer.zFar, count, index,
-      terrain, palette: biome.palette, dials: S.dials, level: S.level, beatMetres: worldBeat, layer: layer.name,
-      seed: S.seed, hour: S.hour,
+      terrain, palette: biome.palette, dials: W.dials, level: W.level, beatMetres: W.beat, layer: layer.name,
+      seed: W.seed, hour: W.hour,
     };
     const gen = (biome.generators[layer.name] || biome.generators.near)(ctx, emit);
     const chunk = { layer, index, x0, packed, gen, mesh: null, done: false, epoch, count: () => n };
-    chunks.set(`${layer.name}:${index}`, chunk);
+    into.set(`${layer.name}:${index}`, chunk);
     return chunk;
   }
 
@@ -159,7 +162,8 @@ export function createEngine({ canvas, params, reducedMotion = false, profile = 
   // per world like a chunk, in its own coordinates, and each frame the engine stands it `x` metres
   // to the right of straight ahead and turns it by `yaw` about a vertical axis `pivot` metres out.
   const BACKDROP = { name: 'backdrop' };
-  function startBackdrop() {
+  function startBackdrop(W = worldNow(), into = chunks) {
+    const { biome, terrain } = W;
     const B = biome.backdrop;
     const count = Math.max(200, Math.round(params.budget * (B.share || 0.1)));
     const packed = new PackedSplats();
@@ -172,11 +176,11 @@ export function createEngine({ canvas, params, reducedMotion = false, profile = 
       packed.pushSplat(tmp.c, tmp.s, tmp.q, opacity, tmp.col); tagLast(packed, move); n++;
     };
     const ctx = {
-      rng: makeRng(hashInts(S.seed, 7717)), x0: B.x0, length: B.length, zNear: B.zNear, zFar: B.zFar, count, index: 0,
-      terrain, palette: biome.palette, dials: S.dials, level: S.level, beatMetres: worldBeat, layer: 'backdrop', seed: S.seed, hour: S.hour,
+      rng: makeRng(hashInts(W.seed, 7717)), x0: B.x0, length: B.length, zNear: B.zNear, zFar: B.zFar, count, index: 0,
+      terrain, palette: biome.palette, dials: W.dials, level: W.level, beatMetres: W.beat, layer: 'backdrop', seed: W.seed, hour: W.hour,
     };
     const chunk = { layer: BACKDROP, index: 0, x0: 0, packed, gen: B.generate(ctx, emit), mesh: null, done: false, epoch, count: () => n, backdrop: B };
-    chunks.set('backdrop:0', chunk);
+    into.set('backdrop:0', chunk);
   }
   // Where a finished chunk's mesh stands this frame.
   function place(ch) {
@@ -210,20 +214,29 @@ export function createEngine({ canvas, params, reducedMotion = false, profile = 
 
   // Run chunk generators for a few milliseconds, nearest bands first.
   const order = (c) => (c.backdrop ? LAYERS.length : LAYERS.indexOf(c.layer));   // the backdrop last: it is the furthest thing
-  function generate(budgetMs) {
+  // (burst: inside a tunnel, where a hitch cannot be seen, finished chunks are not held to one a frame)
+  function generate(budgetMs, burst = false) {
     const t0 = performance.now();
-    const pending = [...chunks.values()].filter((c) => !c.done)
-      .sort((a, b) => order(a) - order(b) || Math.abs(a.x0 - S.travelled) - Math.abs(b.x0 - S.travelled));
+    const all = generateIn(chunks, t0, budgetMs, burst, true);
+    // (the demo reel: with the present world complete, what is left of the slice builds the next)
+    if (all && pre && !S.tunnel) generateIn(pre.chunks, t0, budgetMs, true, false);
+    return all;
+  }
+  function generateIn(map, t0, budgetMs, burst, show) {
+    const at = show ? S.travelled : pre.x;
+    const pending = [...map.values()].filter((c) => !c.done)
+      .sort((a, b) => order(a) - order(b) || Math.abs(a.x0 - at) - Math.abs(b.x0 - at));
     for (const ch of pending) {
       for (;;) {
         const r = ch.gen.next();
         if (r.done) {
           ch.done = true;
+          if (!show) break;   // (built ahead: it gets its mesh when its world arrives)
           if (ch.count() > 0) { ch.mesh = new SplatMesh({ packedSplats: ch.packed }); place(ch); scene.add(ch.mesh); }
           frameNote = `${ch.layer.name} chunk arrived (${Math.round(ch.count() / 1000)}k)`;
           // While the train is running, hand over one finished chunk per frame at most: uploading
           // several in the same frame is the likeliest cause of a hitch.
-          if (running) return pending.length === 1;
+          if (running && !burst) return pending.length === 1;
           break;
         }
         if (performance.now() - t0 > budgetMs) return false;
@@ -233,14 +246,46 @@ export function createEngine({ canvas, params, reducedMotion = false, profile = 
     return true;
   }
 
+  function viewBuilt() {
+    for (const layer of LAYERS) {
+      const { first, last } = neededChunks(layer, S.travelled, tanHalfHfov, 30);
+      for (let i = first; i <= last; i++) { const c = chunks.get(`${layer.name}:${i}`); if (!c || !c.done) return false; }
+    }
+    if (biome.backdrop) { const c = chunks.get('backdrop:0'); if (!c || !c.done) return false; }
+    return true;
+  }
+  // The demo reel's next world, built ahead while the present one shows: { key, W, chunks, x }.
+  let pre = null;
+  const preKey = (o) => `${o.seed}|${o.biome}|${o.level}`;
+  function dropPre() { if (pre) for (const ch of pre.chunks.values()) ch.packed.dispose(); pre = null; }
+  function managePre() {
+    const nx = S.reelNext;
+    if (!nx || S.tunnel || (pre && pre.key === preKey(nx))) return;
+    dropPre();
+    const b = getBiome(nx.biome);
+    const W = { biome: b, terrain: makeTerrain(nx.seed, b.terrain), seed: nx.seed, hour: nx.hour, dials: { ...LEVELS[nx.level] }, level: nx.level, beat: S.beatMetres };
+    pre = { key: preKey(nx), W, chunks: new Map(), x: nx.x };
+    for (const layer of LAYERS) {
+      const { first, last } = neededChunks(layer, nx.x, tanHalfHfov, LEAD + 40);
+      for (let i = first; i <= last; i++) startChunk(layer, i, W, pre.chunks);
+    }
+    if (b.backdrop) startBackdrop(W, pre.chunks);
+  }
   function rebuildWorld() {
     epoch++;
     frameNote = 'world rebuilt in tunnel';
     for (const key of [...chunks.keys()]) dropChunk(key);
+    const ahead = pre && pre.key === preKey(S) ? pre : null;
+    if (!ahead) dropPre();
+    pre = null;
     biome = getBiome(S.biome);
-    terrain = makeTerrain(S.seed, biome.terrain);
+    terrain = ahead ? ahead.W.terrain : makeTerrain(S.seed, biome.terrain);
     setUnderlay(biome); setHorizon(biome);
-    worldBeat = S.beatMetres;
+    worldBeat = ahead ? ahead.W.beat : S.beatMetres;
+    if (ahead) for (const [key, ch] of ahead.chunks) {
+      ch.epoch = epoch; chunks.set(key, ch);
+      if (ch.done && ch.count() > 0) { ch.mesh = new SplatMesh({ packedSplats: ch.packed }); place(ch); scene.add(ch.mesh); }
+    }
     S.mastMetres = worldBeat;
     if (kit) kit.reset();
     events.clear();
@@ -490,10 +535,12 @@ uniforms.uFly.value = ((S.travelled % 49152) + 49152) % 49152;
     const tGen0 = performance.now();
     // (inside a tunnel there is little to draw: the world behind the wall gets more of each frame,
     // and in the demo reel, where the tunnel should be as short as it can be, most of it)
-    const allDone = generate(!running ? 12 : inTunnel ? (params.reel > 0 ? 14 : Math.max(params.slice, 9)) : params.slice);
+    if (params.reel > 0) managePre();
+    const allDone = generate(!running ? 12 : inTunnel ? (params.reel > 0 ? 34 : Math.max(params.slice, 9)) : params.slice, !!inTunnel);
     const tGen = performance.now() - tGen0;
     lastAllDone = allDone;
-    if (allDone && rebuilding) { rebuilding = false; director.worldReady(); }
+    // (the demo reel leaves its tunnel as soon as everything in view is built; what lies ahead follows)
+    if ((allDone || (params.reel > 0 && rebuilding && viewBuilt())) && rebuilding) { rebuilding = false; director.worldReady(); }
     if (allDone && readyResolve) { readyResolve(); readyResolve = null; }
     for (const ch of chunks.values()) if (ch.mesh) place(ch);
     if (kit) kit.update({ travelled: S.travelled, biomeName: biome.name, terrain, seed: S.seed, tanHalfHfov, lead: LEAD });
