@@ -374,13 +374,13 @@ const outDir = process.argv[2] || '.';
       const c4 = await D();
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       await press('.view-controls .row button', 'Credits');
-      // the photo credits are fetched when the panel opens: wait for them, not for a fixed moment
-      await page.waitForFunction(() => document.querySelectorAll('.credits li').length >= 8, null, { timeout: 20000 }).catch(() => {});
+      // (the panel lists the three libraries; the photo credits went when the photo pieces did)
+      await page.waitForFunction(() => document.querySelectorAll('.credits li').length >= 3, null, { timeout: 20000 }).catch(() => {});
       const credits = await page.evaluate(() => ({ open: !!document.querySelector('.credits'), items: document.querySelectorAll('.credits li').length, soma: !!document.querySelector('.credits a[href*="somafm.com"]') }));
       await press('.credits .close');
       const creditsClosed = await page.evaluate(() => !document.querySelector('.credits'));
       const controls = { before: c0, nextBiome: c1.wantBiome, dreamlike: c2.wantLevel, fpsCap: c3.fpsCap, rateWhileCheating: c4.rate, slows, slowsOff,
-        ok: c1.wantBiome !== c0.wantBiome && c2.wantLevel === 1 - c1.wantLevel && c0.fpsCap === 60 && c3.fpsCap === 30 && slows.label === 'Distraction slows train' && slows.on && slowsOff && c4.rate === 1 && credits.open && credits.items >= 8 && credits.soma && creditsClosed && scroll.ok, credits, scroll };
+        ok: c1.wantBiome !== c0.wantBiome && c2.wantLevel === 1 - c1.wantLevel && c0.fpsCap === 60 && c3.fpsCap === 30 && slows.label === 'Distraction slows train' && slows.on && slowsOff && c4.rate === 1 && credits.open && credits.items >= 3 && credits.soma && creditsClosed && scroll.ok, credits, scroll };
       brake.controls = controls; brake.ok = brake.ok && controls.ok;
       // Next, pressed again while a change is on its way, changes the destination: before the swap by
       // re-aiming the tunnel, after it (still inside) by building the world again, and only when the

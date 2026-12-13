@@ -1194,7 +1194,7 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
       // (nothing on the ground: the fields are hedged, and a rider or a herd goes straight through the hedges)
       drop: [['jets', 3, 'dk'], ['murmuration', 2, 'k'], ['train', 2], ['fireworks', 4, 'n']],
       calm: [['balloons', 3, 'dk'], ['murmuration', 2, 'dk'], ['skein', 1, 'dk'], ['meteors', 3, 'n'], ['fireflies', 2, 'kn']],
-      ambient: [['raptors', 2, 'dk', 'kites'], ['flurry', 2, 'd', 'thistledown'], ['balloons', 1, 'dk', '', { n: 1 }],
+      ambient: [['raptors', 3, 'dk', 'kites', { d: 70, k: 1.9 }], ['flurry', 2, 'd', 'thistledown'], ['balloons', 1, 'dk', '', { n: 1 }],
         ['flock', 2, 'dk', '', { n: 9 }], ['flurry', 1, 'd', 'butterflies', { n: 30 }], ['contrail', 1, 'dk'], ['satellite', 2, 'n'], ['aircraft', 1, 'n'], ['fireflies', 1, 'n', '', { n: 70 }]],
     },
     pinewood: {

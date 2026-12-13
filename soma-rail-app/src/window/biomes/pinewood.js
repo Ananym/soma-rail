@@ -1853,7 +1853,7 @@ const RAPTOR = {
     arm: [[0.24, 0.17, 0.11], [0.18, 0.13, 0.09], [0.12, 0.09, 0.07]], hand: [[0.2, 0.15, 0.1], [0.13, 0.1, 0.08], [0.1, 0.08, 0.06]],
     fingers: [7, 0.32, 0.02, [0.08, 0.065, 0.055]],
     tail: [0.3, 0.07, 0.15, 1, [0.78, 0.77, 0.72], null],
-    body: [0.36, 0.13, [0.21, 0.15, 0.1]], head: [0.46, 0.095, [0.66, 0.6, 0.47]], bill: [0.6, 0.05, [0.8, 0.64, 0.15]],
+    body: [0.36, 0.13, [0.21, 0.15, 0.1]], head: [0.46, 0.075, [0.66, 0.6, 0.47]], bill: [0.6, 0.05, [0.8, 0.64, 0.15]],
   },
   golden: {
     S: 2.2, amp: 0.3, clear: 0,
@@ -1861,24 +1861,24 @@ const RAPTOR = {
     arm: [[0.22, 0.15, 0.09], [0.28, 0.23, 0.19], [0.22, 0.19, 0.16]], hand: [[0.2, 0.14, 0.09], [0.3, 0.26, 0.21], [0.2, 0.17, 0.14]],
     fingers: [6, 0.3, 0.04, [0.07, 0.06, 0.05]],
     tail: [0.38, 0.08, 0.16, 0.2, [0.26, 0.2, 0.15], null],
-    body: [0.36, 0.13, [0.2, 0.14, 0.09]], head: [0.42, 0.085, [0.6, 0.44, 0.2]], bill: [0.54, 0.035, [0.24, 0.22, 0.2]],
+    body: [0.36, 0.13, [0.2, 0.14, 0.09]], head: [0.42, 0.07, [0.6, 0.44, 0.2]], bill: [0.54, 0.035, [0.24, 0.22, 0.2]],
   },
   osprey: {
     S: 2.35, amp: 0.3, clear: 0,
-    wing: [[0.05, 0.12, -0.17, 0], [0.36, 0.21, -0.11, 0.12], [0.76, 0.0, -0.15, 0.02]],
+    wing: [[0.05, 0.12, -0.17, 0], [0.38, 0.21, -0.11, 0.12], [0.84, 0.0, -0.14, 0.02]], reach: 0.92,
     arm: [[0.76, 0.75, 0.72], [0.7, 0.7, 0.68], [0.5, 0.49, 0.47]], hand: [[0.7, 0.7, 0.68], [0.5, 0.49, 0.47], [0.42, 0.41, 0.4]],
-    fingers: [4, 0.16, 0.1, [0.1, 0.09, 0.08]],
+    fingers: [4, 0.2, 0.1, [0.1, 0.09, 0.08]],
     tail: [0.24, 0.05, 0.08, 0, [0.6, 0.58, 0.55], [0.35, 0.33, 0.31]],
-    body: [0.28, 0.1, [0.78, 0.77, 0.74]], head: [0.34, 0.07, [0.78, 0.77, 0.74]], bill: [0.44, 0.03, [0.12, 0.11, 0.1]],
+    body: [0.28, 0.1, [0.78, 0.77, 0.74]], head: [0.34, 0.06, [0.78, 0.77, 0.74]], bill: [0.44, 0.03, [0.12, 0.11, 0.1]],
     carpal: [0.1, 0.08, 0.07],
   },
   buzzard: {
     S: 2.35, amp: 0.3, clear: 0,
-    wing: [[0.05, 0.14, -0.22, 0], [0.36, 0.17, -0.25, 0.07], [0.6, 0.13, -0.15, 0.12]],
+    wing: [[0.05, 0.14, -0.22, 0], [0.38, 0.17, -0.25, 0.07], [0.66, 0.13, -0.15, 0.12]], reach: 0.77,
     arm: [[0.3, 0.2, 0.13], [0.74, 0.7, 0.62], [0.26, 0.22, 0.19]], hand: [[0.3, 0.21, 0.14], [0.74, 0.7, 0.63], [0.24, 0.2, 0.17]],
-    fingers: [5, 0.17, 0.02, [0.1, 0.08, 0.07]],
+    fingers: [5, 0.2, 0.02, [0.1, 0.08, 0.07]],
     tail: [0.22, 0.05, 0.12, 0, [0.6, 0.54, 0.46], [0.3, 0.25, 0.2]],
-    body: [0.24, 0.085, [0.33, 0.23, 0.15]], head: [0.27, 0.065, [0.36, 0.26, 0.17]], bill: [0.34, 0.022, [0.2, 0.18, 0.16]],
+    body: [0.24, 0.085, [0.33, 0.23, 0.15]], head: [0.27, 0.055, [0.36, 0.26, 0.17]], bill: [0.34, 0.022, [0.2, 0.18, 0.16]],
     carpal: [0.12, 0.09, 0.06], breast: [0.7, 0.64, 0.54],
   },
   goshawk: {
@@ -1887,7 +1887,7 @@ const RAPTOR = {
     arm: [[0.6, 0.6, 0.58], [0.5, 0.5, 0.49], [0.36, 0.36, 0.36]], hand: [[0.52, 0.52, 0.51], [0.4, 0.4, 0.4], [0.3, 0.3, 0.31]],
     fingers: [5, 0.11, 0.02, [0.14, 0.14, 0.15]],
     tail: [0.34, 0.06, 0.09, 0.1, [0.5, 0.5, 0.49], [0.22, 0.22, 0.23]],
-    body: [0.27, 0.1, [0.66, 0.66, 0.64]], head: [0.3, 0.07, [0.2, 0.21, 0.23]], bill: [0.39, 0.025, [0.15, 0.15, 0.16]],
+    body: [0.27, 0.1, [0.66, 0.66, 0.64]], head: [0.3, 0.06, [0.2, 0.21, 0.23]], bill: [0.39, 0.025, [0.15, 0.15, 0.16]],
     brow: [0.78, 0.78, 0.76],
   },
   greatGrey: {
@@ -1912,7 +1912,7 @@ const RAPTOR = {
 // Further out, drawn larger still (as the animals: wildK), so a bird at 110 m reads as well as one at 50.
 const raptorK = (d) => 0.92 + 0.18 * smooth(50, 110, d);
 // How far a bird reaches from its middle, at its drawn scale: out to the wing tip.
-const raptorReach = (R, d) => (R.wing[R.wing.length - 1][0] + R.fingers[1]) * R.S * raptorK(d);
+const raptorReach = (R, d) => (R.reach || R.wing[R.wing.length - 1][0] + R.fingers[1]) * R.S * raptorK(d);   // (reach: the span its place was chosen for, before its wings were lengthened)
 
 // The height a point d out from the line at world x bx must stand at to be seen from the train
 // at camX clear of everything between (front) or, with behind, also above every tree top and
@@ -2019,7 +2019,13 @@ function drawRaptor(out, x, y, z, b, type, bank = b.bank, yaw = b.yaw) {
       flyWing(out, pa[0], pa[1], pa[2], pb[0], pb[1], pb[2], Math.max(r, minR), col, 1, (pa[1] + pb[1]) / 2 - Math.max(0.02, lerp(lift0, lift1, (i + 0.5) / n)), K, FLIGHT.SOAR);
     }
   };
-  const lift = (e) => R.amp * e * S, bodyC = (p, sx, sy, c) => flyBody(out, p[0], p[1], p[2], Math.max(sx, minR), Math.max(sy, minR), c, Q_ID, K, FLIGHT.SOAR);
+  const lift = (e) => R.amp * e * S;
+  // body pieces are flat ovals facing the window: lay each along the body as the eye sees it (the
+  // body foreshortened: a bird facing the train shows a short upright body, not a long bar across
+  // its wings). across: a mark lying across the bird (a brow, an eye stripe), kept level.
+  const vl = Math.hypot(y - 2.6, z) || 1, vY = (y - 2.6) / vl, vZ = z / vl;
+  const fh = F[0], fv = -F[1] * vZ + F[2] * vY, fl = Math.hypot(fh, fv), fth = Math.atan2(fv, fh) / 2, QB = [0, 0, Math.sin(fth), Math.cos(fth)];
+  const bodyC = (p, sx, sy, c, across = false) => flyBody(out, p[0], p[1], p[2], Math.max(across ? sx : Math.max(sy, sx * fl), minR), Math.max(sy, minR), c, across ? Q_ID : QB, K, FLIGHT.SOAR);
   const juv = type === 'golden' && b.juv;                // a young golden eagle: white wing patches and tail base
   for (const sg of [1, -1]) {
     const shade = sg > 0 ? 1 : 0.82;                     // the far wing a little darker
@@ -2060,15 +2066,15 @@ function drawRaptor(out, x, y, z, b, type, bank = b.bank, yaw = b.yaw) {
   const owl = !!R.disc, hw = owl ? hr * 0.6 : 0.03;   // an owl's great round head stands up out of its shoulders
   bodyC(P(hu * 0.7, 0, 0.02), hr * 1.5 * S, br * 0.9 * S, mix3(bc, hc, 0.5));   // the neck
   bodyC(P(hu, 0, hw), hr * 1.25 * S, hr * S, hc);
-  if (R.brow) bodyC(P(hu + 0.02, 0, 0.06), hr * 0.9 * S, hr * 0.3 * S, R.brow);
+  if (R.brow) bodyC(P(hu + 0.02, 0, 0.06), hr * 0.9 * S, hr * 0.3 * S, R.brow, true);
   if (owl) {
     bodyC(P(hu + hr * 0.8, 0, hw - 0.01), hr * 0.85 * S, hr * 0.8 * S, R.disc);                    // the pale face
     for (const sg of [1, -1]) {
       bodyC(P(hu + hr * 1.1, sg * hr * 0.42, hw + 0.01), 0.034 * S, 0.034 * S, R.tufts ? [0.8, 0.45, 0.08] : [0.8, 0.72, 0.15]);   // the eyes
-      if (R.tufts) bodyC(P(hu + 0.02, sg * hr * 0.55, hw + hr + 0.03), 0.025 * S, 0.06 * S, R.tufts);                          // the ear tufts
+      if (R.tufts) bodyC(P(hu + 0.02, sg * hr * 0.55, hw + hr + 0.03), 0.025 * S, 0.06 * S, R.tufts, true);                          // the ear tufts
     }
   }
-  if (type === 'osprey') bodyC(P(hu + 0.03, 0, 0.03), hr * 1.1 * S, 0.018 * S, [0.12, 0.11, 0.1]);   // the dark stripe through the eye
+  if (type === 'osprey') bodyC(P(hu + 0.03, 0, 0.03), hr * 1.1 * S, 0.018 * S, [0.12, 0.11, 0.1], true);   // the dark stripe through the eye
   bodyC(P(bu, 0, 0.01), bR * 1.6 * S, bR * S, bcol);
   if (type === 'osprey') {
     // the fish, carried head first under the body

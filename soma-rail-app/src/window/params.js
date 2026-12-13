@@ -41,6 +41,8 @@ const NUM = {
   tags: 0,           // 1 paints each motion class a flat colour and dims the rest (to check the tagging)
   touch: -1,         // touch-screen behaviour: 1 on, 0 off, -1 automatic (on where the main pointer is a finger)
   drafts: 0,         // 1 adds the unfinished sceneries (biomes/drafts.js) to the list; biomes/index.js reads it from the address itself
+  reel: 0,           // a demo reel, for recording: seconds in each scenery (reel=1 means 8) before a short tunnel to the
+                     // next, every scenery in turn, each with one of its highlight shows soon after it appears
   debug: 0,          // 1 shows a stats readout
   preserve: 0,       // 1 keeps the drawing buffer readable (screenshot scripts only; slower)
 };

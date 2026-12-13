@@ -3031,16 +3031,25 @@ function* wildlife(ctx, out, W, dLo, dHi) {
 const STEADY = FLIGHT.STEADY;
 function flyingGoose(out, x, y, z, dir, k) {
   const d = -z, body = [0.4, 0.34, 0.28], blk = [0.05, 0.05, 0.05], r = Math.max(0.0008 * d, 0.06), K = KIND.OTHER;
-  flyBody(out, x, y, z, 0.44 * k, 0.13 * k, body, Q_ID, K, STEADY);
-  flyBody(out, x + dir * 0.12 * k, y - 0.05 * k, z, 0.26 * k, 0.08 * k, [0.62, 0.58, 0.5], Q_ID, K, STEADY);
-  flyBody(out, x + dir * 0.56 * k, y + 0.04 * k, z, 0.3 * k, Math.max(r, 0.05 * k), blk, Q_ID, K, STEADY);
-  flyBody(out, x + dir * 0.86 * k, y + 0.06 * k, z, 0.1 * k, 0.065 * k, blk, Q_ID, K, STEADY);
-  flyBody(out, x + dir * 0.84 * k, y + 0.03 * k, z, 0.05 * k, 0.03 * k, [0.76, 0.75, 0.72], Q_ID, K, STEADY);
-  flyBody(out, x - dir * 0.46 * k, y, z, 0.11 * k, 0.06 * k, [0.08, 0.07, 0.07], Q_ID, K, STEADY);
+  flyBody(out, x, y, z, 0.4 * k, 0.11 * k, body, Q_ID, K, STEADY);
+  flyBody(out, x + dir * 0.12 * k, y - 0.05 * k, z, 0.24 * k, 0.07 * k, [0.62, 0.58, 0.5], Q_ID, K, STEADY);
+  flyBody(out, x + dir * 0.56 * k, y + 0.04 * k, z, 0.28 * k, Math.max(r, 0.04 * k), blk, Q_ID, K, STEADY);
+  flyBody(out, x + dir * 0.86 * k, y + 0.06 * k, z, 0.09 * k, 0.055 * k, blk, Q_ID, K, STEADY);
+  flyBody(out, x + dir * 0.84 * k, y + 0.035 * k, z, 0.04 * k, 0.022 * k, [0.62, 0.61, 0.58], Q_ID, K, STEADY);
+  flyBody(out, x - dir * 0.46 * k, y, z, 0.11 * k, 0.05 * k, [0.08, 0.07, 0.07], Q_ID, K, STEADY);
+  // each wing a broad blade with its chord showing (a goose seen from the side and a little above
+  // shows the wing as a long tapering sail over its back, not a stick): the arm in three strokes
+  // front to back from the root to the wrist, the hand in two narrowing to the dark tip
   for (const sg of [-1, 1]) {
-    const c1 = sg > 0 ? body : mul3(body, 0.8);
-    flyWing(out, x, y + 0.06 * k, z, x - dir * 0.06 * k, y + 0.4 * k, z + sg * 0.65 * k, Math.max(r, 0.1 * k), c1, 2, y, K, STEADY);
-    flyWing(out, x - dir * 0.06 * k, y + 0.4 * k, z + sg * 0.65 * k, x - dir * 0.24 * k, y + 0.62 * k, z + sg * 1.3 * k, Math.max(r, 0.07 * k), mul3(c1, 0.55), 2, y, K, STEADY);
+    const c1 = sg > 0 ? body : mul3(body, 0.8), c2 = mul3(c1, 0.55), W_ = (u, s, h) => [x + dir * u * k, y + h * k, z + sg * s * k];
+    for (const [u0, u1, c] of [[0.16, 0.1, mul3(c1, 1.1)], [0, -0.04, c1], [-0.16, -0.18, mul3(c1, 0.7)]]) {
+      const p0 = W_(u0, 0.08, 0.06), p1 = W_(u1, 0.65, 0.4);
+      flyWing(out, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], Math.max(r, 0.065 * k), c, 1, y, K, STEADY);
+    }
+    for (const [u0, u1, c] of [[0.1, -0.13, c2], [-0.16, -0.22, mul3(c2, 0.8)]]) {
+      const p0 = W_(u0, 0.65, 0.4), p1 = W_(u1, 1.3, 0.62);
+      flyWing(out, p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], Math.max(r, 0.045 * k), c, 1, y, K, STEADY);
+    }
   }
 }
 // Skeins of geese and pairs. One skein to one flight cell (all of it within 9 m of the cell's
@@ -3100,7 +3109,7 @@ const EAGLE = {
   arm: [[0.17, 0.12, 0.08], [0.14, 0.1, 0.07], [0.1, 0.08, 0.06]], hand: [[0.15, 0.11, 0.08], [0.11, 0.08, 0.06], [0.08, 0.06, 0.05]],
   fingers: [7, 0.32, 0.02, [0.06, 0.05, 0.045]],
   tail: [0.3, 0.07, 0.15, 0.4, [0.78, 0.77, 0.74]],
-  body: [0.36, 0.13, [0.15, 0.11, 0.08]], head: [0.46, 0.1, [0.78, 0.77, 0.74]], bill: [0.6, 0.05, [0.8, 0.64, 0.15]],
+  body: [0.36, 0.13, [0.15, 0.11, 0.08]], head: [0.46, 0.075, [0.78, 0.77, 0.74]], bill: [0.6, 0.05, [0.8, 0.64, 0.15]],
 };
 function drawEagle(out, x, y, z, b) {
   const R = EAGLE, S = R.S * (0.92 + 0.18 * smooth(50, 110, -z)), dir = b.dir, d = -z, K = KIND.OTHER, minR = 0.0008 * d;
@@ -3122,7 +3131,11 @@ function drawEagle(out, x, y, z, b) {
       flyWing(out, pa[0], pa[1], pa[2], pb[0], pb[1], pb[2], Math.max(r, minR), col, 1, (pa[1] + pb[1]) / 2 - lift, K, SOAR);
     }
   };
-  const bodyC = (p, sx, sy2, c) => flyBody(out, p[0], p[1], p[2], Math.max(sx, minR), Math.max(sy2, minR), c, Q_ID, K, SOAR);
+  // body pieces are flat ovals facing the window: each laid along the body as the eye sees it, so a
+  // bird facing the train shows a short, foreshortened body and not a long bar across its wings
+  const vl = Math.hypot(y - CAMY, z) || 1, vY = (y - CAMY) / vl, vZ = z / vl;
+  const fh = Fv[0], fv = -Fv[1] * vZ + Fv[2] * vY, fl = Math.hypot(fh, fv), fth = Math.atan2(fv, fh) / 2, QB = [0, 0, Math.sin(fth), Math.cos(fth)];
+  const bodyC = (p, sx, sy2, c) => flyBody(out, p[0], p[1], p[2], Math.max(sy2, sx * fl, minR), Math.max(sy2, minR), c, QB, K, SOAR);
   for (const sg of [1, -1]) {
     const shd = sg > 0 ? 1 : 0.82, pts = R.wing;
     for (let j = 0; j + 1 < pts.length; j++) {
@@ -3144,7 +3157,7 @@ function drawEagle(out, x, y, z, b) {
   for (const f of [-1, -0.5, 0, 0.5, 1]) piece([u0, f * tw0, 0], [u0 - tl * (1 + wedge * 0.35 * (1 - Math.abs(f))), f * tw1, 0], rt, tc, 2, false);
   const [bl, br, bc] = R.body, [hu, hr, hc] = R.head, [bu, bR, bcol] = R.bill;
   bodyC(P(0, 0, 0), bl * S, br * S, bc);
-  bodyC(P(hu * 0.7, 0, 0.02), hr * 1.4 * S, br * 0.9 * S, mix3(bc, hc, 0.6));
+  bodyC(P(hu * 0.7, 0, 0.02), hr * 1.4 * S, br * 0.7 * S, mix3(bc, hc, 0.4));
   bodyC(P(hu, 0, 0.03), hr * 1.25 * S, hr * S, hc);
   bodyC(P(bu, 0, 0.01), bR * 1.6 * S, bR * S, bcol);
 }

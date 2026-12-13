@@ -258,7 +258,7 @@ let lastPublished = '';
 // always are.) Once said it stays said: the app offers the remedy once.
 let slowSince = 0, struggling = false;
 function watchSpeed(s) {
-  if (struggling) return;
+  if (struggling || params.reel > 0) return;   // (no notice over a demo reel that is being recorded)
   const st = engine.stats(), now = Date.now();
   const fair = typeof document !== 'undefined' && document.visibilityState === 'visible' && !st.idle && st.kmh > 5;
   if (fair && st.fps < 14) { if (!slowSince) slowSince = now; } else slowSince = 0;

@@ -2775,6 +2775,50 @@ function* deer(ctx, out, W, dLo, dHi) {
 // A golden eagle soaring, or a flock of choughs (black, yellow bills), over the meadows near the
 // line. They fly (MOVE.FLY): everything in one flight cell goes the same way, wings drawn up.
 // The eagle soars (FLIGHT.SOAR: wings held, two slow beats now and then); the choughs flap in bursts.
+// The eagle hangs facing the train, nose a little up, as a soaring bird drifts on the wind (as in
+// pinewood.js): seen from below and in front, its long broad wings spread across the frame in a
+// shallow V, each an arm, a hand and dark splayed fingers, the golden head small over a short,
+// foreshortened body, the tail beyond. Seen from the side, a bird flying along the line is a long
+// body with its wings end on (a stroke), which is what this replaced.
+function soaringEagle(out, x, y, z, dir, yaw) {
+  const S = 2.0, d = -z, K_ = KIND.OTHER, SO = FLIGHT.SOAR, minR = 0.0008 * d, pitch = 0.5;
+  const sy = Math.sin(yaw), cy = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch);
+  const F0 = [dir * cy, 0, -sy], A = [dir * sy, 0, cy], F = [F0[0] * cp, sp, F0[2] * cp], U = [-F0[0] * sp, cp, -F0[2] * sp];
+  // u forward along the body, s out along the span, w up from the back (all in units of S)
+  const P = (u, s, w) => [x + (u * F[0] + s * A[0] + w * U[0]) * S, y + (u * F[1] + s * A[1] + w * U[1]) * S, z + (u * F[2] + s * A[2] + w * U[2]) * S];
+  const piece = (a, b, r, c) => {
+    const pa = P(...a), pb = P(...b), lift = Math.max(0.02, 0.3 * Math.abs(a[1] + b[1]) / 2 * S);
+    flyWing(out, pa[0], pa[1], pa[2], pb[0], pb[1], pb[2], Math.max(r * S, minR), c, 1, (pa[1] + pb[1]) / 2 - lift, K_, SO);
+  };
+  // body pieces: flat ovals facing the window, laid along the body as the eye sees it
+  const vl = Math.hypot(y - 2.6, z) || 1, vY = (y - 2.6) / vl, vZ = z / vl;
+  const fh = F[0], fv = -F[1] * vZ + F[2] * vY, fl = Math.hypot(fh, fv), th = Math.atan2(fv, fh) / 2, QB = [0, 0, Math.sin(th), Math.cos(th)];
+  const bodyC = (p, sx, sy2, c) => flyBody(out, p[0], p[1], p[2], Math.max(sy2 * S, sx * fl * S, minR), Math.max(sy2 * S, minR), c, QB, K_, SO);
+  const brown = [0.24, 0.17, 0.1], cov = [0.36, 0.27, 0.16], flight = [0.2, 0.15, 0.1], tip = [0.07, 0.06, 0.05];
+  for (const sg of [1, -1]) {
+    const sh = sg > 0 ? 1 : 0.82;   // the far wing a little darker
+    // the arm: leading edge (pale coverts), middle, trailing edge; the wing broadest at the wrist
+    piece([0.18, sg * 0.1, 0], [0.22, sg * 0.85, 0.1], 0.08, mul3(cov, sh));
+    piece([-0.03, sg * 0.1, 0], [-0.03, sg * 0.85, 0.1], 0.09, mul3(brown, sh));
+    piece([-0.24, sg * 0.1, 0], [-0.28, sg * 0.85, 0.1], 0.08, mul3(flight, sh));
+    // the hand, narrowing toward the fingers
+    piece([0.2, sg * 0.85, 0.1], [0.12, sg * 1.25, 0.17], 0.065, mul3(cov, sh * 0.85));
+    piece([-0.2, sg * 0.85, 0.1], [-0.14, sg * 1.25, 0.17], 0.075, mul3(flight, sh));
+    // the fingers: four primaries splayed at the tip, the leading one shortest
+    for (let f = 0; f < 4; f++) {
+      const u = 0.1 - 0.08 * f;
+      piece([u, sg * 1.2, 0.16], [u + (u + 0.03) * 0.6 - 0.03, sg * (1.5 + 0.05 * (f === 1 || f === 2 ? 1 : 0)), 0.2], 0.024, mul3(tip, sh));
+    }
+  }
+  // the tail: a fan behind the body, in the plane of the wings
+  piece([-0.3, 0, 0], [-0.72, 0.1, 0], 0.06, flight);
+  piece([-0.3, 0, 0], [-0.72, -0.1, 0], 0.06, flight);
+  // body, golden nape and head, bill
+  bodyC(P(0, 0, 0), 0.38, 0.12, brown);
+  bodyC(P(0.32, 0, 0.02), 0.1, 0.085, [0.5, 0.38, 0.2]);
+  bodyC(P(0.44, 0, 0.03), 0.08, 0.07, [0.6, 0.47, 0.24]);
+  bodyC(P(0.55, 0, 0.02), 0.04, 0.025, [0.26, 0.24, 0.2]);
+}
 function* birds(ctx, out, W, dLo, dHi) {
   for (const { i, wx0 } of cellsAround(ctx, BIRDCELL, 30)) {
     const r = worldRng(ctx, 661, i);
@@ -2784,22 +2828,24 @@ function* birds(ctx, out, W, dLo, dHi) {
     const y0 = W.H(fc.wx, d) + (eagle ? 16 + 14 * r() : 9 + 10 * r()), K_ = KIND.OTHER, dir = fc.dir;
     note(eagle ? 'eagle' : 'choughs', fc.wx, d, y0);
     if (eagle) {
-      const S = 2.0, x = fc.wx - ctx.x0, z = -d, c = [0.24, 0.17, 0.1], cl = [0.4, 0.3, 0.17];
-      flyBody(out, x, y0, z, 0.5 * S, 0.14 * S, c, Q_ID, K_, FLIGHT.SOAR);
-      flyBody(out, x + dir * 0.5 * S, y0 + 0.03, z, 0.16 * S, 0.1 * S, [0.6, 0.5, 0.3], Q_ID, K_, FLIGHT.SOAR);          // the golden nape
-      flyBody(out, x + dir * 0.7 * S, y0 - 0.02, z, 0.08 * S, 0.04 * S, [0.8, 0.66, 0.2], Q_ID, K_, FLIGHT.SOAR);        // bill
-      flyBody(out, x - dir * 0.62 * S, y0 - 0.02, z, 0.26 * S, 0.1 * S, c, Q_ID, K_, FLIGHT.SOAR);                       // tail
-      for (const sg of [-1, 1]) {
-        flyWing(out, x, y0 + 0.02, z, x - dir * 0.05 * S, y0 + 0.3 * S, z + sg * 0.75 * S, limb(0.17 * S, d), cl, 3, y0, K_, FLIGHT.SOAR);
-        flyWing(out, x - dir * 0.05 * S, y0 + 0.3 * S, z + sg * 0.75 * S, x - dir * 0.2 * S, y0 + 0.42 * S, z + sg * 1.6 * S, limb(0.13 * S, d), c, 3, y0, K_, FLIGHT.SOAR);
-      }
+      soaringEagle(out, fc.wx - ctx.x0, y0, -d, dir, -Math.PI / 2 + 0.3 * Math.sin(i * 1.7));
     } else {
+      // a chough from the side: a slim black body, a small head with the curved yellow bill, a
+      // square tail, and long wings (drawn up for the burst beat) with their chord showing, the
+      // hand's fingers spread
       const n = 6 + Math.floor(r() * 6), S = 1.5;
       for (let j = 0; j < n; j++) {
         const x = fc.wx - ctx.x0 + (r() - 0.5) * 16, y = y0 + (r() - 0.5) * 6, z = -(d + (r() - 0.5) * 8), c = [0.06, 0.06, 0.07];
-        flyBody(out, x, y, z, 0.24 * S, 0.08 * S, c, Q_ID, K_);
-        flyBody(out, x + dir * 0.28 * S, y, z, 0.07 * S, 0.035 * S, [0.8, 0.66, 0.1], Q_ID, K_);
-        for (const sg of [-1, 1]) flyWing(out, x, y, z, x - dir * 0.08 * S, y + 0.28 * S, z + sg * 0.5 * S, limb(0.09 * S, d), c, 2, y, K_);
+        flyBody(out, x, y, z, 0.18 * S, 0.06 * S, c, Q_ID, K_);
+        flyBody(out, x + dir * 0.22 * S, y + 0.01 * S, z, 0.06 * S, 0.05 * S, c, Q_ID, K_);
+        flyBody(out, x + dir * 0.3 * S, y - 0.005 * S, z, 0.04 * S, 0.015 * S, [0.8, 0.66, 0.1], Q_ID, K_);
+        flyBody(out, x - dir * 0.27 * S, y, z, 0.11 * S, 0.035 * S, c, Q_ID, K_);
+        const wr = limb(0.035 * S, d);
+        for (const sg of [-1, 1]) {
+          flyWing(out, x + dir * 0.06 * S, y, z, x + dir * 0.02 * S, y + 0.26 * S, z + sg * 0.42 * S, wr, c, 1, y, K_);
+          flyWing(out, x - dir * 0.08 * S, y, z, x - dir * 0.1 * S, y + 0.26 * S, z + sg * 0.42 * S, wr, c, 1, y, K_);
+          flyWing(out, x + dir * 0.02 * S, y + 0.26 * S, z + sg * 0.42 * S, x - dir * 0.06 * S, y + 0.36 * S, z + sg * 0.62 * S, wr, c, 1, y, K_);
+        }
       }
     }
     if (out.due()) yield;

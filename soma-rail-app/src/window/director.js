@@ -56,6 +56,11 @@ const CLOCK_LATENCY = 0;       // the onset detector's own delay, taken off by t
 
 export function createDirector({ params, reducedMotion = false }) {
   const baseSeed = hashString(params.seed || String(Date.now()));
+  // The demo reel (reel= in the URL): seconds in each scenery, 0 when off. The sceneries follow in
+  // their listed order, whatever the channel or the song; each tunnel is as short as the rebuilding
+  // of the world allows; a highlight show starts a moment after the new country appears.
+  const REEL = params.reel > 0 ? Math.max(4, params.reel === 1 ? 8 : params.reel) : 0;
+  let reelT = 0, reelN = 0, reelFired = false;
   const state = {
     seed: baseSeed,
     travelled: 0,           // metres along the track
@@ -219,8 +224,8 @@ export function createDirector({ params, reducedMotion = false }) {
       } else state.queued = next;
       return;
     }
-    const x0 = state.travelled + TUNNEL_LEAD;
-    const len = Math.max(180, state.cruise * TUNNEL_MIN_SECONDS);
+    const x0 = state.travelled + (REEL ? 28 : TUNNEL_LEAD);
+    const len = REEL ? Math.max(40, state.cruise * 2) : Math.max(180, state.cruise * TUNNEL_MIN_SECONDS);
     state.tunnel = { x0, x1: x0 + len, phase: 'approach', next, ready: false };
   }
 
@@ -429,6 +434,7 @@ export function createDirector({ params, reducedMotion = false }) {
       if (!song || (!song.title && !song.artist)) return;
       const seed = hashInts(baseSeed & 0xffff, hashString(`${song.artist}|${song.title}`));
       newMusic(seed);
+      if (REEL) return;   // (the reel keeps its own order)
       // (the level that is on its way, if the listener has just asked for one: a new track must
       // not undo a press of Dreamlike that has not yet reached its tunnel)
       // With the music being heard, the choice waits for the track's first seconds (see update).
@@ -516,6 +522,15 @@ export function createDirector({ params, reducedMotion = false }) {
       }
       if (still) { state.beat = 0; state.beatBig = 0; state.beatSmall = 0; state.mid = 0; state.sparkle = 0; state.breath = 0; }
 
+      if (REEL && !state.tunnel && !still) {
+        reelT += dt;
+        if (!reelFired && reelT > 0.7) { reelFired = true; fireEvent('drop', 1, 'hand'); }
+        if (reelT > REEL - 1) {
+          const all = Object.keys(BIOMES).filter((b) => b !== 'placeholder');
+          const seed = hashInts(baseSeed, 9173, ++reelN);
+          if (all.length) queueTransition({ seed, biome: all[(all.indexOf(state.biome) + 1) % all.length], level: pendingLevel() });
+        }
+      } else if (state.tunnel) { reelT = 0; reelFired = false; }
       const t = state.tunnel;
       if (t) {
         guardAt = state.time;

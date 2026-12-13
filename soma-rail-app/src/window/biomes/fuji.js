@@ -2086,17 +2086,19 @@ function* egret(ctx, out, wx, y, d, o) {
   const body = o.heron ? [0.5, 0.52, 0.56] : [0.8, 0.8, 0.78], neck = o.crane ? [0.1, 0.1, 0.11] : body;
   const S = (a, b, r, c, n = 1) => beam(B, a[0], a[1], a[2], b[0], b[1], b[2], Math.max(r * k, 0.00065 * d), c, n, 1, kind);
   const tail = P(-0.22, 0.56, 0), chest = P(0.15, 0.72, 0);
-  const q = quatDir(chest[0] - tail[0], chest[1] - tail[1], chest[2] - tail[2]);
   const bc = shade(body, 0, 0.6, 0.6, 0.75, 0.35);
-  B((tail[0] + chest[0]) / 2, (tail[1] + chest[1]) / 2, (tail[2] + chest[2]) / 2, 0.24 * k, 0.12 * k, 0.12 * k, bc[0], bc[1], bc[2], 1, q[0], q[1], q[2], q[3], kind);
-  if (o.crane) B(tail[0], tail[1] - 0.02 * k, tail[2], 0.13 * k, 0.09 * k, 0.09 * k, 0.1, 0.1, 0.11, 1, q[0], q[1], q[2], q[3], kind);
+  // the body: a slim breast-heavy spindle tapering to the tail (it was one soft ball 0.5 long, as
+  // wide as the bird was tall)
+  S(P(-0.1, 0.6, 0), chest, 0.085, bc, 2);
+  S(tail, P(-0.06, 0.59, 0), 0.05, mul3(bc, 0.92));
+  if (o.crane) S(P(-0.3, 0.55, 0), P(-0.08, 0.6, 0), 0.06, [0.1, 0.1, 0.11]);   // the black bustle
   const n1 = P(0.17, 0.74, 0), n2 = o.hunch ? P(0.12, 0.9, 0) : P(0.24, 1.02, 0), hd = o.hunch ? P(0.2, 0.95, 0) : P(0.2, 1.17, 0);
   S(n1, n2, 0.04, neck, 2); S(n2, hd, 0.035, neck, 1);
   B(hd[0], hd[1], hd[2], 0.065 * k, 0.05 * k, 0.05 * k, body[0], body[1], body[2], 1, 0, 0, 0, 1, kind);
   if (o.crane) { const c = P(0.19, 1.22, 0); B(c[0], c[1], c[2], 0.04 * k, 0.025 * k, 0.04 * k, 0.74, 0.12, 0.1, 1, 0, 0, 0, 1, kind); }
   const bill = P(o.hunch ? 0.4 : 0.38, o.hunch ? 0.92 : 1.14, 0);
   S(hd, bill, 0.018, [0.8, 0.6, 0.15]);
-  for (const v of [-0.045, 0.045]) S(P(0, 0.5, v), P(0.02, -0.05, v), 0.02, [0.14, 0.14, 0.12], 2);
+  for (const v of [-0.045, 0.045]) S(P(0, 0.56, v), P(0.02, -0.05, v), 0.012, [0.14, 0.14, 0.12], 2);
   if (out.due()) yield;
 }
 
@@ -3397,30 +3399,86 @@ function* birds(ctx, out, W, dLo, dHi) {
     const d = 42 + 36 * r();
     if (!inD(d, dLo, dHi)) continue;
     const x = c.wx - ctx.x0 + (r() - 0.5) * 6, gy = Math.max(SEA, W.H(c.wx, d));
-    if (k === K.VALLEY && r() < 0.5) bird(out, x, gy + 22 + 20 * r(), d, c.dir, 2.4, [0.3, 0.22, 0.16], [0.24, 0.18, 0.13], FLIGHT.SOAR, 1.6);
-    else if (k === K.VALLEY) bird(out, x, gy + 6 + 6 * r(), d, c.dir, 2.4, [0.5, 0.52, 0.56], [0.42, 0.44, 0.48], FLIGHT.STEADY, 1.5);
-    else if (k === K.TERRACE) bird(out, x, gy + 7 + 8 * r(), d, c.dir, 2.4, [0.8, 0.8, 0.78], [0.78, 0.78, 0.76], FLIGHT.STEADY, 1.4);
+    if (k === K.VALLEY && r() < 0.5) flier(out, x, gy + 22 + 20 * r(), -d, c.dir, FUJI_FLY.kite, FLIGHT.SOAR);
+    else if (k === K.VALLEY) flier(out, x, gy + 6 + 6 * r(), -d, c.dir, FUJI_FLY.heron, FLIGHT.STEADY);
+    else if (k === K.TERRACE) flier(out, x, gy + 7 + 8 * r(), -d, c.dir, FUJI_FLY.egret, FLIGHT.STEADY);
     else if (k === K.COAST) {
       const n = 1 + Math.floor(r() * 3);
-      for (let j = 0; j < n; j++) bird(out, x + (j - 1) * 4, gy + 5 + 12 * r(), d + (r() - 0.5) * 6, c.dir, 2.2, [0.78, 0.78, 0.76], [0.55, 0.57, 0.6], FLIGHT.STEADY, 1.3);
-    } else bird(out, x, gy + 14 + 8 * r(), d, c.dir, 2.2, [0.08, 0.08, 0.09], [0.07, 0.07, 0.08], FLIGHT.BURST, 1.1);
+      for (let j = 0; j < n; j++) flier(out, x + (j - 1) * 4, gy + 5 + 12 * r(), -(d + (r() - 0.5) * 6), c.dir, FUJI_FLY.gull, FLIGHT.STEADY);
+    } else flier(out, x, gy + 14 + 8 * r(), -d, c.dir, FUJI_FLY.crow, FLIGHT.BURST);
   }
   if (out.due()) yield;
 }
-function bird(out, x, y, d, dir, k, body, wing, flight, span) {
-  const z = -d, kind = KIND.OTHER;
-  flyBody(out, x, y, z, 0.32 * k, 0.1 * k, body, undefined, kind, flight);
-  flyBody(out, x + dir * 0.36 * k, y + 0.04 * k, z, 0.1 * k, 0.08 * k, body, undefined, kind, flight);
-  flyBody(out, x - dir * 0.4 * k, y, z, 0.15 * k, 0.05 * k, wing, undefined, kind, flight);
-  const soar = flight === FLIGHT.SOAR, up = soar ? 0.12 * span * k : 0.35 * span * k;
+// The birds on the wing, drawn as large as they always were here (span as drawn, m). They were a
+// round body as long as a wing with two straight bars for wings; now flier() below.
+const FUJI_FLY = {
+  // a black kite over the valley: brown, a pale head, a shallow forked tail, fingered tips
+  kite: { span: 7.7, len: 3.2, chord: 0.3, sweep: 0.1, fingers: 4, tail: 'fork', pose: 'glide', dh: 0.08, body: [0.34, 0.24, 0.16], head: [0.5, 0.44, 0.36], bill: [0.16, 0.14, 0.1], billL: 0.05, wing: [0.3, 0.22, 0.15], hand: [0.24, 0.18, 0.13], tip: [0.07, 0.06, 0.05], tailC: [0.36, 0.26, 0.17], broad: 1, trail: [0.2, 0.15, 0.11] },
+  // a grey heron, neck drawn back and legs trailing, broad bowed wings with black flight feathers
+  heron: { span: 7.2, len: 3.0, chord: 0.34, sweep: 0.12, fingers: 3, tail: 'short', pose: 'up', up: 0.55, neck: 'fold', legs: [0.3, 0.28, 0.22], body: [0.5, 0.52, 0.56], head: [0.72, 0.72, 0.72], bill: [0.7, 0.6, 0.2], billL: 0.12, wing: [0.46, 0.48, 0.52], hand: [0.3, 0.31, 0.34], tip: [0.1, 0.1, 0.11], broad: 1 },
+  // an egret: all white, neck drawn back, black legs trailing
+  egret: { span: 6.7, len: 2.8, chord: 0.3, sweep: 0.12, fingers: 3, tail: 'short', pose: 'up', up: 0.55, neck: 'fold', legs: [0.1, 0.1, 0.1], body: [0.8, 0.8, 0.78], bill: [0.78, 0.66, 0.12], billL: 0.11, wing: [0.79, 0.79, 0.77], hand: [0.74, 0.74, 0.72], broad: 1 },
+  // a black-tailed gull: white, grey wings with black tips, long and narrow
+  gull: { span: 5.7, len: 2.3, chord: 0.22, sweep: 0.2, tail: 'wedge', pose: 'up', up: 0.5, body: [0.8, 0.8, 0.78], bill: [0.8, 0.68, 0.12], billL: 0.07, wing: [0.55, 0.57, 0.6], hand: [0.5, 0.52, 0.56], tip: [0.07, 0.07, 0.08], tailC: [0.78, 0.78, 0.76] },
+  // a jungle crow over the town: black, fingered, a rounded tail
+  crow: { span: 4.8, len: 2.6, chord: 0.3, sweep: 0.06, fingers: 4, tail: 'wedge', pose: 'up', up: 0.6, body: [0.08, 0.08, 0.09], bill: [0.06, 0.06, 0.06], billL: 0.08, wing: [0.07, 0.07, 0.08], tip: [0.05, 0.05, 0.06] },
+};
+// A bird on the wing in proportion (after the soaring birds of shows/raptors.js): a slim body with
+// a small head and bill ahead and the tail behind, all along the heading, and each wing an arm, a
+// hand and a dark tip or splayed fingers, long against the body. Metres as drawn: P.span tip to
+// tip, P.len bill to tail (span / len about 2.2 to 2.8 for gulls, herons, kites; 1.5 to 1.8 for
+// small birds and geese), P.chord the wing's breadth as a share of the half span (gull 0.22, eagle
+// 0.33), P.sweep how far back the tip sits (share of the half span), P.bw the body's thickness.
+// P.pose 'glide' (FLIGHT.SOAR: held as drawn, in a V of P.dh radians, a gull's crook with P.m;
+// each piece's lift in proportion to its distance out, P.lam) or 'up' (the beating kinds: drawn
+// raised at P.up radians, lift its height above the root, so the shader's drop mirrors it below).
+// The shader gives every flying splat a depth equal to its height (sparkPatch.js), so each piece is
+// a round tube r thick: the chord comes from r, and a broad wing from a second, trailing strand.
+// P.neck 'long' (geese), 'fold' (herons: the head drawn back on the shoulders), P.legs (trailing),
+// P.tail 'wedge' | 'fork' | 'short', P.fingers (0: one dark tip), P.broad (a trailing strand).
+// Colours: body, head, bill, neckC, tailC, wing, hand, tip, trail.
+function flier(out, x, y, z, dir, P, flight) {
+  const d = -z, mv = MOVE.FLY | ((flight & 3) << 4), fl = Math.max(0.0006 * d, 0.025);
+  const L = P.len, half = P.span / 2, bw = Math.max(P.bw || P.span * 0.028, fl);
+  const piece = (ax, ay, az, bx, by, bz, r, c, lift) => {
+    const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.hypot(dx, dy, dz) || 1e-6, q = quatXTo(dx / len, dy / len, dz / len);
+    out((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2, len * 0.4, Math.max(r, fl), Math.max(0.02, lift) / 50, Math.min(c[0], 0.82), Math.min(c[1], 0.82), Math.min(c[2], 0.82), 1, q[0], q[1], q[2], q[3], KIND.OTHER, mv);
+  };
+  const B = (u0, h0, u1, h1, r, c, v = 0) => piece(x + dir * u0 * L, y + h0 * L, z, x + dir * u1 * L, y + h1 * L, z + v * L, r, c, 0);
+  const body = P.body, head = P.head || body, tailC = P.tailC || body;
+  B(-0.2, 0, 0.2, 0.012, bw, body);                                                       // the body
+  if (P.neck === 'long') { B(0.16, 0.012, 0.4, 0.025, bw * 0.42, P.neckC || head); B(0.4, 0.025, 0.48, 0.027, bw * 0.6, head); }
+  else if (P.neck === 'fold') B(0.16, 0.0, 0.3, 0.01, bw * 0.8, P.neckC || head);       // the head drawn back on the shoulders
+  else B(0.2, 0.014, 0.32, 0.02, bw * 0.62, head);
+  const hx = P.neck === 'long' ? 0.49 : P.neck === 'fold' ? 0.31 : 0.33, hy = P.neck === 'long' ? 0.026 : 0.012;
+  if (P.bill) B(hx, hy, hx + (P.billL || 0.08), hy - 0.012, bw * 0.24, P.bill);
+  if (P.tail === 'fork') for (const s of [-1, 1]) B(-0.2, 0.004, -0.56, -0.01, bw * 0.28, tailC, s * 0.06);
+  else B(-0.18, 0.004, P.tail === 'short' ? -0.34 : -0.46, 0.008, bw * (P.tail === 'short' ? 0.5 : 0.55), tailC);
+  if (P.legs) B(-0.24, -0.02, -0.62, -0.035, bw * 0.22, P.legs);
+  // the wings: the far one darker
+  const glide = P.pose === 'glide', ch = P.chord * half, sw = (P.sweep || 0.12) * half, lam = P.lam || 0.4;
+  const far = fl > ch * 0.3, nf = far ? 0 : Math.min(P.fingers || 0, 4);
   for (const sg of [-1, 1]) {
-    const ax = x + dir * 0.04 * k, ay = y + 0.05 * k, az = z + sg * 0.08 * k;
-    const bx = x - dir * 0.2 * span * k, by = y + up, bz = z + sg * span * k;
-    flyWing(out, ax, ay, az, bx, by, bz, 0.1 * k, wing, 3, soar ? y : ay, kind, flight);
-    // the wing's trailing half, a little behind, so it reads as a wing and not a stick
-    flyWing(out, ax - dir * 0.15 * k, ay, az, bx - dir * 0.18 * k, by - 0.04 * k, bz * 0.92 + z * 0.08, 0.08 * k, mul3(wing, 0.85), 3, soar ? y : ay, kind, flight);
+    const k = sg < 0 ? 0.78 : 1, cc = (c) => [c[0] * k, c[1] * k, c[2] * k];
+    const at = (t, back = 0) => {
+      const v = t * half, h = glide ? Math.tan(P.dh || 0) * v + (P.m ? P.m * half * (t < 0.45 ? t / 0.45 : 1 - (t - 0.45) / 0.5) : 0) : Math.tan(P.up || 0.7) * v;
+      const u = 0.03 * L * (1 - t) - sw * Math.pow(Math.max(0, t - 0.3) / 0.7, 1.3) - back;
+      return [x + dir * u, y + h, z + sg * v, glide ? lam * v : h];
+    };
+    const W = (t0, t1, r, c, back0 = 0, back1 = back0) => { const a = at(t0, back0), b = at(t1, back1); piece(a[0], a[1], a[2], b[0], b[1], b[2], r, cc(c), (a[3] + b[3]) / 2); };
+    const r0 = Math.max(ch * 0.22, fl), hand = P.hand || P.wing, tip = P.tip || hand;
+    W(0.04, 0.46, r0, P.wing);
+    W(0.42, 0.7, r0 * 0.82, hand);
+    W(0.66, 0.88, r0 * 0.62, hand);
+    if (P.broad && !far) W(0.06, 0.6, r0 * 0.5, P.trail || P.wing, ch * 0.45, ch * 0.3);
+    if (!nf) W(0.84, 1.0, r0 * 0.42, tip);
+    else for (let f = 0; f < nf; f++) {
+      const g = (f - (nf - 1) / 2) / nf;
+      W(0.84, 1.03 - 0.07 * Math.abs(g), Math.max(r0 * 0.24, fl), tip, 0.1 * g * ch, 0.7 * g * ch);
+    }
   }
 }
+
 
 // The line's own edge: a pale cess strip, the boundary fence (beyond 6 m), posts as struts.
 function* lineside(ctx, out, W) {

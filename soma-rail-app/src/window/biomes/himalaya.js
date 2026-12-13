@@ -2995,9 +2995,12 @@ function* schools(ctx, out, W, dLo, dHi) {
 }
 
 // --- big birds: lammergeiers and griffon vultures circling on the updraughts ---
-// A bird is a body, two long wings with a little dihedral and the bird banked into its turn, a
-// wedge or fan tail and a head, about 1.3 times life size (a 3.5 m span). Wings are given some
-// thickness so a bird seen almost edge-on is still a line with a body, not nothing.
+// A bird is a slim body, two long wings with a little dihedral and the bird banked into its turn, a
+// tail and a small head, about 1.3 times life size (a 4 m span). Each wing is an arm, a hand that
+// narrows outward and the tip: a griffon's broad wing ends in five dark splayed fingers and its
+// short tail is square; a lammergeier's narrower wing comes to a point and its long tail is a
+// wedge. Wings are given some thickness so a bird seen almost edge-on is still a line with a body,
+// not nothing. (They were two round blobs a side, which at 150 m read as a bee.)
 const BDCELL = 900;
 function birdFlock(W, i) { return cache(W, 'bd', i, () => makeBirds(W, i)); }
 function makeBirds(W, i) {
@@ -3033,14 +3036,25 @@ function* bird(ctx, out, b) {
   const body = b.lam ? [0.6, 0.42, 0.24] : [0.6, 0.52, 0.4];
   const th = Math.max(0.07, 0.0006 * b.d / k);
   const up = b.flap ? 0.45 : 0.12;
+  const tip = [0.07, 0.06, 0.06], lam = b.lam;
   for (const s of [1, -1]) {
-    const qw = quatMul(q, quatAxis(1, 0, 0, -s * up));
-    E(-0.02, 0.05 + up * 0.35, s * 0.62, 0.3, th, 0.58, s > 0 ? wing : mul3(wing, 0.9), qw);
-    E(-0.12, 0.05 + up * 0.85, s * 1.3, 0.24, th * 0.9, 0.36, wingD, qw);
+    const qw = quatMul(q, quatAxis(1, 0, 0, -s * up)), sh = s > 0 ? 1 : 0.88;
+    // height of a point along the span (the dihedral, as the old pieces had it)
+    const hy = (v) => 0.05 + up * (0.35 + 0.5 * Math.max(0, (v - 0.62) / 0.68));
+    E(-0.03, hy(0.5), s * 0.5, lam ? 0.19 : 0.25, th, 0.46, mul3(wing, sh), qw);                  // the arm
+    E(-0.06, hy(0.5) - 0.01, s * 0.5, lam ? 0.07 : 0.08, th * 1.05, 0.44, mul3(wingD, sh), qw);  // its dark trailing edge
+    E(-0.06, hy(1.1), s * 1.1, lam ? 0.13 : 0.19, th * 0.9, 0.3, mul3(wingD, sh), qw);            // the hand
+    if (lam) E(-0.16, hy(1.5), s * 1.5, 0.06, th * 0.8, 0.2, mul3(tip, sh), quatMul(qw, quatYaw(s * 0.35)));   // the pointed tip, swept back
+    else for (let f = 0; f < 5; f++) {                                                             // the fingers, splayed
+      const a = (f - 2) * 0.16, u = 0.06 - 0.07 * f;
+      E(u - 0.1 * Math.sin(a) - 0.06, hy(1.48), s * (1.46 - 0.04 * Math.abs(f - 2)), 0.028, th * 0.7, 0.17, mul3(tip, sh), quatMul(qw, quatYaw(s * a)));
+    }
   }
-  E(0, 0, 0, 0.42, 0.13, 0.14, body);
-  E(0.48, 0.03, 0, 0.12, 0.09, 0.09, b.lam ? [0.66, 0.55, 0.42] : [0.72, 0.68, 0.6]);
-  E(-0.6, 0, 0, 0.3, th * 0.8, b.lam ? 0.13 : 0.18, wingD);
+  E(0, 0, 0, 0.4, 0.12, 0.13, body);
+  E(0.4, 0.03, 0, 0.1, 0.06, 0.06, mix3(body, [0.7, 0.66, 0.6], 0.5));                             // the neck
+  E(0.5, 0.04, 0, 0.08, 0.065, 0.065, lam ? [0.66, 0.55, 0.42] : [0.72, 0.68, 0.6]);               // the head
+  if (lam) { E(-0.62, 0, 0, 0.3, th * 0.8, 0.12, wingD); E(-0.9, 0, 0, 0.1, th * 0.7, 0.06, wingD); }   // the long wedge tail
+  else E(-0.52, 0, 0, 0.18, th * 0.8, 0.17, wingD);                                                   // the short square tail
   if (out.due()) yield;
 }
 function* birds(ctx, out, W, dLo, dHi) {

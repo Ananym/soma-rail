@@ -2051,7 +2051,9 @@ function buffalo(out, f, r, o = {}) {
 function egret(out, f) {
   const w = [0.8, 0.8, 0.77];
   for (const v of [-0.04, 0.04]) lim(out, f, f.P(0, 0.5, v), f.P(0.02, 0, v), 0.012, [0.14, 0.14, 0.12], 1);
-  ell(out, f, -0.03, 0.6, 0, 0.21, 0.1, 0.1, w, 0.45);
+  // the body: a breast and a tail tapering back (one soft ball 0.8 m long, before)
+  ell(out, f, 0.03, 0.64, 0, 0.13, 0.075, 0.07, w, 0.45);
+  ell(out, f, -0.13, 0.55, 0, 0.09, 0.045, 0.045, w, 0.3);
   lim(out, f, f.P(0.12, 0.68, 0), f.P(0.2, 0.95, 0), 0.03, w, 1);
   ell(out, f, 0.21, 1.0, 0, 0.055, 0.045, 0.045, w);
   lim(out, f, f.P(0.24, 1.0, 0), f.P(0.4, 0.96, 0), 0.014, [0.78, 0.6, 0.16], 1);

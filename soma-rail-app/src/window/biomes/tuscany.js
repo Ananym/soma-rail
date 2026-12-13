@@ -2810,22 +2810,53 @@ function* vehicle(ctx, out0, W, wx, d, yaw, type, r, k = 1.35, yAt = null) {
 }
 // A bird on the wing: a swallow (dark, forked tail) in a flock, or a kestrel hovering (not carried
 // along: it holds its place over the ground, wings spread, tail fanned, so it flashes like an animal).
+// A swallow seen from the side: a slim dark-blue body, a small head with a red throat under the
+// bill, long swept wings tapering to points (drawn UP, for the burst beat) and a deep tail fork.
 function swallow(out, x, y, z, dir, S, d) {
-  const c = [0.08, 0.09, 0.14];
-  flyBody(out, x, y, z, 0.13 * S, 0.045 * S, c, Q_ID, KIND.OTHER);
-  flyBody(out, x + dir * 0.12 * S, y - 0.01, z, 0.05 * S, 0.035 * S, [0.6, 0.24, 0.16], Q_ID, KIND.OTHER);
-  for (const sg of [-1, 1]) flyWing(out, x, y, z, x - dir * 0.12 * S, y + 0.2 * S, z + sg * 0.42 * S, limb(0.05 * S, d), c, 2, y, KIND.OTHER);
-  flyBody(out, x - dir * 0.2 * S, y, z, 0.1 * S, 0.02 * S, c, Q_ID, KIND.OTHER);
-}
-function kestrel(ctx, out, x, y, z, d) {
-  // facing the window, into the wind: wings spread across the view, the tail fanned below
-  const S = 2.4, c = [0.56, 0.32, 0.18], dark = [0.22, 0.15, 0.11], f = FL;
-  out(x, y, z, 0.11 * S, 0.17 * S, 0.1 * S, 0.66, 0.5, 0.36, 1, 0, 0, 0, 1, KIND.OTHER, f);
-  out(x, y + 0.2 * S, z + 0.02, 0.08 * S, 0.08 * S, 0.08 * S, 0.44, 0.42, 0.46, 1, 0, 0, 0, 1, KIND.OTHER, f);
-  out(x, y - 0.27 * S, z, 0.09 * S, 0.14 * S, 0.03 * S, 0.48, 0.42, 0.4, 1, 0, 0, 0, 1, KIND.OTHER, f);
+  const c = [0.08, 0.09, 0.14], wt = limb(0.016 * S, d);
+  flyBody(out, x, y, z, 0.12 * S, 0.035 * S, c, Q_ID, KIND.OTHER);
+  flyBody(out, x - dir * 0.01 * S, y - 0.012 * S, z, 0.08 * S, 0.02 * S, [0.62, 0.52, 0.42], Q_ID, KIND.OTHER);   // buff belly
+  flyBody(out, x + dir * 0.13 * S, y + 0.005 * S, z, 0.035 * S, 0.03 * S, c, Q_ID, KIND.OTHER);                   // head
+  flyBody(out, x + dir * 0.135 * S, y - 0.018 * S, z, 0.022 * S, 0.014 * S, [0.5, 0.18, 0.12], Q_ID, KIND.OTHER); // red throat
   for (const sg of [-1, 1]) {
-    bar(out, x, y + 0.04 * S, z, x + sg * 0.34 * S, y + 0.16 * S, z - 0.05 * S, limb(0.07 * S, d), c, 2, KIND.OTHER, f);
-    bar(out, x + sg * 0.34 * S, y + 0.16 * S, z - 0.05 * S, x + sg * 0.7 * S, y + 0.08 * S, z - 0.1 * S, limb(0.05 * S, d), dark, 2, KIND.OTHER, f);
+    flyWing(out, x + dir * 0.02 * S, y, z, x - dir * 0.06 * S, y + 0.16 * S, z + sg * 0.22 * S, limb(0.035 * S, d), c, 1, y, KIND.OTHER);
+    flyWing(out, x - dir * 0.06 * S, y + 0.16 * S, z + sg * 0.22 * S, x - dir * 0.2 * S, y + 0.22 * S, z + sg * 0.44 * S, wt, c, 1, y, KIND.OTHER);
+    // the tail streamers, forked
+    flyWing(out, x - dir * 0.1 * S, y, z, x - dir * 0.34 * S, y - 0.005 * S + sg * 0.035 * S, z + sg * 0.03 * S, wt, c, 1, y, KIND.OTHER);
+  }
+}
+// A kestrel hovering head to the wind, facing the window, seen a little from below: the body slim
+// and tilted up (small grey head over a buff, streaked breast), the grey tail fanned out beneath
+// with its black band, and the long pointed wings held in a high flat M across the view, rufous at
+// the leading edge, paler beneath, the outer hand dark. About 2.2 times as wide as it is long.
+function kestrel(ctx, out, x, y, z, d) {
+  const S = 2.4, f = FL, K = KIND.OTHER;
+  const rufous = [0.6, 0.33, 0.17], under = [0.62, 0.45, 0.31], buff = [0.7, 0.5, 0.32], dark = [0.16, 0.12, 0.1], grey = [0.46, 0.47, 0.52];
+  const t = (r) => limb(r * S, d);
+  // body: breast and belly (the tilt shows the belly below the breast), head, a dark moustache
+  ell(out, x, y + 0.02 * S, z + 0.03 * S, t(0.12), t(0.06), t(0.06), 0, 1, -0.4, buff, K, f);
+  ell(out, x, y - 0.09 * S, z, t(0.07), t(0.045), t(0.045), 0, 1, -0.6, [0.78, 0.62, 0.44], K, f);
+  out(x, y + 0.16 * S, z + 0.07 * S, t(0.042), t(0.045), t(0.04), grey[0], grey[1], grey[2], 1, 0, 0, 0, 1, K, f);
+  for (const sg of [-1, 1]) out(x + sg * 0.025 * S, y + 0.13 * S, z + 0.1 * S, t(0.007), t(0.016), t(0.007), dark[0], dark[1], dark[2], 1, 0, 0, 0, 1, K, f);
+  // tail: fanned below, widening to its tip, a black band and a pale edge
+  ell(out, x, y - 0.2 * S, z - 0.04 * S, t(0.07), t(0.04), t(0.012), 0, 1, 0, grey, K, f);
+  ell(out, x, y - 0.3 * S, z - 0.06 * S, t(0.05), t(0.075), t(0.012), 0, 1, 0, grey, K, f);
+  ell(out, x, y - 0.355 * S, z - 0.065 * S, t(0.085), t(0.018), t(0.012), 1, 0, 0, dark, K, f);
+  ell(out, x, y - 0.385 * S, z - 0.067 * S, t(0.08), t(0.01), t(0.01), 1, 0, 0, [0.8, 0.76, 0.7], K, f);
+  // wings: shoulder up to the wrist (the arm), then out and a little down to a pointed tip (the hand)
+  for (const sg of [-1, 1]) {
+    const sh = [x + sg * 0.05 * S, y + 0.06 * S, z], wr = [x + sg * 0.33 * S, y + 0.2 * S, z - 0.04 * S];
+    const md = [x + sg * 0.52 * S, y + 0.19 * S, z - 0.07 * S], tip = [x + sg * 0.7 * S, y + 0.15 * S, z - 0.11 * S];
+    const seg = (a, b, half, col, dy = 0) => {
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], L = Math.hypot(ux, uy, uz);
+      ell(out, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + dy, (a[2] + b[2]) / 2, Math.max(L * 0.55, t(0.02)), t(half), t(0.012), ux / L, uy / L, uz / L, col, K, f);
+    };
+    seg(sh, wr, 0.06, under, -0.03 * S);                       // the pale underwing, the trailing half
+    seg(sh, wr, 0.026, rufous, 0.012 * S);                      // the rufous leading edge
+    seg(wr, md, 0.05, under, -0.018 * S);
+    seg(wr, md, 0.022, rufous, 0.01 * S);
+    seg(md, tip, 0.036, dark);                                   // the dark hand, narrowing to a point
+    seg([md[0] + sg * 0.1 * S, md[1] - 0.02 * S, md[2] - 0.02 * S], [tip[0] + sg * 0.04 * S, tip[1] - 0.01 * S, tip[2] - 0.01 * S], 0.014, dark);
   }
 }
 

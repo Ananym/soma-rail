@@ -880,9 +880,10 @@ function hippo(out, x, y0, d, fx, r, mayYawn = false) {
 }
 // A wading bird: a stork (white, black flight feathers) or a flamingo (pink, the neck in an S).
 function wader(out, x, y0, d, fx, r, pink = false) {
-  const F = frame(x, y0, d, fx, 0), col = pink ? jitter(C.flamingo, r, 0.08) : C.white, legH = pink ? 0.78 : 0.62, rl = limb(0.018, d);
+  const F = frame(x, y0, d, fx, 0), col = pink ? jitter(C.flamingo, r, 0.08) : C.white, legH = pink ? 0.78 : 0.62, rl = Math.max(0.018, 0.00035 * d);   // (life-size legs: drawn through magOut, a limb() floor came out pillars)
   for (const dx of [-0.05, 0.07]) strut(out, ...F(dx, legH, 0), ...F(dx + 0.03, 0, 0), rl, pink ? mul3(col, 0.85) : [0.2, 0.17, 0.16], 2, 1, KIND.OTHER);
-  ell(out, ...F(0, legH + 0.14, 0), 0.3, 0.17, 0.14, ...F.dir(1, 0.12, 0), col);
+  ell(out, ...F(0, legH + 0.14, 0), 0.34, 0.18, 0.15, ...F.dir(1, 0.12, 0), col);
+  if (pink) ell(out, ...F(-0.06, legH + 0.2, 0.06), 0.24, 0.09, 0.08, ...F.dir(1, 0.2, 0), mul3(col, 0.82));   // the folded wing, deeper pink
   if (!pink) ell(out, ...F(-0.2, legH + 0.12, 0), 0.2, 0.1, 0.13, ...F.dir(1, 0.3, 0), [0.1, 0.1, 0.11]);
   const feed = r() < 0.4;
   if (pink) poly(out, feed ? [F(0.22, legH + 0.2), F(0.42, legH + 0.3), F(0.5, legH - 0.2), F(0.44, legH - 0.62)] : [F(0.22, legH + 0.2), F(0.38, legH + 0.5), F(0.26, legH + 0.75), F(0.42, legH + 0.86)], limb(0.04, d), limb(0.035, d), col, KIND.OTHER, 1);
@@ -901,24 +902,90 @@ function person(out, x, y0, d, fx, fd, r, o = {}) {
   ell(out, ...F(0.02, 1.66, 0), 0.11, 0.13, 0.11, 0, 1, 0, C.skin);
   if (!o.noStaff) strut(out, ...F(0.3, 0.02, -0.26), ...F(0.24, 2.0, -0.26), limb(0.02, d), [0.4, 0.32, 0.22], 3, 1, KIND.OTHER);
 }
-// A soaring vulture: broad dark wings in a shallow V, pale beneath, a short tail (FLIGHT.SOAR).
-function vulture(out, x, y, d, dir, S) {
-  const z = -d, c = [0.2, 0.15, 0.11], belly = [0.6, 0.54, 0.44], Kd = KIND.OTHER;
-  flyBody(out, x, y, z, 0.3 * S, 0.1 * S, c, Q_ID, Kd, FLIGHT.SOAR);
-  flyBody(out, x + dir * 0.32 * S, y + 0.02 * S, z, 0.09 * S, 0.07 * S, belly, Q_ID, Kd, FLIGHT.SOAR);
-  flyBody(out, x - dir * 0.36 * S, y, z, 0.14 * S, 0.09 * S, c, Q_ID, Kd, FLIGHT.SOAR);
+// How a bird on the wing (span Sp m, its middle at chunk-local x, y and distance d, flying dir along
+// the line) sits in the air, from its own height and distance (no draw from the rng): a heading
+// yaw0 to yaw1 radians off the line either way, a slight bank either way, and its wings' plane
+// turned tau further towards the window than level. From the window, below and well out, a level
+// bird flying along the line is edge on: its wings end on, and the body was all it showed.
+// P(a, e, sg, c): the point a along the heading, e out along wing sg (-1, 1) and c up from the
+// wings' plane (default: up in a V of dh radians), all shares of the span; q lays a splat along
+// the heading, qd(A, B) along the way from A to B.
+function birdPose(x, y, d, dir, Sp, dh, yaw0, yaw1, tau) {
+  const h1 = ((Math.sin(y * 12.9898 + d * 78.233) * 43758.5453) % 1 + 1) % 1, h2 = ((Math.sin(y * 39.346 + d * 11.135) * 24634.6345) % 1 + 1) % 1;
+  const yaw = (yaw0 + (yaw1 - yaw0) * h1) * (h2 < 0.5 ? 1 : -1), bank = (((h1 * 7.31 + h2 * 3.7) % 1) - 0.5) * 0.3;
+  const cb = Math.cos(bank), sb = Math.sin(bank), ct = Math.cos(tau), st = Math.sin(tau);
+  const R = (v) => [v[0], v[1] * ct + v[2] * st, v[2] * ct - v[1] * st];                // (the turn towards the window)
+  const h = [dir * Math.cos(yaw), 0, Math.sin(yaw)];
+  const f = R(h), s = R([-h[2] * cb, sb, h[0] * cb]), u = R([h[2] * sb, cb, -h[0] * sb]);
+  const td = Math.tan(dh), z = -d;
+  const P = (a, e, sg, cc = e * td) => [x + (f[0] * a + s[0] * sg * e + u[0] * cc) * Sp, y + (f[1] * a + s[1] * sg * e + u[1] * cc) * Sp, z + (f[2] * a + s[2] * sg * e + u[2] * cc) * Sp];
+  const qd = (A, B) => { const v = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], l = Math.hypot(...v) || 1; return quatXTo(v[0] / l, v[1] / l, v[2] / l); };
+  return { P, q: quatXTo(f[0], f[1], f[2]), qd };
+}
+// A big bird soaring (FLIGHT.SOAR), drawn in three dimensions like the raptors show's birds: a slim
+// body with its head and tail along the heading, each wing an arm two pieces deep (the lining in
+// front, the flight feathers behind) and a hand ending in splayed dark fingers, held in a shallow V
+// and posed by birdPose. Sp is the span drawn. o: body, lining, wing, tip, head and tail colours;
+// chord (the arm's depth, a share of the span), fingers, dh (the V), sweep (how far the hand is
+// swept back: a kite's angled wing), fork (a forked tail), slim (the body's breadth). The wing
+// pieces carry a lift in proportion to their distance out, which the shader's two slow beats use.
+function soarBird(out, x, y, d, dir, Sp, o) {
+  const Kd = KIND.OTHER, FL = FLIGHT.SOAR, { P, q, qd } = birdPose(x, y, d, dir, Sp, o.dh, 0.95, 1.35, 0.45);
+  const ch = o.chord, sw = o.sweep || 0, bw = o.slim || 0.036;
+  flyBody(out, ...P(-0.02, 0, 1), 0.085 * Sp, bw * Sp, o.body, q, Kd, FL);
+  flyBody(out, ...P(0.15, 0, 1, 0.005), 0.034 * Sp, 0.6 * bw * Sp, o.head, q, Kd, FL);
+  if (o.fork) for (const sg of [-1, 1]) { const A = P(-0.15, 0.004, sg, 0), B = P(-0.36, 0.028, sg, 0); flyBody(out, (A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2, 0.065 * Sp, 0.016 * Sp, o.tail, qd(A, B), Kd, FL); }
+  else flyBody(out, ...P(-0.19, 0, 1), 0.05 * Sp, 0.7 * bw * Sp, o.tail, q, Kd, FL);
+  const wing = (A, B, r, col, eMid) => flyWing(out, ...A, ...B, limb(r * Sp, d), col, 1, (A[1] + B[1]) / 2 - 0.35 * eMid * Sp, Kd, FL);
   for (const sg of [-1, 1]) {
-    const mx = x - dir * 0.02 * S, my = y + 0.14 * S, mz = z + sg * 0.6 * S;
-    flyWing(out, x, y, z + sg * 0.06 * S, mx, my, mz, limb(0.16 * S, d), c, 2, y, Kd, FLIGHT.SOAR);
-    flyWing(out, mx, my, mz, x - dir * 0.08 * S, y + 0.36 * S, z + sg * 1.25 * S, limb(0.13 * S, d), mul3(belly, 0.7), 2, y, Kd, FLIGHT.SOAR);
+    const wa = 0.04 + sw * 0.3;                                                          // the wrist (forward on a kite)
+    wing(P(0.35 * ch, 0.03, sg), P(0.35 * ch + sw * 0.15, 0.14, sg), 0.19 * ch, o.lining, 0.09);
+    wing(P(0.35 * ch + sw * 0.15, 0.13, sg), P(wa, 0.26, sg), 0.18 * ch, o.lining, 0.2);
+    wing(P(-0.55 * ch, 0.05, sg), P(-0.5 * ch + sw * 0.2, 0.26, sg), 0.2 * ch, o.wing, 0.15);
+    wing(P(wa - 0.35 * ch, 0.25, sg), P(-0.05 - sw, 0.39, sg), 0.21 * ch, o.wing, 0.32);
+    for (let k = 0; k < o.fingers; k++) {                                                // the fingers, splayed
+      const g = (k - (o.fingers - 1) / 2) / o.fingers;
+      wing(P(-0.035 - sw + 0.06 * g, 0.37, sg), P(-0.045 - 1.3 * sw + 0.2 * g, 0.5 - 0.05 * Math.abs(g), sg), 0.008, o.tip, 0.44);
+    }
   }
 }
-// A small bird, or a stork, on the wing: body and two wings drawn up.
+// A soaring vulture (white-backed): broad dark wings with pale linings in a shallow V, fingered,
+// a short tail. S is its scale (the span is 2.6 S, as it was).
+function vulture(out, x, y, d, dir, S) {
+  soarBird(out, x, y, d, dir, 2.6 * S, { body: [0.3, 0.24, 0.18], lining: [0.6, 0.54, 0.44], wing: [0.2, 0.15, 0.11], tip: [0.07, 0.06, 0.05], head: [0.5, 0.44, 0.38], tail: [0.16, 0.12, 0.1], chord: 0.17, fingers: 4, dh: 0.1 });
+}
+// A bird on the wing that flaps: a stork in a skein (FLIGHT.STEADY: white, black flight feathers,
+// the neck out with a red bill and red legs trailing) or a small bird in a flock (queleas, BURST).
+// A slim body with head and tail along a heading near the line's (birdPose, 15 to 30 degrees off),
+// each wing an arm and a hand drawn UP (the beat drops each piece 1.7 times its height above the
+// root and brings it back). S is its scale (the span is 1.7 S, as it was).
 function flier(out, x, y, d, dir, S, col, wing, flight) {
-  const z = -d;
-  flyBody(out, x, y, z, 0.3 * S, 0.09 * S, col, Q_ID, KIND.OTHER, flight);
-  if (flight === FLIGHT.STEADY) { flyBody(out, x + dir * 0.42 * S, y + 0.02 * S, z, 0.2 * S, 0.035 * S, col, Q_ID, KIND.OTHER, flight); flyBody(out, x - dir * 0.5 * S, y - 0.02 * S, z, 0.26 * S, 0.025 * S, [0.6, 0.3, 0.26], Q_ID, KIND.OTHER, flight); }
-  for (const sg of [-1, 1]) flyWing(out, x, y, z + sg * 0.05 * S, x - dir * 0.08 * S, y + 0.4 * S, z + sg * 0.75 * S, limb(0.1 * S, d), wing, 2, y, KIND.OTHER, flight);
+  const Sp = 1.7 * S, K = KIND.OTHER, stork = flight === FLIGHT.STEADY;
+  const { P, q } = birdPose(x, y, d, dir, Sp, 0.55, 0.26, 0.52, 0.3);
+  // (each wing piece lifted 0.55 of its distance out above the root, whatever the bank)
+  const piece = (a0, e0, a1, e1, sg, r, c) => { const A = P(a0, e0, sg), B = P(a1, e1, sg); flyWing(out, ...A, ...B, limb(r * Sp, d), c, 1, (A[1] + B[1]) / 2 - 0.55 * (e0 + e1) / 2 * Sp, K, flight); };
+  if (stork) {
+    const red = [0.66, 0.24, 0.18];
+    flyBody(out, ...P(0, 0, 1), 0.085 * Sp, 0.03 * Sp, col, q, K, flight);
+    flyBody(out, ...P(0.17, 0, 1, -0.005), 0.075 * Sp, 0.016 * Sp, col, q, K, flight);       // the neck and head
+    flyBody(out, ...P(0.28, 0, 1, -0.012), 0.035 * Sp, 0.008 * Sp, red, q, K, flight);       // the bill
+    flyBody(out, ...P(-0.14, 0, 1), 0.04 * Sp, 0.02 * Sp, col, q, K, flight);                // the tail
+    flyBody(out, ...P(-0.25, 0, 1, -0.012), 0.07 * Sp, 0.008 * Sp, red, q, K, flight);       // the legs trailing
+    for (const sg of [-1, 1]) {
+      piece(0.035, 0.03, 0.03, 0.25, sg, 0.026, col);                                    // the white arm
+      piece(-0.05, 0.05, -0.05, 0.25, sg, 0.024, wing);                            // black flight feathers behind it
+      piece(-0.01, 0.24, -0.04, 0.42, sg, 0.026, wing);                            // the black hand
+      for (const g of [-0.25, 0.25]) piece(-0.03 + 0.04 * g, 0.4, -0.04 + 0.16 * g, 0.5, sg, 0.007, wing);   // fingers
+    }
+  } else {
+    flyBody(out, ...P(0, 0, 1), 0.12 * Sp, 0.045 * Sp, col, q, K, flight);
+    flyBody(out, ...P(0.2, 0, 1, 0.01), 0.045 * Sp, 0.035 * Sp, col, q, K, flight);           // the head
+    flyBody(out, ...P(-0.24, 0, 1), 0.07 * Sp, 0.022 * Sp, mul3(col, 0.85), q, K, flight);   // the tail
+    for (const sg of [-1, 1]) {
+      piece(0.02, 0.04, -0.01, 0.24, sg, 0.05, wing);                              // the arm
+      piece(-0.01, 0.23, -0.08, 0.48, sg, 0.03, mul3(wing, 0.8));                  // the hand, pointed
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -994,17 +1061,10 @@ function* burnThings(ctx, out, W, dLo, dHi, night) {
     }
   }
 }
-// A black kite quartering the burn: long angled wings, a long tail with a notch (FLIGHT.SOAR).
+// A black kite quartering the burn: long angled wings (the hand swept back from a forward wrist),
+// a long forked tail, a pale head (FLIGHT.SOAR). S is its scale (the span is 2.35 S, as it was).
 function kite(out, x, y, d, dir, S) {
-  const z = -d, c = [0.26, 0.18, 0.11], pale = [0.5, 0.4, 0.28], Kd = KIND.OTHER;
-  flyBody(out, x, y, z, 0.26 * S, 0.085 * S, c, Q_ID, Kd, FLIGHT.SOAR);
-  flyBody(out, x + dir * 0.3 * S, y + 0.015 * S, z, 0.08 * S, 0.06 * S, pale, Q_ID, Kd, FLIGHT.SOAR);
-  for (const sg of [-1, 1]) flyBody(out, x - dir * 0.5 * S, y, z + sg * 0.07 * S, 0.24 * S, 0.035 * S, c, Q_ID, Kd, FLIGHT.SOAR);
-  for (const sg of [-1, 1]) {
-    const mx = x + dir * 0.1 * S, my = y + 0.12 * S, mz = z + sg * 0.5 * S;
-    flyWing(out, x, y, z + sg * 0.05 * S, mx, my, mz, limb(0.13 * S, d), c, 2, y, Kd, FLIGHT.SOAR);
-    flyWing(out, mx, my, mz, x - dir * 0.22 * S, y + 0.24 * S, z + sg * 1.15 * S, limb(0.1 * S, d), pale, 2, y, Kd, FLIGHT.SOAR);
-  }
+  soarBird(out, x, y, d, dir, 2.35 * S, { body: [0.3, 0.2, 0.12], lining: [0.34, 0.24, 0.15], wing: [0.24, 0.17, 0.11], tip: [0.07, 0.06, 0.05], head: [0.56, 0.5, 0.42], tail: [0.34, 0.22, 0.13], chord: 0.11, fingers: 3, dh: 0.05, sweep: 0.05, fork: 1, slim: 0.03 });
 }
 function kites(ctx, out, W, wx, d, r, n) {
   for (let k = 0; k < n; k++) {

@@ -1418,26 +1418,47 @@ function flamingo(out, x, y0, d, fx, fd, rng, o = {}) {
   }
 }
 
-// A vulture: perched, a dark hunched body and a small red head; flying, the long broad wings in a
-// shallow V with the fingered tips.
+// A vulture (a turkey vulture: dark, a small bare red head, silvery flight feathers beneath).
+// Perched: an upright teardrop, shoulders hunched, the folded wings down its back past a short
+// tail, the small red head a little forward. Flying (it hangs still, circling at heading ang): a
+// slim body with the head and a fan of tail along the heading, each wing a broad flat arm (dark
+// lining in front, a silvery band behind) and a hand ending in splayed dark fingers, in a shallow V,
+// the span 2.8 S. Its wings' plane is turned about 25 degrees further towards the window than level:
+// from below and well out, a level bird with its heading along the line is edge on.
 function vulture(out, x, y, d, rng, flying, ang = 0) {
   const S = LIFE, kind = KIND.OTHER, z = -d;
   const body = jitter([0.13, 0.11, 0.1], rng, 0.1), head = [0.56, 0.24, 0.2];
   if (!flying) {
-    ell(out, x, y + 0.3 * S, z, 0.24 * S, 0.3 * S, 0.2 * S, 0.3, 1, 0, body, kind);
-    ell(out, x + 0.12 * S, y + 0.55 * S, z, 0.07 * S, 0.06 * S, 0.06 * S, 1, 0, 0, head, kind);
-    ell(out, x - 0.16 * S, y + 0.08 * S, z, 0.14 * S, 0.04 * S, 0.07 * S, 1, -1, 0, body, kind);
+    const fw = Math.sin(x * 12.9898 + d * 78.233) < 0 ? 1 : -1;                                  // which way it faces (no draw: the rng's sequence stays as it was)
+    ell(out, x, y + 0.26 * S, z, 0.17 * S, 0.14 * S, 0.13 * S, 0.12 * fw, 1, 0, body, kind);        // the lower body, broad
+    ell(out, x + 0.02 * fw * S, y + 0.45 * S, z, 0.12 * S, 0.11 * S, 0.11 * S, 0.3 * fw, 1, 0, mul3(body, 1.15), kind);   // hunched shoulders
+    ell(out, x - 0.05 * fw * S, y + 0.26 * S, z + 0.06 * S, 0.24 * S, 0.06 * S, 0.1 * S, -0.25 * fw, 1, 0, mul3(body, 0.8), kind);   // the folded wing down its back
+    ell(out, x - 0.08 * fw * S, y + 0.03 * S, z, 0.1 * S, 0.035 * S, 0.06 * S, -0.3 * fw, 1, 0, mul3(body, 0.7), kind);     // tail
+    ell(out, x + 0.09 * fw * S, y + 0.55 * S, z, 0.055 * S, 0.045 * S, 0.045 * S, fw, -0.3, 0, head, kind);                   // the bare red head
+    ell(out, x + 0.15 * fw * S, y + 0.53 * S, z, 0.03 * S, 0.015 * S, 0.015 * S, fw, -0.5, 0, [0.72, 0.68, 0.6], kind);        // pale bill
     return;
   }
-  const ca = Math.cos(ang), sa = Math.sin(ang), span = 0.95 * S, rw = limb(0.11 * S, d);
-  ell(out, x, y, z, 0.32 * S, 0.1 * S, 0.11 * S, ca, 0, -sa, body, kind);
-  for (const side of [-1, 1]) {
-    const wx = -sa * side, wz = -ca * side;                  // across the body
-    const tip = [x + wx * span, y + 0.32 * S, z + wz * span];
-    strut(out, x, y + 0.03, z, ...tip, rw, mul3(body, 1.25), 2, 1, kind);
-    strut(out, ...tip, tip[0] + wx * 0.45 * S + ca * 0.1, tip[1] + 0.12 * S, tip[2] + wz * 0.45 * S - sa * 0.1, rw * 0.7, body, 1, 1, kind);
+  const Sp = 2.8 * S, k = 0.6, dh = 0.12, tau = 0.45, ct = Math.cos(tau), st = Math.sin(tau);
+  const R = (v) => [v[0], v[1] * ct + v[2] * st, v[2] * ct - v[1] * st];
+  const f = R([Math.cos(ang), 0, -Math.sin(ang)]), w = R([-Math.sin(ang), 0, -Math.cos(ang)]), u = R([0, 1, 0]);
+  // the point a along the heading, e out along wing side sg, up in the V (shares of the span)
+  const P = (a, e, sg = 1) => [x + (f[0] * a + w[0] * sg * e + u[0] * e * Math.tan(dh)) * Sp, y + (f[1] * a + w[1] * sg * e + u[1] * e * Math.tan(dh)) * Sp, z + (f[2] * a + w[2] * sg * e + u[2] * e * Math.tan(dh)) * Sp];
+  // a flat panel at point c: half-length la along unit vector A, half-width lb along B, thin across
+  const panel = (c, A, la, B, lb, col) => { const q = quatBasis(A[0], A[1], A[2], B[0], B[1], B[2]); out(c[0], c[1], c[2], la * k * Sp, lb * k * Sp, 0.012 * Sp, col[0], col[1], col[2], 1, q[0], q[1], q[2], q[3], kind); };
+  const along = (A, B) => { const v = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  ell(out, ...P(-0.02, 0), 0.09 * k * Sp, 0.035 * k * Sp, 0.035 * k * Sp, ...f, body, kind);
+  ell(out, ...P(0.14, 0), 0.035 * k * Sp, 0.025 * k * Sp, 0.025 * k * Sp, ...f, head, kind);
+  panel(P(-0.2, 0), f, 0.07, u, 0.045, mul3(body, 0.9));                                         // the tail, a fan
+  for (const sg of [-1, 1]) {
+    const sp = along(P(0, 0.05, sg), P(0, 0.3, sg)), sp2 = along(P(0, 0.26, sg), P(-0.03, 0.42, sg));
+    panel(P(0.015, 0.16, sg), sp, 0.13, f, 0.06, body);                             // the arm, its dark lining
+    panel(P(-0.07, 0.16, sg), sp, 0.13, f, 0.035, [0.34, 0.33, 0.32]);                         // the silvery flight feathers
+    panel(P(-0.025, 0.33, sg), sp2, 0.085, f, 0.065, [0.22, 0.21, 0.2]);                       // the hand
+    for (let j = 0; j < 4; j++) {                                                                // the fingers, splayed
+      const g = (j - 1.5) / 4;
+      strut(out, ...P(-0.03 + 0.06 * g, 0.39, sg), ...P(-0.04 + 0.18 * g, 0.5 - 0.04 * Math.abs(g), sg), limb(0.008 * Sp, d), [0.08, 0.07, 0.07], 1, 1, kind);
+    }
   }
-  ell(out, x + ca * 0.32 * S, y + 0.02, z - sa * 0.32 * S, 0.07 * S, 0.06 * S, 0.06 * S, 1, 0, 0, head, kind);
 }
 
 // ---------------------------------------------------------------------------------------------

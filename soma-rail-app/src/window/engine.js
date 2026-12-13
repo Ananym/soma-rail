@@ -340,6 +340,9 @@ export function createEngine({ canvas, params, reducedMotion = false, profile = 
     if (acc >= 0.5) { fps = frames / acc; frames = 0; acc = 0; }
     // "slow" and "fast" are judged against the frame-rate cap when it is below the display's rate
     const slowAt = fpsCap ? Math.max(1 / 45, 1.35 / fpsCap) : 1 / 45, fastAt = fpsCap ? Math.max(1 / 58, 1.05 / fpsCap) : 1 / 58;
+    // (in the demo reel a tunnel's frames are given over to building the next world: they say nothing
+    // about how fast the picture draws, and must not cost it resolution)
+    if (params.reel > 0 && S.tunnel) { /* not judged */ } else
     if (dt > slowAt) { slowFor += dt; fastFor = 0; } else if (dt < fastAt) { fastFor += dt; slowFor = 0; }
     if (slowFor > 2 && resScale > 0.4) { resScale = Math.max(0.4, resScale * 0.85); slowFor = 0; resize(); }
     if (fastFor > 8 && resScale < Math.min(1, params.scale)) { resScale = Math.min(params.scale, resScale / 0.9); fastFor = 0; resize(); }
@@ -485,7 +488,9 @@ uniforms.uFly.value = ((S.travelled % 49152) + 49152) % 49152;
 
     manageChunks();
     const tGen0 = performance.now();
-    const allDone = generate(running ? params.slice : 12);
+    // (inside a tunnel there is little to draw: the world behind the wall gets more of each frame,
+    // and in the demo reel, where the tunnel should be as short as it can be, most of it)
+    const allDone = generate(!running ? 12 : inTunnel ? (params.reel > 0 ? 14 : Math.max(params.slice, 9)) : params.slice);
     const tGen = performance.now() - tGen0;
     lastAllDone = allDone;
     if (allDone && rebuilding) { rebuilding = false; director.worldReady(); }

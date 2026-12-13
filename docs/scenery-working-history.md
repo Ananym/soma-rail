@@ -469,3 +469,39 @@ lump, and to tag more of it to move. Layouts were to stay as they were. What is 
 Seen on the GPU: salt flat mirror, night city, savannah plain, monsoon road, farmland. Everything
 else was judged from CPU stills by the agent that made it; most new movement tags have not been
 seen moving.
+
+## 13 December 2026: a pass over the birds, and the demo reel
+
+The owner: scenery birds "weirdly shaped, like huge bodies in proportion to their wings", and the
+hovering birds of prey unrealistic beside the ambient show's soaring ones. Three agents redrew the
+birds in fourteen sceneries. What they found is worth more than the list of birds:
+
+- **The still preview drew flying birds thinner than the browser.** The shader gives every flying
+  splat a depth equal to its height (`scales.z = scales.y` in sparkPatch.js), so a wing piece is a
+  round tube; the preview left that axis as the tiny lift value, a flat ribbon. A wing pointing at
+  the eye was a hairline in the preview and a fat stroke on the GPU. `biome-preview.mjs` now does as
+  the shader does. Anything judged from it before this date flattered the birds.
+- **A splat's size is a sigma, not a half-length.** A body of "0.42 k" shows about 1.7 k long. Most
+  bodies were as long as the whole span for that reason alone.
+- **A soaring bird flying level along the line shows the train its wings end on**: a stick beside a
+  body. In dunes, salt flat and savannah they now head across the line, banked a little, the wing
+  plane tilted to the window (the shader still carries them along the line: watch for sliding).
+  In alps, pinewood and autumn they face the train, and body pieces must then lie along the body as
+  the eye sees it, not as flat ovals across the wings.
+- Proportions that read: span 2.2 to 2.8 body lengths, body a ninth to a twelfth of the span wide,
+  each wing an arm and a hand ending in a dark tip or splayed fingers, a small head, a visible tail.
+- The same `flier()` helper is now copied into atlantic, estuary, port, fuji, bayou and tropics
+  (kit.js was off limits to parallel agents). It belongs in kit.js.
+- The farmland ambient kites are drawn as red kites (white window in the hand, five black fingers,
+  long forked tail, pale head) and fly nearer and lower (`opt.d`, `opt.k` on the raptors show), since
+  at the show's usual range a kite was a red speck at the top of the frame.
+
+`?reel=8` is a demo reel for recording: every scenery in listed order for that many seconds, a
+highlight show a moment after each appears, and the shortest tunnel the rebuild allows (3 to 4 s
+here; the engine gives the rebuild 14 ms a frame inside a reel's tunnel, and does not count those
+frames against the resolution). `reel=4` through every scenery is also a quick way to smoke-test
+all of them on the GPU for console errors.
+
+app-check's "tuned" case had been failing since the credits panel lost its photo credits (it
+wanted eight items; there are three). Its last line is the last case's, not the run's: read the
+exit code or every PASS/FAIL line.

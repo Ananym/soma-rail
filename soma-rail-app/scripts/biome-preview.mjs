@@ -76,6 +76,7 @@ for (const layer of LAYERS) {
       // (as sparkPatch.js lights tree group g: fract(g / 4 + beatSeq * 0.382) <= 0.4)
       if (BSEQ != null && (cls === 6 || (cls === 15 && ((grp * 0.25 + BSEQ * 0.382) % 1) <= 0.4))) { sx *= 1.42; sy *= 1.42; sz *= 1.42; y += 0.3 * sy; }
       if (TAGS) { const t = cls === 15 ? [[0.95, 0.25, 0.15], [0.95, 0.47, 0.43], [0.95, 0.69, 0.71], [0.95, 0.91, 0.99]][grp] : cls === 13 ? [0.2, 0.2, 0.2] : null; if (t) { r = t[0]; g = t[1]; b = t[2]; } else { r *= 0.3; g *= 0.3; b *= 0.3; } }
+      if (cls === 4 && Math.max(r, g, b) < 0.86) sz = sy;   // (as sparkPatch.js: a flying piece is round across, its thin axis only carried the lift)
       splats.push([x0 + x, y, z, sx, sy, sz, r, g, b, o, qx, qy, qz, qw]);
     };
     const t0 = performance.now();
