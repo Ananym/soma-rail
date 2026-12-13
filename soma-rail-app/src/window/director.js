@@ -224,8 +224,11 @@ export function createDirector({ params, reducedMotion = false }) {
       } else state.queued = next;
       return;
     }
-    const x0 = state.travelled + (REEL ? 28 : TUNNEL_LEAD);
-    const len = REEL ? Math.max(40, state.cruise * 2) : Math.max(180, state.cruise * TUNNEL_MIN_SECONDS);
+    // (the reel's tunnel: most of an ordinary tunnel's time is its own length, not the rebuilding, which
+    // takes about a second; so the mouth comes at once, it is as short as the build lets it be, and the
+    // far portal is kept only just out of sight while the build runs)
+    const x0 = state.travelled + (REEL ? 10 : TUNNEL_LEAD);
+    const len = REEL ? 30 : Math.max(180, state.cruise * TUNNEL_MIN_SECONDS);
     state.tunnel = { x0, x1: x0 + len, phase: 'approach', next, ready: false };
   }
 
@@ -478,7 +481,7 @@ export function createDirector({ params, reducedMotion = false }) {
     fireEvent: (kind, strength = 1) => fireEvent(kind, strength, 'hand'),
 
     // The engine calls this when the world has been rebuilt behind the tunnel wall.
-    worldReady() { if (state.tunnel) state.tunnel.ready = true; },
+    worldReady() { if (state.tunnel) { state.tunnel.ready = true; state.tunnel.readyAt = state.time; } },
 
     update(dt) {
       state.time += dt;
@@ -525,25 +528,29 @@ export function createDirector({ params, reducedMotion = false }) {
       if (REEL && !state.tunnel && !still) {
         reelT += dt;
         if (!reelFired && reelT > 0.7) { reelFired = true; fireEvent('drop', 1, 'hand'); }
-        if (reelT > REEL - 1) {
+        if (reelT > REEL - 0.4) {
           const all = Object.keys(BIOMES).filter((b) => b !== 'placeholder');
           const seed = hashInts(baseSeed, 9173, ++reelN);
           if (all.length) queueTransition({ seed, biome: all[(all.indexOf(state.biome) + 1) % all.length], level: pendingLevel() });
         }
-      } else if (state.tunnel) { reelT = 0; reelFired = false; }
+      } else if (state.tunnel) {
+        if (REEL && params.debug && !state.tunnel.t0) state.tunnel.t0 = state.time;
+        reelT = 0; reelFired = false;
+      }
       const t = state.tunnel;
       if (t) {
         guardAt = state.time;
         if (t.phase === 'approach' && state.travelled > t.x0 + 12) {
-          t.phase = 'inside';
+          t.phase = 'inside'; t.swapAt = state.time;
           swap(t);
         }
         if (t.phase === 'inside') {
           // keep the far portal out of sight until the new world exists
-          if (!t.ready) t.x1 = Math.max(t.x1, state.travelled + 60);
+          if (!t.ready) t.x1 = Math.max(t.x1, state.travelled + (REEL ? 16 : 60));
           else if (state.travelled > t.x1 - 12) t.phase = 'leaving';
         }
         if (t.phase === 'leaving' && state.travelled > t.x1 + 20) {
+          if (t.t0) console.log(`reel tunnel into ${state.biome}: ${(state.time - t.t0).toFixed(1)} s, built in ${((t.readyAt || state.time) - (t.swapAt || t.t0)).toFixed(1)} s`);
           state.tunnel = null;
           if (state.queued) { const q = state.queued; state.queued = null; queueTransition(q); }
         }
