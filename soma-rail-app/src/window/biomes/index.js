@@ -16,6 +16,8 @@
 //             (groves, picked and raised things): less than 1 where so much answers it that the
 //             whole frame heaves (Tuscany takes 0.7). Lights, chorus groups and people are untouched.
 //   lightsOnKick  optional: true puts the lights on the kick (the big pulse) instead of the hats
+//   lightDeep optional 0..1: the lights also flare by blocks on the kick, two in five at a time (the night city)
+//   traffic   optional: what walks or drives about in the scenery on its own way (see ../traffic.js)
 //   midHue    optional 0..1: the mid band (vocals, melody) turns the lights' hue (the night city)
 //   backdrop  optional: one great far thing that stays with the journey instead of scrolling past
 //             (Japan's single Fuji). { share, x0, length, zNear, zFar, pivot, generate(ctx, emit),
@@ -102,7 +104,9 @@ import { autumnBiome } from './autumn.js';
 import { atlanticBiome } from './atlantic.js';
 import { estuaryBiome } from './estuary.js';
 import { bayouBiome } from './bayou.js';
-import { DRAFTS } from './drafts.js';
+import { portBiome } from './port.js';
+import { fjordBiome } from './fjord.js';
+import { savannahBiome } from './savannah.js';
 
 export const BIOMES = {
   downs: downsBiome,
@@ -123,16 +127,11 @@ export const BIOMES = {
   atlantic: atlanticBiome,
   estuary: estuaryBiome,
   bayou: bayouBiome,
+  port: portBiome,
+  fjord: fjordBiome,
+  savannah: savannahBiome,
   placeholder: placeholderBiome,
 };
-
-// Unfinished sceneries (drafts.js) exist only when asked for: ?drafts=1 in the page's address, or
-// DRAFTS=1 in a Node script's environment. Without that nothing can reach them, by name or by chance.
-export const draftsWanted = (() => {
-  if (typeof location !== 'undefined' && location.search) return new URLSearchParams(location.search).get('drafts') === '1';
-  return typeof process !== 'undefined' && !!process.env && process.env.DRAFTS === '1';
-})();
-if (draftsWanted) Object.assign(BIOMES, DRAFTS);
 
 export const DEFAULT_BIOME = 'downs';
 

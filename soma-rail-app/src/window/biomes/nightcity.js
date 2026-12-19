@@ -144,7 +144,8 @@ function withMove(out, move) {
   return m;
 }
 // The beat, for a city of lights (the biome sets lightsOnKick and an empty beatKinds):
-// - every light takes the kick together: the windows, the signs, the city as one;
+// - every light takes the kick: all swell a little together, and two blocks in five, a different lot
+//   each time, flare much brighter (lightDeep: a stretch of plain terraces was all but still without it);
 // - the lamps strung along the streets, the river and the platforms chase (MOVE.CHASE): a wave of
 //   light running along the line at the tempo, which the cross-street columns take as it passes;
 // - trees (street, park and bank) and the tower cranes answer the kick in turns (grove pairs two
@@ -2176,6 +2177,7 @@ export const nightcityBiome = {
   // The beat (see withMove): every light on the kick, and the mid band turning their hue. No kind
   // swells in unison: what answers in turns is tagged (trees and cranes, grove()).
   lightsOnKick: true,
+  lightDeep: 1,   // and by blocks, hard: some of the windows flare on each kick, others on the next
   midHue: 0.6,
   beatKinds: [],
   generators: { trackside, near, mid, far },

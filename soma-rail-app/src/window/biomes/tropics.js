@@ -1821,19 +1821,11 @@ function* seabird(out, x, y, d, r, type, dir) {
   tally(type, x);
   // (each as large as it was drawn before, tip to tip; the bodies were one splat nearly as long as
   // the span, the pelican's 1.4 m thick, under thick round wings: now flier() below)
-  if (type === 'frigate') {
-    const FL = FLIGHT.SOAR;
-    flier(out, x, y, z, dir, SEA_FLY.frigate, FL);
-    // now and then a male, his red throat pouch blown up
-    if (r() < 0.3) flyBody(out, x + dir * 0.32, y - 0.1, z + 0.02, 0.16, 0.12, [0.78, 0.12, 0.08], qd, K, FL);
-  } else if (type === 'heron') flier(out, x, y, z, dir, SEA_FLY.heron, FLIGHT.STEADY);
+  if (type === 'heron') flier(out, x, y, z, dir, SEA_FLY.heron, FLIGHT.STEADY);
   else flier(out, x, y, z, dir, SEA_FLY.pelican, FLIGHT.STEADY);
 }
 // span and len (bill to tail) in metres as drawn.
 const SEA_FLY = {
-  // a magnificent frigatebird: black, long narrow wings crooked at the wrist and swept back, a long
-  // deep fork to the tail, a pale hooked bill
-  frigate: { span: 5.1, len: 2.1, chord: 0.17, sweep: 0.34, tail: 'fork', pose: 'glide', dh: 0.02, m: 0.12, lam: 0.35, bw: 0.12, body: [0.08, 0.08, 0.09], bill: [0.5, 0.48, 0.46], billL: 0.1, wing: [0.08, 0.08, 0.09], hand: [0.06, 0.06, 0.07], tip: [0.05, 0.05, 0.06] },
   // a grey heron: neck drawn back, legs trailing, broad bowed wings with black flight feathers
   heron: { span: 5.1, len: 2.1, chord: 0.34, sweep: 0.12, fingers: 3, tail: 'short', pose: 'up', up: 0.55, neck: 'fold', legs: [0.36, 0.32, 0.24], body: [0.5, 0.52, 0.56], head: [0.72, 0.72, 0.72], bill: [0.7, 0.58, 0.2], billL: 0.12, wing: [0.44, 0.46, 0.5], hand: [0.28, 0.29, 0.32], tip: [0.1, 0.1, 0.11], broad: 1 },
   // a brown pelican: a heavy body, the head back on the shoulders and the long bill along the neck,
@@ -2072,25 +2064,6 @@ function turtle(out, x, y0, d, r, shore) {
   for (const sg of [-1, 1]) ell(out, x + dir * 0.25 * S, y0 + 0.05 * S, z + sg * 0.4 * S, 0.28 * S, 0.03 * S, 0.1 * S, dir, 0, sg * 0.6, mul3(c, 0.8), K, F);
   // the track down to the water: a darker furrow on the sand
   for (let dd = d + 1.2; dd < shore; dd += 0.9) out(x + (r() - 0.5) * 0.3, y0 + 0.03, -dd, 0.5, 0.02, 0.4, 0.62, 0.58, 0.48, 0.8, 0, 0, 0, 1, KIND.GROUND);
-}
-// A dolphin's back breaking the surface: a dark grey arc with the fin standing up, and the
-// white of the water it breaks. Twice life size. MOVE.FLASH.
-function dolphin(out, x, d, r, dir) {
-  const K = KIND.OTHER, S = 2, z = -d, c = [0.22, 0.26, 0.3], up = 0.3 + 0.3 * r();
-  for (let k = 0; k < 4; k++) {
-    const u = (k - 1.5) / 1.5, h = up * (1 - u * u);
-    ell(out, x + dir * u * 0.9 * S, SEA + h * S - 0.05, z, 0.32 * S, 0.12 * S, 0.14 * S, dir, -u * 0.6, 0, mul3(c, 1 - 0.12 * k), K, F);
-  }
-  ell(out, x - dir * 0.05 * S, SEA + (up + 0.18) * S, z, 0.1 * S, 0.16 * S, 0.02 * S, -dir, 1.4, 0, mul3(c, 0.8), K, F);   // the fin, raked back
-  for (const sg of [-1, 1]) out(x + sg * 1.1 * S, SEA + 0.06, z, 0.5 * S, 0.06, 0.25 * S, 0.78, 0.8, 0.8, 0.9, 0, 0, 0, 1, KIND.GROUND);
-}
-// A flying fish gliding a metre over the lagoon on stiff silver fins (FLIGHT.SOAR: held, not
-// beaten). Three times life size.
-function flyingFish(out, x, y, d, dir) {
-  const K = KIND.OTHER, S = 3, z = -d, FL = FLIGHT.SOAR, c = [0.5, 0.6, 0.72];
-  flyBody(out, x, y, z, 0.13 * S, limb(0.025 * S, d), [0.2, 0.32, 0.5], Q_ID, K, FL);
-  for (const sg of [-1, 1]) flyWing(out, x + dir * 0.02 * S, y, z, x - dir * 0.05 * S, y + 0.01, z + sg * 0.14 * S, limb(0.04 * S, d), c, 1, y, K, FL);
-  flyBody(out, x - dir * 0.15 * S, y - 0.01, z, 0.04 * S, limb(0.03 * S, d), c, quatRoll(0.5), K, FL);
 }
 // A dog: a fisherman's yellow or black village dog, standing or trotting. Twice life size; FLASH.
 function dog(out, x, y0, d, r) {
@@ -2541,8 +2514,7 @@ function* beachLife(ctx, out, W, X, dLo, dHi, night) {
     if (xv(X, 'coast', cw) < 0.5) continue;
     const sd = xv(X, 'shore', cw), u = r();
     if (u < 0.4) {
-      const n = 1 + Math.floor(r() * 3);
-      for (let k = 0; k < n; k++) { const d = 55 + 60 * r(), bx = x + (r() - 0.5) * 14, by = Math.min(20 + 30 * r(), 2 + 0.38 * d); if (d >= dLo && d < dHi) yield* seabird(out, bx, by, d, r, 'frigate', fc.dir); }
+      // (frigatebirds were drawn here: they are events.js BIRDS now)
     } else if (u < 0.85) {
       const n = 3 + Math.floor(r() * 4), d = Math.min(76, Math.max(40, sd + 5) + 30 * r()), y = SEA + 3 + 3 * r();
       // a line astern, the leader in front
@@ -2588,29 +2560,6 @@ function* beachLife(ctx, out, W, X, dLo, dHi, night) {
       const td = sd - 6 - 6 * r();
       if (td >= dLo && td < dHi && td > 30) { turtle(out, x, W.H(wx, td) - 0.05, td, r, sd); tally('turtle', x); }
     }
-  }
-  // in the lagoon: dolphins' backs breaking the water, flying fish skimming it
-  for (const { i, wx0 } of cellsAround(ctx, 160, 20)) {
-    const r = makeRng(hashInts(W.ws, 418, i));
-    const wx = wx0 + 160 * r(), x = wx - ctx.x0;
-    if (x < -20 || x > ctx.length + 20) continue;
-    const cw = Math.min(ctx.x0 + ctx.length, Math.max(ctx.x0, wx));
-    if (xv(X, 'coast', cw) < 0.6) continue;
-    const sd = xv(X, 'shore', cw), rf = xv(X, 'reef', cw), u = r();
-    if (u < 0.4) {
-      const n = 2 + Math.floor(r() * 3), d0 = sd + 25 + (Math.min(rf - 30, 260) - sd - 25) * r(), dir = r() < 0.5 ? -1 : 1;
-      for (let k = 0; k < n; k++) {
-        const bx = x + dir * k * (3 + 2 * r()), bd = d0 + (r() - 0.5) * 6;
-        if (bd >= dLo && bd < dHi && bd < rf - 20) { dolphin(out, bx, bd, r, dir); tally('dolphin', bx); }
-      }
-    } else if (u < 0.7 && sd < 95) {
-      const fc = flightCell(wx), fx = fc.wx - ctx.x0, n = 3 + Math.floor(r() * 4), d0 = Math.max(sd + 6, 32) + 12 * r();
-      for (let k = 0; k < n; k++) {
-        const bd = Math.min(112, d0 + (r() - 0.5) * 8), by = SEA + 0.4 + 0.9 * r(), bx = fx + (r() - 0.5) * 12;
-        if (bd >= dLo && bd < dHi) { flyingFish(out, bx, by, bd, fc.dir); tally('flying fish', bx); }
-      }
-    }
-    if (out.due()) yield;
   }
 }
 // Jetties, piers and beach bars; lighthouses on the points.

@@ -37,6 +37,7 @@ export const PATCH_UNIFORMS = () => ({
   uFly: { value: 0 },               // metres travelled, wrapped at 2048 flight cells of 24 m
   uMoveDebug: { value: 0 },         // 1 paints each motion class a flat colour, to check the tagging
   uLightBig: { value: 0 },          // 0..1: lights take the big pulse (the kick) instead of the small one (a biome's lightsOnKick)
+  uLightDeep: { value: 0 },         // 0..1: the lights answer the kick by groups, in size and brightness (a biome's lightDeep)
   uMidHue: { value: 0 },            // 0..1: how far the mid band turns the lights' hue (a biome's midHue); 0 leaves them be
 });
 
@@ -54,6 +55,7 @@ uniform float uDissolve;
 uniform float uBreath;
 uniform float uBeat;
 uniform float uBeatSeq;
+uniform float uLightDeep;
 uniform float uBeatBig;
 uniform float uBeatSmall;
 uniform float uMid;
@@ -415,6 +417,15 @@ uniform float uMidHue;`,
     // (lights take the small pulse, the hats and snares; a biome whose lights are its scenery may put
     // them on the kick instead: lightsOnKick)
     float lightPulse = mix(uBeatSmall, uBeatBig, uLightBig);
+    // lightDeep (the night city): all the lights of a scene swelling a little together is hardly seen.
+    // There the lights rest a little lower, and on each kick two fifths of them, a block of windows here
+    // and a floor or a street's lamps there (by place: 24 m of line, 5 m of height, 40 m of depth),
+    // flare: half as large again and twice as bright, other blocks on the next.
+    float deep = 0.0;
+    if (uLightDeep > 0.0 && isLight > 0.0) {
+        vec3 block = vec3(mod(floor((center.x + uFly) / 24.0 + 0.5), 2048.0), floor(center.y / 5.0), floor(-center.z / 40.0));
+        deep = step(fract(fract(sin(dot(block, vec3(12.9898, 4.1414, 7.233))) * 43758.5453) + uBeatSeq * 0.382), 0.4) * isLight * uLightDeep;
+    }
     float picked = (!mvHi && mv == 6) ? 1.0 : 0.0;
     float flashed = (mvHi && mv <= 1) ? 1.0 - isLight : 0.0;
     // A chorus (class 11: see kit.js chorus()): the splat belongs to one of eight groups, carried in
@@ -435,10 +446,10 @@ uniform float uMidHue;`,
     // third of a metre, and lights up: by half as much again where it is dark, a seventh where
     // it is already bright, so a dark spruce shows it and a scarlet maple does not bleach.
     float grove = (mvHi && mv == 7) ? step(fract(float((mvA >> 1) & 3) * 0.25 + uBeatSeq * 0.382), 0.4) * (1.0 - isLight) : 0.0;
-    scales *= (1.0 + uBreath + uBeatBig * (0.1 * raised + 0.42 * picked * (1.0 - isLight) + 0.42 * grove) + lightPulse * 0.32 * isLight + uBeatSmall * 0.55 * chorus) * chaseSz;
+    scales *= (1.0 + uBreath + uBeatBig * (0.1 * raised + 0.42 * picked * (1.0 - isLight) + 0.42 * grove) + lightPulse * (0.32 * isLight + 0.45 * deep) + uBeatSmall * 0.55 * chorus) * chaseSz;
     center.y += 0.3 * scales.y * (uBeatBig * (picked * (1.0 - isLight) + grove) + uBeatSmall * chorus) + 0.32 * uBeatBig * grove;
     float groveGlow = grove * mix(0.5, 0.14, smoothstep(0.1, 0.7, max(rgba.r, max(rgba.g, rgba.b))));
-    float shimmer = (1.0 + uBeatBig * (0.1 * picked * (1.0 - isLight) + groveGlow) + uBeat * 0.42 * flashed + uBeatSmall * 0.22 * chorus) * chaseLvl * lamplit;
+    float shimmer = (1.0 + uBeatBig * (0.1 * picked * (1.0 - isLight) + groveGlow) + uBeat * 0.42 * flashed + uBeatSmall * 0.22 * chorus) * (1.0 - 0.22 * isLight * uLightDeep + 1.1 * lightPulse * deep) * chaseLvl * lamplit;
     if (uSparkle > 0.0) {
         float tw = fract(sin(float(splatIndex) * 12.9898 + floor(uClock * 9.0) * 78.233) * 43758.5453);
         shimmer *= 1.0 + uSparkle * (tw - 0.5) * (0.2 * max(raised, max(picked, max(flashed, max(chorus, grove)))) + 0.6 * isLight);

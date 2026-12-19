@@ -1,11 +1,13 @@
 // The shows: what the music sets off on screen (CONTRACT: director state.event), and the small
 // things that come and go between times. Each show is a short piece of engine-owned splats (or a
 // sky effect), made when it starts and disposed when it is over, so nothing is spent between shows.
-// There are two tiers, and one show of each may run at once:
+// There are three tiers, and one show of each may run at once:
 //   highlights  set off by a drop (a high point of the music): exciting, and driven hard by the
 //               music while they run. A breakdown brings one of a scenery's calmer set pieces.
 //   ambients    on their own clock, one a while after the last: small, far or brief things that keep
 //               the scene alive, only lightly musical.
+//   birds       a scenery's big birds, gliding (the BIRDS table), on a clock of their own.
+// (What walks or drives about in a scenery is no show: see traffic.js, which is run from here.)
 // Which shows a scenery has in each tier, and at what hours, is the EVENTS table near the end of
 // this file: every scenery has its own. The shows in ./shows (one file each) are: lasers, jets,
 // murmuration, avalanche, breach (whales, dolphins), contrail, helicopter, satellite, rainbow,
@@ -19,10 +21,8 @@
 //   lanterns   a couple of hundred sky lanterns let go together
 //   kites      a festival of kites
 //   flurry     petals, leaves, a snow squall or butterflies carried past the glass (by style; and,
-//              quieter, dragonflies, thistledown, spindrift or sea spray)
+//              quieter, dragonflies)
 //   fireflies  a meadow of them beside the line (style sync: flashing together on the beat)
-//   herd       horses, vicunas, gazelles, reindeer, mustangs or camels at the gallop beside the
-//              train, or deer bounding (by style)
 //   skein      geese, cranes, swans or pelicans in a V
 // Most take opt.n, a count, for a small version of themselves as an ambient show.
 //   lightning  strikes in the distance that light the land
@@ -50,20 +50,22 @@ import * as rider from './shows/rider.js';
 import * as caravan from './shows/caravan.js';
 import * as dustdevil from './shows/dustdevil.js';
 import * as raptors from './shows/raptors.js';
-import { GAITS, stride, foot, bones } from './shows/gait.js';
+import { AIRLINER, drawPlane } from './shows/plane.js';
+import { createTraffic } from './traffic.js';
 
 const SHOW_MODULES_NAMES = ['lasers', 'jets', 'murmuration', 'avalanche', 'breach', 'contrail', 'helicopter', 'satellite', 'rainbow', 'blimp', 'rider', 'caravan', 'dustdevil', 'raptors'];
-export const SHOWS = ['train', 'flock', 'fireworks', 'meteors', 'balloons', 'lanterns', 'kites', 'flurry', 'fireflies', 'herd', 'skein', 'lightning', 'aurora', 'drones', 'aircraft', 'sandstorm', ...SHOW_MODULES_NAMES];
+export const SHOWS = ['train', 'flock', 'fireworks', 'meteors', 'balloons', 'lanterns', 'kites', 'flurry', 'fireflies', 'skein', 'lightning', 'aurora', 'drones', 'aircraft', 'sandstorm', ...SHOW_MODULES_NAMES];
 const SHOW_MODULES = [lasers, jets, murmuration, avalanche, breach, contrail, helicopter, satellite, rainbow, blimp, rider, caravan, dustdevil, raptors];                // the shows kept in ./shows, each { name, make }
 const AMBIENT_FIRST = [10, 25], AMBIENT_GAP = [18, 40];   // seconds: into a scenery before its first ambient show, and from one's end to the next
 const SOLID = 10;                       // kit.js MOVE.SOLID
 const SHARP = 10 | 16;                  // SOLID, and spared most of the world's motion blur (sparkPatch.js): for what keeps pace with the train
 // The birds of a flock, by scenery: colours (a bird takes one), size, wing beats a second. Rooks elsewhere.
 const EGRETS = { cols: [[0.8, 0.8, 0.77]], mag: 1.6, hz: 2.2 };
+const FLAMINGOS = { cols: [[0.8, 0.45, 0.45], [0.8, 0.56, 0.55], [0.78, 0.36, 0.4]], mag: 1.9, hz: 2.2 };
 const FLOCKS = {
-  karst: EGRETS, monsoon: EGRETS, fuji: EGRETS, bayou: EGRETS,
+  karst: EGRETS, monsoon: EGRETS, fuji: EGRETS, bayou: EGRETS, savannah: EGRETS,
   atlantic: { cols: [[0.8, 0.8, 0.78], [0.72, 0.73, 0.75]], mag: 1.6, hz: 2.4 },                                     // gulls
-  saltflat: { cols: [[0.8, 0.45, 0.45], [0.8, 0.56, 0.55], [0.78, 0.36, 0.4]], mag: 1.9, hz: 2.2 },                 // flamingos
+  saltflat: FLAMINGOS, flamingos: FLAMINGOS,
   tropics: { cols: [[0.1, 0.6, 0.2], [0.8, 0.12, 0.08], [0.1, 0.3, 0.75], [0.8, 0.7, 0.1], [0.1, 0.6, 0.2]], mag: 1.7, hz: 3.6 },   // parrots
   _: { cols: [[0.05, 0.05, 0.06]], mag: 1.5, hz: 3.2 },
 };
@@ -72,13 +74,14 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
   const S = director.state;
   const tmp = { c: new THREE.Vector3(), s: new THREE.Vector3(), q: new THREE.Quaternion(), col: new THREE.Color() };
   const AXIS_Z = new THREE.Vector3(0, 0, 1);
-  // Two shows may run at once, one of each tier: a highlight (set off by the music's events) and an
-  // ambient one (on its own time). Each: { kind, opt, t, direct, moved, from, obj }
-  const TIERS = ['high', 'amb'], slots = { high: null, amb: null };
+  // Three shows may run at once, one of each tier: a highlight (set off by the music's events), an
+  // ambient one (on its own time) and the scenery's big birds (on theirs: see BIRDS). Each: { kind, opt, t, direct, moved, from, obj }
+  const TIERS = ['high', 'amb', 'bird'], slots = { high: null, amb: null, bird: null };
   let lastSeq = S.event ? S.event.seq : 0, lastFire = '', pending = '', fired = 0;
   let landFor = {};                     // the terrain as the scenery draws it, made once per scenery (see update)
   let ambDue = -1, ambCount = 0;       // S.time the next ambient show is due at (-1: not yet set)
-  const lastKeys = { high: [], amb: [] };   // the shows lately run in each tier, newest last (see choose)
+  let birdDue = -1, birdCount = 0;      // ... and the next birds
+  const lastKeys = { high: [], amb: [], bird: [] };   // the shows lately run in each tier, newest last (see choose)
 
   // ---- splat helpers ---------------------------------------------------------------------------
   // push(packed, x, y, z, sx, sy, sz, r, g, b, a, rotZ): one splat, tagged SOLID.
@@ -94,6 +97,11 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
     if (rotZ) tmp.q.setFromAxisAngle(AXIS_Z, rotZ); else tmp.q.set(0, 0, 0, 1);
     packed.setSplat(i, tmp.c, tmp.s, tmp.q, a, tmp.col);
     view.packedArray = packed.packedArray; view.numSplats = i + 1; tagLast(view, cls);
+  }
+  // pushQ(...): as push, turned any way (a quaternion).
+  function pushQ(packed, x, y, z, sx, sy, sz, r, g, b, a, qx, qy, qz, qw, cls = SOLID) {
+    tmp.c.set(x, y, z); tmp.s.set(sx, sy, sz); tmp.col.setRGB(r, g, b); tmp.q.set(qx, qy, qz, qw);
+    packed.pushSplat(tmp.c, tmp.s, tmp.q, a, tmp.col); tagLast(packed, cls);
   }
   // A hidden splat sits behind the eye, where the renderer drops it.
   const hide = (packed, i) => set(packed, i, 0, 0, 100, 0.01, 0.01, 0.01, 0, 0, 0, 0);
@@ -269,7 +277,7 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
   // On each kick a ripple runs through the flock from one side to the other: each bird lifts, its
   // wings flick up and its underside catches the light. opt.n: a covey of a few birds instead.
   function makeFlock(rng, ctx, strength, opt = {}) {
-    const F = FLOCKS[ctx.biome.name] || FLOCKS._;
+    const F = FLOCKS[opt.style] || FLOCKS[ctx.biome.name] || FLOCKS._;
     const n = opt.n ? Math.max(1, Math.round(opt.n)) : Math.round(55 + 45 * Math.min(1, strength) * (0.5 + 0.5 * rng()));
     const sc = Math.sqrt(Math.min(1, n / 70));                  // a covey keeps close, on the ground and in the air
     const d0 = 60 + 50 * rng();
@@ -713,26 +721,24 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
     petals: { n: 150, cols: [[0.8, 0.6, 0.66], [0.8, 0.7, 0.74], [0.78, 0.52, 0.6], [0.8, 0.78, 0.76]], size: [0.05, 0.09], v: [5, 11], fall: 0.5, spin: 5, near: 3, far: 40, top: 7, dur: 14 },
     leaves: { n: 280, cols: [[0.75, 0.3, 0.06], [0.7, 0.14, 0.05], [0.78, 0.6, 0.1], [0.45, 0.24, 0.08], [0.8, 0.45, 0.1]], size: [0.07, 0.13], v: [6, 14], fall: 0.9, spin: 7, near: 3, far: 45, top: 8, dur: 14 },
     snow: { n: 560, cols: [[0.8, 0.8, 0.8], [0.76, 0.78, 0.8]], size: [0.04, 0.08], v: [9, 18], fall: 1.6, spin: 0, near: 2.6, far: 60, top: 10, dur: 17, round: true },
-    butterflies: { n: 80, cols: [[0.12, 0.4, 0.8], [0.8, 0.45, 0.05], [0.8, 0.72, 0.1], [0.8, 0.8, 0.78], [0.75, 0.2, 0.3]], size: [0.1, 0.17], v: [2.5, 6], fall: 0, spin: 0, near: 4, far: 30, top: 5.5, dur: 15, flap: true },
+    // (a handful, each a butterfly with four wings. They were eighty single round splats, and flooded the window with coloured blotches)
+    butterflies: { n: 8, cols: [[0.2, 0.42, 0.74], [0.78, 0.42, 0.08], [0.78, 0.68, 0.2], [0.8, 0.79, 0.74], [0.62, 0.2, 0.1]], size: [0.05, 0.07], v: [0.5, 1.6], fall: 0, spin: 0, near: 5, far: 15, low: 0.9, top: 3.4, wob: 0.22, dur: 22, flap: true },
     // (the quiet ones, for ambient shows) dragonflies over wet country, hovering and darting on the
-    // beat; thistledown floating; spindrift, fine snow blown along just above the ground; sea spray
+    // beat (thistledown, spindrift and sea spray were here too: round white splats, nobody could tell what they were)
     dragonflies: { n: 32, cols: [[0.12, 0.32, 0.72], [0.15, 0.5, 0.32], [0.72, 0.14, 0.08], [0.7, 0.45, 0.1], [0.1, 0.45, 0.6]], size: [0.03, 0.042], v: [0.6, 2], fall: 0, spin: 0, near: 2.8, far: 14, low: 0.4, top: 2.3, wob: 0.12, dur: 20, dart: true },
-    thistledown: { n: 70, cols: [[0.8, 0.8, 0.78], [0.78, 0.78, 0.74], [0.8, 0.79, 0.72]], size: [0.025, 0.045], v: [2, 5], fall: -0.12, spin: 0, near: 3, far: 22, top: 6, dur: 18, round: true, alpha: 0.75 },
-    spindrift: { n: 240, cols: [[0.8, 0.8, 0.8], [0.77, 0.78, 0.8]], size: [0.02, 0.035], v: [12, 22], fall: 0, spin: 0, near: 2.6, far: 30, low: 0.05, top: 1.0, wob: 0.1, dur: 14, round: true, streak: 3.5, alpha: 0.7, ground: true },
-    spray: { n: 200, cols: [[0.8, 0.8, 0.8], [0.74, 0.77, 0.78], [0.8, 0.8, 0.78]], size: [0.018, 0.05], v: [13, 24], fall: 1.1, spin: 0, near: 3, far: 24, top: 4.5, dur: 9, round: true, streak: 2.6, alpha: 0.55, gusts: true },
   };
   // Each kick is a gust: the pieces are carried on a little faster for a moment and more of them are
   // let through (some are held back between kicks). The dragonflies dart on the beat instead: each
   // hovers, then darts to a new place on one of its own beats (every second to fourth). opt.n: the count.
   function makeFlurry(rng, ctx, strength, opt = {}) {
     const F = FLURRY[opt.style] || FLURRY.petals, n = opt.n > 0 ? Math.max(1, Math.round(opt.n)) : Math.round(F.n * (0.7 + 0.3 * Math.min(1, strength)));
-    const per = F.dart ? 3 : 1, low = F.low ?? 0.3, span = F.top - low, wob = F.wob ?? 0.35, G = beatGrid(0.5);
+    const per = F.dart ? 3 : F.flap ? 5 : 1, low = F.low ?? 0.3, span = F.top - low, wob = F.wob ?? 0.35, G = beatGrid(0.5);
     const list = [];
     for (let i = 0; i < n; i++) {
       const d = F.near + (F.far - F.near) * rng() * rng();        // most of them close to the glass
       list.push({
         d, u: rng(), y: low + span * rng(), v: F.v[0] + (F.v[1] - F.v[0]) * rng(), s: (F.size[0] + (F.size[1] - F.size[0]) * rng()) * (1 + d / 28), c: pick(rng, F.cols), ph: rng() * 6.283, gate: rng(),
-        gk: 0.6 + 0.8 * rng(), gp: Math.floor(3 * rng()) * 2.1, g: F.ground ? ctx.terrain.height(S.travelled, d) : 0,
+        gk: 0.6 + 0.8 * rng(),
         every: (G.step < 0.4 ? 2 : 1) * (2 + Math.floor(3 * rng())), off: Math.floor(4 * rng()),
       });
     }
@@ -746,10 +752,10 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
       const env = smooth01(t / 2.5) * smooth01((F.dur - t) / 3), thr = env * (F.dart ? 1 : 0.72 + 0.45 * kick);
       list.forEach((o, k) => {
         const i = k * per;
-        if (o.gate > thr * (F.gusts ? smooth01(0.5 + 1.2 * Math.sin(1.1 * t + o.gp)) : 1)) { for (let j = 0; j < per; j++) hide(B.packed, i + j); return; }
+        if (o.gate > thr) { for (let j = 0; j < per; j++) hide(B.packed, i + j); return; }
         const W = ctx.tanHalfH * o.d * 1.12 + 1;
         const x = W * (1 - 2 * fract(o.u + (o.v * t + o.gk * gust) / (2 * W)));
-        const y = o.g + low + (((o.y - low - F.fall * t) % span) + span) % span + wob * Math.sin(1.7 * t + o.ph) * (F.flap ? 2 : 1) + 0.12 * o.gk * kick;
+        const y = low + (((o.y - low - F.fall * t) % span) + span) % span + wob * Math.sin(1.7 * t + o.ph) + 0.12 * o.gk * kick;
         if (F.dart) {
           // a hover point near its home for each dart; it darts there in a sixth of a second
           const q = (bt + o.off) / o.every, m = Math.floor(q), since = (q - m) * o.every * G.step;
@@ -763,11 +769,25 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
           set(B.packed, i + 2, X + dir * len * 0.35, Y + len * 0.24, -o.d, len * 0.75, len * 0.26, 0.02, 0.78, 0.8, 0.8, 0.2 + 0.16 * shim, rot, SHARP);   // the wings, a shimmer above it
           return;
         }
+        if (F.flap) {
+          // a butterfly, its wings opening and closing (a few beats, then held open for a moment) as it
+          // bobs along: a fore and a hind wing each side of a thin dark body, seen from behind and above
+          const q = t * (0.5 + 0.2 * o.gk) + o.ph, rest = smooth01((Math.sin(q) - 0.45) / 0.3), open = 0.22 + 0.78 * (rest + (1 - rest) * Math.abs(Math.sin((8 + 2 * o.gk) * t + o.ph)));
+          const X = x + 0.3 * Math.sin(0.9 * t + 2 * o.ph), Y = y + 0.14 * Math.sin(3.1 * t + o.ph) + 0.06 * (1 - open), tilt = 0.35 * Math.sin(1.3 * t + o.ph), ct = Math.cos(tilt), st = Math.sin(tilt), s = o.s;
+          let j = i;
+          const bit = (dx, dy, sx, sy, rot, k) => set(B.packed, j++, X + dx * ct - dy * st, Y + dx * st + dy * ct, -o.d, sx, sy, 0.01, o.c[0] * k, o.c[1] * k, o.c[2] * k, 1, rot + tilt, SHARP);
+          for (const sd of [-1, 1]) {
+            bit(sd * 0.95 * s * open, 0.42 * s, Math.max(0.2, open) * 0.72 * s, 0.42 * s, sd * 0.5 * open, 1);
+            bit(sd * 0.7 * s * open, -0.5 * s, Math.max(0.2, open) * 0.5 * s, 0.38 * s, -sd * 0.6 * open, 0.78);
+          }
+          bit(0, 0, 0.1 * s, 0.6 * s, 0, 0.12);
+          return;
+        }
         const turn = F.spin ? Math.abs(Math.cos(F.spin * 0.5 * t + o.ph + 0.5 * o.gk * gust)) : 1;
-        const sy = F.round ? o.s : F.flap ? o.s * (0.2 + 0.8 * Math.abs(Math.sin(9 * t + o.ph))) : o.s * 0.55 * (0.35 + 0.65 * turn);
-        const sx = F.flap ? o.s * 0.6 : F.streak ? o.s * F.streak * (1 + 0.6 * kick) : o.s;
-        const rot = F.spin ? F.spin * 0.3 * t + o.ph : F.streak ? Math.atan(F.fall / o.v) : 0;
-        set(B.packed, i, x, y, -o.d, sx, sy, 0.02, o.c[0], o.c[1], o.c[2], F.alpha ?? 1, rot, SHARP);
+        const sy = F.round ? o.s : o.s * 0.55 * (0.35 + 0.65 * turn);
+        const sx = o.s;
+        const rot = F.spin ? F.spin * 0.3 * t + o.ph : 0;
+        set(B.packed, i, x, y, -o.d, sx, sy, 0.02, o.c[0], o.c[1], o.c[2], 1, rot, SHARP);
       });
       touched(B.mesh, B.packed);
       return t < F.dur;
@@ -810,102 +830,8 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
     });
   }
 
-  // 10. A herd at the gallop beside the train, going its way a little slower than it, so the train
-  // draws past them over twenty seconds. Larger than life and SHARP (they barely move in the
-  // window). Each is a body, neck, head, tail and four legs of two bones each, moved by a gait
-  // (shows/gait.js): each foot is planted and carried back under the body at the ground's speed,
-  // then lifted and swung forward, the far pair darker and behind.
-  // hz: strides a second at the gallop (locked to the beat where there is a tempo: see perBeat).
-  // bound: leaps rather than gallops (deer); run: its gallop, where not a horse's (the hinds
-  // together, then stretched out in the air: gazelles, vicunas); leg: legs that long; hump, pace
-  // (both legs of a side together): a camel, which paces rather than gallops.
-  const HERDS = {
-    horses: { cols: [[0.2, 0.12, 0.08], [0.1, 0.08, 0.07], [0.42, 0.36, 0.3], [0.27, 0.15, 0.09], [0.6, 0.58, 0.55]], s: 1.7, neck: 0.75, tail: 1, hz: 2.15 },
-    vicunas: { cols: [[0.62, 0.42, 0.22], [0.66, 0.48, 0.27]], s: 1.5, neck: 1.15, belly: [0.78, 0.74, 0.66], hz: 2.15, run: 'rotary' },
-    gazelles: { cols: [[0.66, 0.48, 0.28], [0.6, 0.42, 0.24]], s: 1.4, neck: 0.8, belly: [0.8, 0.78, 0.72], hz: 2.15, run: 'rotary' },
-    reindeer: { cols: [[0.36, 0.3, 0.26], [0.45, 0.4, 0.36], [0.3, 0.25, 0.22]], s: 1.7, neck: 0.7, belly: [0.7, 0.7, 0.68], antler: 1, hz: 2.15 },
-    deer: { cols: [[0.46, 0.3, 0.17], [0.5, 0.34, 0.2], [0.42, 0.27, 0.16]], s: 1.3, neck: 0.85, belly: [0.72, 0.66, 0.58], hz: 1.6, bound: 1, slow: 0.7 },
-    mustangs: { cols: [[0.55, 0.4, 0.24], [0.33, 0.19, 0.1], [0.66, 0.6, 0.52], [0.12, 0.09, 0.07], [0.5, 0.28, 0.14]], s: 1.6, neck: 0.75, tail: 1, hz: 2.15, dust: [0.8, 0.66, 0.5] },
-    camels: { cols: [[0.5, 0.36, 0.22], [0.44, 0.31, 0.19], [0.56, 0.42, 0.27]], s: 1.5, neck: 1, hump: 1, tail: 1, leg: 1.45, hz: 1.6, pace: 1, slow: 0.8, dust: [0.74, 0.6, 0.42] },
-  };
-  // Where there is a tempo the gallop (or the bound) keeps it, the herd roughly together, so the
-  // hooves come down on the beat; and each kick throws up dust behind them. opt.n: two to four.
-  function makeHerd(rng, ctx, strength, opt = {}) {
-    const K = HERDS[opt.style] || HERDS.horses, few = opt.n > 0, n = few ? Math.max(1, Math.round(opt.n)) : Math.round(9 + 9 * Math.min(1, strength) * rng()), per = 18, from = S.travelled;
-    const v0 = Math.max(9, Math.min(24, 0.8 * S.speed)) * (K.slow || 1), d0 = 30 + 14 * rng(), G = beatGrid(1 / K.hz), r = G.len ? perBeat(G, K.hz) : 1;
-    const pal = ctx.biome.palette || {}, gc = K.dust || pal.ground || [0.55, 0.48, 0.36], dust = gc.map((v, j) => Math.min(0.8, 0.5 * v + 0.5 * [0.75, 0.68, 0.55][j] + (K.dust ? 0 : 0.05)));
-    const list = [];
-    for (let i = 0; i < n; i++) {
-      const d = d0 + (few ? 14 : 34) * rng();
-      list.push({ d, x: ctx.tanHalfH * d + 6 + Math.min(70, 14 * n) * rng(), v: v0 * (0.95 + 0.1 * rng()), s: K.s * 1.25 * (0.9 + 0.2 * rng()) * (1 + d / 200), c: pick(rng, K.cols), ph: G.len ? (rng() - 0.5) * (K.bound ? 0.6 : 1.2) : rng() * 6.283 });
-    }
-    const B = block(n * per), L = K.leg || 1, hip = 0.18 + 0.84 * L;   // (the body's height over the ground, in sizes)
-    // The legs: hips a little way up inside the body, H over the ground. The stride's length is the
-    // ground an animal covers in one (its speed over the strides a second), so its feet do not skate;
-    // at the gallop's speed each foot is down for about a fifth of it. Below a gallop's speed (the
-    // train only pulling away when they set off) they canter.
-    const HIP = -0.14, H = hip + HIP, hz = G.len ? r / G.step : K.hz, ft = {}, bn = [];
-    for (const o of list) {
-      const len = o.v / (hz * o.s);
-      o.St = stride(GAITS[K.bound ? 'bound' : K.pace ? 'pace' : len * hz < 4.2 ? 'canter' : K.run || 'gallop'], len, 1.05 * H, 0.14);
-    }
-    return blockShow(B, (tPlain, moved, pinned) => {
-      const t = tPlain, bt = G.beats(G.clock(tPlain, pinned)), kick = S.beatBig;
-      B.mesh.position.x = -moved;
-      let any = false;
-      list.forEach((o, k) => {
-        let i = k * per;
-        const s = o.s, X = o.x + o.v * t, z = -o.d, c = o.c, w = (G.len ? 6.283 * r * bt : 6.283 * K.hz * t) + o.ph;
-        const gy = ctx.terrain.height(from + X, o.d), fade = Math.min(1, t / 1.2);
-        // the stride's phase (its heaviest footfall on the beat), and the body's rise and tilt with it:
-        // a bound is in the air for most of the stride, nose up as it leaves the ground, down as it lands
-        const Gt = o.St.G, p = fract(w / 6.283 + Gt.beat), rise = H * Gt.bob(p) * (K.bound ? 1 : 1 + 0.5 * kick), pitch = Gt.pitch(p);
-        const y = gy + (hip + rise) * s;
-        const P = (dx, dy, sx, sy, col, rot = 0) => set(B.packed, i++, X + dx * s, y + dy * s, z, sx * s, sy * s, 0.2 * s, col[0], col[1], col[2], fade, rot, SHARP);
-        const dark = [c[0] * 0.7, c[1] * 0.7, c[2] * 0.7];
-        // the legs, the far pair first: thigh and shin from hip to foot, the fore knee bent forward
-        // as the leg swings, the hock back; a foot in the air comes up with the body
-        const bone = (x1, y1, x2, y2, wd, k, dz) => {
-          const dx = x2 - x1, dy = y2 - y1;
-          set(B.packed, i++, X + ((x1 + x2) / 2) * s, y + ((y1 + y2) / 2) * s, z + dz * s, (0.3 * Math.hypot(dx, dy) + 0.3 * wd) * s, wd * s, 0.05 * s, c[0] * k, c[1] * k, c[2] * k, fade, Math.atan2(dy, dx), SHARP);
-        };
-        for (const j of [2, 3, 0, 1]) {
-          const fore = j % 2, far = j > 1, hx = (fore ? 0.4 : -0.46) + (far ? 0.06 : 0), hy = HIP + hx * pitch;
-          foot(o.St, j, p, ft);
-          const fy = -hip - rise + H * ft.y + (1 - ft.down) * Math.max(0, 0.85 * rise);
-          if (fore) bones(hx, hy, hx + 0.04 + ft.x, fy, 0.505 * H, 0.505 * H, 1, 0.1, ft.down, bn);
-          else bones(hx, hy, hx - 0.02 + ft.x, fy, 0.6 * H, 0.5 * H, -1, 0, 0, bn);
-          const dz = far ? -0.25 : 0.25, k = far ? 0.5 : 0.82;
-          bone(hx, hy, bn[0], bn[1], fore ? 0.05 : 0.06, k, dz); bone(bn[0], bn[1], bn[2], bn[3], 0.032, k * 0.78, dz);
-        }
-        P(0, 0, 0.6, K.hump ? 0.22 : 0.27, c, pitch);                                  // the body
-        if (K.belly) P(-0.05, -0.16, 0.42, 0.1, K.belly, pitch); else P(-0.35, 0.03 - 0.35 * pitch, 0.3, K.hump ? 0.2 : 0.26, c);   // a pale belly, or the quarters
-        if (K.hump) {                                                                  // the hump, and a neck that dips forward and rises to the head
-          const nod = 0.03 * Math.sin(2 * w);
-          P(-0.02, 0.3, 0.3, 0.25, c);
-          P(0.66, 0.02, 0.3, 0.1, c, -0.55);
-          P(0.98, 0.32 + nod, 0.08, 0.26, c, -0.25);
-          P(1.12, 0.6 + nod, 0.17, 0.08, dark, -0.15);
-        } else {
-          P(0.62, 0.3 * K.neck + pitch, 0.3 * K.neck, 0.12, c, 0.95);                 // the neck
-          P(0.86, 0.58 * K.neck + 0.02 * Math.sin(w) + 1.4 * pitch, 0.17, 0.085, dark, -0.35);   // the head
-        }
-        if (K.antler) P(0.8, 0.58 * K.neck + 0.22 + 1.4 * pitch, 0.03, 0.2, [0.5, 0.45, 0.38], 0.3);
-        else if (K.tail) P(-0.72, 0.02 - 0.6 * pitch, 0.22, 0.055, dark, -0.5 + 0.2 * Math.sin(w));
-        else P(-0.62, 0.1 - 0.6 * pitch, 0.06, 0.06, [0.8, 0.8, 0.78]);   // a white scut
-        // the dust a kick throws up behind it, spreading and thinning as the pulse dies away
-        if (kick > 0.05 && !K.bound) {
-          const g = 1 - kick;
-          set(B.packed, i++, X - 0.6 * s - 0.6 * s * g, gy + (0.25 + 0.35 * g) * s, z - 0.2, (0.35 + 0.55 * g) * s, (0.22 + 0.3 * g) * s, 0.3 * s, ...dust, 0.55 * kick * fade, 0, SHARP);
-          set(B.packed, i++, X - 1.2 * s - 0.9 * s * g, gy + (0.18 + 0.2 * g) * s, z + 0.2, (0.45 + 0.7 * g) * s, (0.2 + 0.25 * g) * s, 0.3 * s, ...dust, 0.38 * kick * fade, 0, SHARP);
-        }
-        while (i < (k + 1) * per) hide(B.packed, i++);
-        if (X - moved > -ctx.tanHalfH * o.d - 8) any = true;
-      });
-      touched(B.mesh, B.packed);
-      return any && t < 50;
-    });
-  }
+  // 10. (A herd at the gallop was here, and horses, camels and sleds at a run beside the train: made of
+  // splats, a running animal is a blob on sticks. What walks is drawn by its scenery: see traffic.js.)
 
   // 11. A skein: geese (or cranes) in a V crossing the country the train's way, each wing a beat
   // behind the bird ahead.
@@ -1126,28 +1052,28 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
     });
   }
 
-  // 15. An airliner low on its approach, crossing the window: landing lamps, the red and green of
-  // its wingtips, a row of cabin windows, the beacon and the strobes. In the eye's frame.
+  // 15. An airliner crossing the top of the window: a real one in outline (shows/plane.js), pale by
+  // day; by night a dark shape with its cabin windows, landing lamps, the red and green of its
+  // wingtips, the beacon and the strobes. In the eye's frame and SHARP. (It was one long dark blob,
+  // halfway up the window.)
   function makeAircraft(rng, ctx) {
-    const D = 900 + 900 * rng(), dir = rng() < 0.5 ? 1 : -1, T = 15 + 5 * rng(), W = ctx.tanHalfH * D * 1.2, s = D / 520, px = D * 0.0021;
-    const y0 = CAMERA_HEIGHT + D * (0.2 + 0.1 * rng()), sink = D * 0.004 * (rng() < 0.6 ? -1 : 1), WIN = 14;
-    const B = block(8 + WIN);
+    const D = 1100 + 700 * rng(), dir = rng() < 0.5 ? 1 : -1, T0 = 20 + 8 * rng(), W = ctx.tanHalfH * D * 1.15, px = D * 0.0011, L = 0.042 * D;
+    const top = ctx.tanHalfV * (1 + (ctx.shift || 0)) * D, y0 = CAMERA_HEIGHT + top * (0.68 + 0.16 * rng()), sink = D * 0.0012 * (rng() < 0.6 ? -1 : 1), WIN = 11;
+    const ph = (dir > 0 ? 0 : Math.PI) + dir * Math.atan2(sink, (2 * W) / T0), lit = ctx.dusk, body = ctx.night ? [0.1, 0.105, 0.13] : [0.76, 0.77, 0.79];
+    const B = block(AIRLINER.length + WIN + 6);
     return blockShow(B, (t) => {
-      const x = dir * (W - (2 * W * t) / T), y = y0 + sink * t, z = -D;
-      const a = Math.min(1, t / 1.2) * Math.min(1, Math.max(0, T - t));
-      let i = 0;
-      set(B.packed, i++, x, y, z, 19 * s, 2.1 * s, 2 * s, 0.07, 0.075, 0.09, 0.9 * a);                                   // the fuselage, a darker shape on the night
-      set(B.packed, i++, x - dir * 16 * s, y + 3.5 * s, z, 3 * s, 3.5 * s, 0.5 * s, 0.07, 0.075, 0.09, 0.9 * a);              // the fin
-      for (let k = 0; k < WIN; k++) set(B.packed, i++, x + (k - WIN / 2 + 1.5) * 2.2 * s * 1, y + 0.5 * s, z + 2, px * 0.9, px * 0.7, px, 1.0, 0.88, 0.62, 0.8 * a);
-      set(B.packed, i++, x + dir * 6 * s, y - 2.2 * s, z + 3, px * 2.6, px * 2.6, px, 1.0, 0.98, 0.92, a);                       // landing lamps
-      set(B.packed, i++, x + dir * 2 * s, y - 2.4 * s, z + 3, px * 2.2, px * 2.2, px, 1.0, 0.98, 0.92, a);
-      set(B.packed, i++, x - dir * 3 * s, y - 0.6 * s, z + 18 * s, px * 1.5, px * 1.5, px, 1.0, 0.12, 0.1, a);                    // port: red (the near wing or the far one)
-      set(B.packed, i++, x - dir * 3 * s, y - 0.2 * s, z - 18 * s, px * 1.5, px * 1.5, px, 0.15, 1.0, 0.3, a);                    // starboard: green
-      set(B.packed, i++, x, y - 2.4 * s, z + 1, px * 2, px * 2, px, 1.0, 0.15, 0.1, (t % 1.1) < 0.12 ? a : 0);                     // the beacon
-      const strobe = (t % 1.3) < 0.06 || ((t % 1.3) > 0.16 && (t % 1.3) < 0.22) ? a : 0;
-      set(B.packed, i++, x - dir * 17 * s, y + 1 * s, z, px * 2.4, px * 2.4, px, 1.0, 1.0, 1.0, strobe);                           // the tail strobe
+      const x = dir * (-W + (2 * W * t) / T0), y = y0 + sink * t, z = -D, a = Math.min(1, t / 1.2) * Math.min(1, Math.max(0, T0 - t));
+      let i = drawPlane(T, B.packed, 0, AIRLINER, x, y, z, L, ph, dir, body, a, px);
+      const lamp = (u, v, s, r, g, b, al) => (al > 0 ? set(B.packed, i++, x + dir * u * L, y + v * L, z + 4, px * s, px * s, px, r, g, b, al, 0, SHARP) : hide(B.packed, i++));
+      for (let k = 0; k < WIN; k++) lamp(-0.26 + 0.056 * k, 0.012, 0.6, 1.0, 0.88, 0.62, lit ? 0.75 * a : 0);
+      lamp(0.12, -0.05, 2, 1.0, 0.98, 0.92, lit ? a : 0);
+      lamp(-0.24, -0.15, 1.2, dir > 0 ? 0.15 : 1.0, dir > 0 ? 1.0 : 0.12, dir > 0 ? 0.3 : 0.1, lit ? a : 0);   // the near wingtip: green to starboard, red to port
+      lamp(0.0, 0.08, 1, dir > 0 ? 1.0 : 0.15, dir > 0 ? 0.12 : 1.0, dir > 0 ? 0.1 : 0.3, lit ? a : 0);
+      lamp(0, -0.05, 1.5, 1.0, 0.15, 0.1, (t % 1.1) < 0.12 ? a : 0);                                          // the beacon
+      lamp(-0.49, 0.2, 1.6, 1.0, 1.0, 1.0, (t % 1.3) < 0.06 || ((t % 1.3) > 0.16 && (t % 1.3) < 0.22) ? a : 0);   // the strobe
+      hide(B.packed, i++);
       touched(B.mesh, B.packed);
-      return t < T;
+      return t < T0;
     });
   }
 
@@ -1193,7 +1119,7 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
   // ---- choosing and running ---------------------------------------------------------------------
   const MAKERS = {
     train: makeTrain, flock: makeFlock, fireworks: makeFireworks, meteors: makeMeteors, balloons: makeBalloons, lanterns: makeLanterns,
-    kites: makeKites, flurry: makeFlurry, fireflies: makeFireflies, herd: makeHerd, skein: makeSkein, lightning: makeLightning,
+    kites: makeKites, flurry: makeFlurry, fireflies: makeFireflies, skein: makeSkein, lightning: makeLightning,
     aurora: makeAurora, drones: makeDrones, aircraft: makeAircraft, sandstorm: makeSandstorm,
   };
   // What each scenery has, in three lists:
@@ -1207,6 +1133,8 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
   // that need a starry sky wait for one. An ambient show is shared between sceneries where it belongs
   // in each, but no scenery's list is the same as another's.
   const NEEDS_STARS = new Set(['meteors', 'aurora', 'satellite']);
+  // (aeroplanes: by day only a contrail at the very top of the window, or over a city or a port; by
+  // night, when one is a string of lamps, anywhere)
   const EVENTS = {
     _default: {
       drop: [['train', 3], ['fireworks', 3, 'n'], ['flock', 1, 'dk']],
@@ -1214,28 +1142,28 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
       ambient: [['skein', 1, 'dk', '', { n: 7 }], ['contrail', 1, 'dk'], ['aircraft', 1, 'n'], ['satellite', 1, 'n']],
     },
     downs: {
-      // (nothing on the ground: the fields are hedged, and a rider or a herd goes straight through the hedges)
+      // (nothing on the ground: the fields are hedged, and a rider goes straight through the hedges)
       drop: [['jets', 3, 'dk'], ['murmuration', 2, 'k'], ['train', 2], ['fireworks', 4, 'n']],
       calm: [['balloons', 3, 'dk'], ['murmuration', 2, 'dk'], ['skein', 1, 'dk'], ['meteors', 3, 'n'], ['fireflies', 2, 'kn']],
-      ambient: [['raptors', 3, 'dk', 'kites', { d: 70, k: 1.9 }], ['flurry', 2, 'd', 'thistledown'], ['balloons', 1, 'dk', '', { n: 1 }],
-        ['flock', 2, 'dk', '', { n: 9 }], ['flurry', 1, 'd', 'butterflies', { n: 30 }], ['contrail', 1, 'dk'], ['satellite', 2, 'n'], ['aircraft', 1, 'n'], ['fireflies', 1, 'n', '', { n: 70 }]],
+      ambient: [['aircraft', 1, 'n'], ['balloons', 1, 'dk', '', { n: 1 }],
+        ['flock', 2, 'dk', '', { n: 9 }], ['flurry', 2, 'd', 'butterflies', { n: 7 }], ['contrail', 1, 'dk'], ['satellite', 2, 'n'], ['fireflies', 1, 'n', '', { n: 70 }]],
     },
     pinewood: {
-      drop: [['aurora', 5, 'n'], ['herd', 3, 'dk', 'deer'], ['lightning', 2], ['train', 3], ['flock', 1, 'dk']],
+      drop: [['aurora', 5, 'n'], ['lightning', 2], ['train', 3], ['flock', 1, 'dk']],
       calm: [['aurora', 4, 'n'], ['meteors', 2, 'n'], ['fireflies', 3, 'kn'], ['skein', 3, 'dk'], ['balloons', 1, 'd']],
-      ambient: [['herd', 2, 'dk', 'deer', { n: 3 }], ['skein', 2, 'dk', '', { n: 7 }], ['raptors', 2, 'dk', 'eagles', { n: 1 }], ['flock', 1, 'dk', '', { n: 7 }],
-        ['fireflies', 2, 'kn', '', { n: 80 }], ['satellite', 2, 'n', 'flare'], ['aircraft', 1, 'n'], ['contrail', 1, 'd']],
+      ambient: [['aircraft', 1, 'n'], ['skein', 2, 'dk', '', { n: 7 }], ['flock', 1, 'dk', '', { n: 7 }],
+        ['fireflies', 2, 'kn', '', { n: 80 }], ['satellite', 2, 'n', 'flare']],
     },
     saltflat: {
-      drop: [['sandstorm', 3], ['herd', 3, 'dk', 'vicunas'], ['flock', 3, 'dk'], ['train', 2], ['fireworks', 2, 'n']],
+      drop: [['sandstorm', 3], ['flock', 3, 'dk'], ['train', 2], ['fireworks', 2, 'n']],
       calm: [['flock', 3, 'dk'], ['balloons', 1, 'd'], ['meteors', 4, 'n']],
-      ambient: [['caravan', 3, 'dk', 'llamas'], ['dustdevil', 3, 'dk', 'salt'], ['raptors', 2, 'dk', 'condors'], ['rider', 1, 'dkn', 'cyclists'],
+      ambient: [['caravan', 3, 'dk', 'llamas'], ['dustdevil', 3, 'dk', 'salt'], ['rider', 1, 'dkn', 'cyclists'],
         ['satellite', 2, 'n', 'train'], ['satellite', 2, 'n'], ['contrail', 1, 'd']],
     },
     dunes: {
-      drop: [['sandstorm', 4, 'dk'], ['herd', 2, 'dk', 'gazelles'], ['train', 2], ['lasers', 3, 'n', 'festival'], ['lanterns', 2, 'n']],
+      drop: [['sandstorm', 4, 'dk'], ['train', 2], ['lasers', 3, 'n', 'festival'], ['lanterns', 2, 'n']],
       calm: [['balloons', 2, 'dk'], ['meteors', 4, 'n'], ['lanterns', 2, 'n']],
-      ambient: [['caravan', 3, 'dk', 'camels'], ['dustdevil', 3, 'dk', 'sand'], ['raptors', 2, 'dk', 'vultures'], ['rider', 2, 'dkn', 'camel'],
+      ambient: [['satellite', 1, 'n'], ['caravan', 3, 'dk', 'camels'], ['dustdevil', 3, 'dk', 'sand'],
         ['balloons', 1, 'd', '', { n: 1 }], ['satellite', 2, 'n', 'flare'], ['lanterns', 1, 'n', '', { n: 12 }]],
     },
     nightcity: {
@@ -1252,98 +1180,122 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
       // (no petals here: there are no cherries in this country)
       drop: [['fireworks', 4, 'kn'], ['fireflies', 3, 'n', 'sync'], ['lanterns', 2, 'kn'], ['flock', 3, 'dk'], ['kites', 2, 'd'], ['train', 2]],
       calm: [['lanterns', 4, 'kn'], ['kites', 2, 'd'], ['skein', 2, 'dk', 'cranes'], ['fireflies', 2, 'n'], ['meteors', 1, 'n']],
-      ambient: [['kites', 2, 'd', '', { n: 3 }], ['flurry', 2, 'd', 'dragonflies'], ['raptors', 2, 'dk', 'cranes'], ['skein', 1, 'dk', 'cranes', { n: 5 }],
+      ambient: [['kites', 2, 'd', '', { n: 3 }], ['flurry', 2, 'd', 'dragonflies'], ['skein', 1, 'dk', 'cranes', { n: 5 }],
         ['lanterns', 2, 'kn', '', { n: 12 }], ['fireflies', 2, 'n', '', { n: 70 }], ['satellite', 1, 'n']],
     },
     himalaya: {
       drop: [['avalanche', 4, 'dk'], ['flurry', 3, 'dkn', 'snow'], ['balloons', 2, 'd', 'paraglider'], ['lightning', 1], ['lanterns', 2, 'n'], ['train', 1]],
       calm: [['kites', 2, 'd'], ['lanterns', 2, 'kn'], ['flock', 1, 'dk'], ['meteors', 4, 'n']],
-      ambient: [['caravan', 3, 'dk', 'yaks'], ['raptors', 2, 'dk', 'eagles'], ['flurry', 1, 'dk', 'spindrift'], ['kites', 1, 'd', '', { n: 2 }],
+      ambient: [['caravan', 3, 'dk', 'yaks'], ['kites', 1, 'd', '', { n: 2 }],
         ['dustdevil', 1, 'dk', 'snow'], ['balloons', 1, 'd', 'paraglider', { n: 1 }], ['satellite', 2, 'n'], ['satellite', 1, 'n', 'flare'], ['lanterns', 1, 'kn', '', { n: 12 }]],
     },
     winter: {
-      drop: [['aurora', 5, 'n'], ['flurry', 3, 'dkn', 'snow'], ['herd', 3, 'dk', 'reindeer'], ['train', 2], ['fireworks', 2, 'n']],
+      drop: [['aurora', 5, 'n'], ['flurry', 3, 'dkn', 'snow'], ['train', 2], ['fireworks', 2, 'n']],
       calm: [['aurora', 4, 'n'], ['lanterns', 2, 'kn'], ['meteors', 2, 'n'], ['skein', 2, 'dk', 'swans']],
-      ambient: [['rider', 3, 'dkn', 'dogsled', { d: 27 }], ['flurry', 1, 'dk', 'spindrift'], ['skein', 2, 'dk', 'swans', { n: 5 }], ['dustdevil', 1, 'd', 'snow'],
-        ['herd', 2, 'dk', 'reindeer', { n: 3 }], ['satellite', 2, 'n', 'train'], ['satellite', 1, 'n']],
+      ambient: [['lanterns', 1, 'kn', '', { n: 12 }], ['flock', 1, 'dk', '', { n: 7 }], ['satellite', 1, 'n', 'flare'], ['skein', 2, 'dk', 'swans', { n: 5 }], ['dustdevil', 1, 'd', 'snow'],
+        ['satellite', 2, 'n', 'train'], ['satellite', 1, 'n']],
     },
     fuji: {
       drop: [['fireworks', 4, 'kn'], ['flurry', 3, 'dk', 'petals'], ['murmuration', 2, 'k'], ['train', 3], ['kites', 1, 'd']],
       calm: [['flurry', 3, 'dk', 'petals'], ['lanterns', 3, 'kn'], ['skein', 2, 'dk', 'cranes'], ['kites', 1, 'd'], ['fireflies', 2, 'n'], ['meteors', 1, 'n']],
-      ambient: [['kites', 2, 'd', '', { n: 3 }], ['raptors', 2, 'dk', 'cranes', { n: 2 }], ['flurry', 1, 'd', 'dragonflies'], ['skein', 1, 'dk', 'cranes', { n: 5 }],
+      ambient: [['kites', 2, 'd', '', { n: 3 }], ['flurry', 1, 'd', 'dragonflies'], ['skein', 1, 'dk', 'cranes', { n: 5 }],
         ['lanterns', 2, 'kn', '', { n: 12 }], ['fireflies', 1, 'n', '', { n: 60 }], ['satellite', 1, 'n']],
     },
     tropics: {
       drop: [['lightning', 3], ['flock', 3, 'dk'], ['breach', 3, 'dk'], ['fireflies', 3, 'n', 'sync'], ['fireworks', 2, 'n'], ['train', 2]],
-      calm: [['flurry', 3, 'd', 'butterflies'], ['breach', 2, 'dk', 'dolphins'], ['lanterns', 2, 'kn'], ['fireflies', 2, 'kn'], ['meteors', 2, 'n']],
+      calm: [['flock', 3, 'd'], ['breach', 2, 'dk', 'dolphins'], ['lanterns', 2, 'kn'], ['fireflies', 2, 'kn'], ['meteors', 2, 'n']],
       ambient: [['rider', 2, 'dkn', 'tuktuk'], ['skein', 2, 'dk', 'pelicans', { n: 7 }], ['rainbow', 2, 'd'], ['blimp', 1, 'dk'],
-        ['flurry', 1, 'dk', 'butterflies', { n: 25 }], ['flurry', 1, 'd', 'dragonflies'], ['fireflies', 2, 'n', '', { n: 80 }], ['lanterns', 1, 'n', '', { n: 12 }]],
+        ['flurry', 1, 'dk', 'butterflies', { n: 7 }], ['flurry', 1, 'd', 'dragonflies'], ['fireflies', 2, 'n', '', { n: 80 }], ['lanterns', 1, 'n', '', { n: 12 }]],
     },
     alps: {
-      drop: [['jets', 3, 'dk', 'tricolore'], ['balloons', 3, 'd', 'paraglider'], ['avalanche', 1, 'dk'], ['lightning', 2], ['train', 3], ['fireworks', 3, 'n']],
-      calm: [['balloons', 3, 'dk'], ['flurry', 2, 'd', 'butterflies'], ['meteors', 3, 'n']],
-      ambient: [['raptors', 3, 'dk', 'eagles'], ['balloons', 1, 'd', 'paraglider', { n: 1 }], ['contrail', 2, 'dk'], ['flurry', 1, 'd', 'thistledown'],
-        ['aircraft', 1, 'kn'], ['satellite', 2, 'n'], ['satellite', 1, 'n', 'flare']],
+      // (no display team: balloons as at their winter festival, paragliders, and choughs wheeling in a cloud)
+      drop: [['balloons', 3, 'dk'], ['murmuration', 2, 'dk', '', { n: 700 }], ['balloons', 4, 'd', 'paraglider'], ['avalanche', 1, 'dk'], ['lightning', 2], ['train', 3], ['fireworks', 3, 'n']],
+      calm: [['balloons', 3, 'dk'], ['murmuration', 2, 'dk', '', { n: 500 }], ['meteors', 3, 'n']],
+      ambient: [['aircraft', 1, 'n'], ['flurry', 2, 'd', 'butterflies', { n: 6 }], ['flock', 2, 'dk', '', { n: 9 }], ['balloons', 1, 'd', 'paraglider', { n: 1 }], ['contrail', 2, 'dk'],
+        ['satellite', 2, 'n'], ['satellite', 1, 'n', 'flare']],
     },
     monsoon: {
       drop: [['lightning', 5], ['fireflies', 3, 'n', 'sync'], ['flock', 2, 'dk'], ['train', 2]],
       calm: [['lanterns', 3, 'kn'], ['fireflies', 3, 'kn'], ['flock', 2, 'dk'], ['kites', 1, 'd']],
-      ambient: [['rainbow', 3, 'd'], ['aircraft', 1, 'n'], ['flock', 1, 'dk', '', { n: 6 }], ['flurry', 2, 'd', 'dragonflies'],
-        ['kites', 1, 'd', '', { n: 2 }], ['raptors', 2, 'dk', 'storks'], ['lanterns', 2, 'kn', '', { n: 12 }], ['fireflies', 2, 'n', '', { n: 80 }]],
+      ambient: [['aircraft', 1, 'n'], ['rainbow', 3, 'd'], ['flock', 1, 'dk', '', { n: 6 }], ['flurry', 2, 'd', 'dragonflies'],
+        ['kites', 1, 'd', '', { n: 2 }], ['lanterns', 2, 'kn', '', { n: 12 }], ['fireflies', 2, 'n', '', { n: 80 }]],
     },
     tuscany: {
-      drop: [['fireworks', 4, 'kn'], ['jets', 3, 'd', 'tricolore'], ['murmuration', 2, 'k'], ['herd', 1, 'dk', 'horses'], ['train', 3]],
+      drop: [['fireworks', 4, 'kn'], ['jets', 3, 'd', 'tricolore'], ['murmuration', 2, 'k'], ['train', 3]],
       calm: [['balloons', 4, 'dk'], ['murmuration', 2, 'dk'], ['fireflies', 3, 'kn'], ['meteors', 2, 'n']],
-      ambient: [['aircraft', 1, 'n'], ['raptors', 1, 'dk', 'kites', { n: 1 }], ['flurry', 1, 'd', 'thistledown'], ['balloons', 1, 'dk', '', { n: 2 }],
-        ['rider', 1, 'dk', 'horse'], ['contrail', 1, 'dk'], ['fireflies', 2, 'n', '', { n: 60 }], ['satellite', 1, 'n']],
+      ambient: [['aircraft', 1, 'n'], ['flock', 2, 'dk', '', { n: 8 }], ['flurry', 1, 'd', 'butterflies', { n: 6 }], ['balloons', 1, 'dk', '', { n: 2 }],
+        ['fireflies', 2, 'n', '', { n: 60 }], ['satellite', 1, 'n']],
     },
     autumn: {
       drop: [['flurry', 4, 'dk', 'leaves'], ['murmuration', 3, 'dk'], ['aurora', 4, 'n'], ['train', 2]],
       calm: [['skein', 3, 'dk'], ['flurry', 2, 'dk', 'leaves'], ['balloons', 1, 'd'], ['aurora', 3, 'n'], ['meteors', 2, 'n']],
-      ambient: [['skein', 2, 'dk', 'swans', { n: 5 }], ['flock', 1, 'dk', '', { n: 8 }], ['raptors', 1, 'dk', 'eagles', { n: 1 }], ['contrail', 1, 'dk'], ['aircraft', 1, 'n'],   // (nothing on the ground: it is mostly lake)
-        ['flurry', 1, 'd', 'thistledown'], ['satellite', 2, 'n', 'flare'], ['fireflies', 1, 'n', '', { n: 60 }]],
+      ambient: [['aircraft', 1, 'n'], ['skein', 2, 'dk', 'swans', { n: 5 }], ['flock', 1, 'dk', '', { n: 8 }],   // (nothing on the ground: it is mostly lake)
+        ['satellite', 2, 'n', 'flare'], ['fireflies', 1, 'n', '', { n: 60 }]],
     },
     atlantic: {
       drop: [['breach', 4, 'dk'], ['lightning', 2], ['murmuration', 2, 'k'], ['jets', 1, 'd'], ['aurora', 3, 'n'], ['fireworks', 2, 'n']],
       calm: [['breach', 3, 'dk', 'dolphins'], ['skein', 2, 'dk'], ['aurora', 2, 'n'], ['meteors', 2, 'n']],   // (nothing that stands on the ground: out there is the sea)
-      ambient: [['rainbow', 2, 'd'], ['flurry', 2, 'dk', 'spray'], ['raptors', 2, 'dk', 'seaeagles'], ['jets', 1, 'd', 'pair'],
-        ['skein', 1, 'dk', '', { n: 7 }], ['satellite', 2, 'n'], ['satellite', 1, 'n', 'flare'], ['aircraft', 1, 'n']],
+      ambient: [['aircraft', 1, 'n'], ['breach', 3, 'dk', 'dolphins'], ['rainbow', 2, 'd'],
+        ['skein', 1, 'dk', '', { n: 7 }], ['satellite', 2, 'n'], ['satellite', 1, 'n', 'flare']],
     },
     estuary: {
       drop: [['jets', 3, 'dk'], ['murmuration', 2, 'k'], ['lightning', 1], ['train', 3], ['drones', 3, 'n'], ['fireworks', 2, 'n']],
       calm: [['skein', 3], ['murmuration', 2, 'dk'], ['drones', 1, 'n'], ['meteors', 1, 'n']],
-      ambient: [['helicopter', 2], ['blimp', 1], ['skein', 2, 'dk', '', { n: 9 }], ['jets', 1, 'd', 'pair'], ['raptors', 1, 'dk', 'storks'],
-        ['aircraft', 2, 'kn'], ['contrail', 1, 'd']],
+      ambient: [['helicopter', 2], ['blimp', 1], ['skein', 2, 'dk', '', { n: 9 }], ['aircraft', 2, 'kn']],
     },
     bayou: {
       drop: [['fireflies', 4, 'kn', 'sync'], ['lightning', 3], ['flock', 3, 'dk'], ['murmuration', 2, 'k'], ['fireworks', 1, 'n'], ['train', 1]],
       calm: [['fireflies', 4, 'kn'], ['flock', 2, 'dk'], ['lanterns', 2, 'kn'], ['meteors', 1, 'n']],
-      ambient: [['flurry', 3, 'd', 'dragonflies'], ['skein', 2, 'dk', 'pelicans', { n: 7 }], ['raptors', 2, 'dk', 'vultures'], ['flock', 1, 'dk', '', { n: 8 }],
+      ambient: [['flurry', 3, 'd', 'dragonflies'], ['skein', 2, 'dk', 'pelicans', { n: 7 }], ['flock', 1, 'dk', '', { n: 8 }],
         ['fireflies', 3, 'kn', '', { n: 90 }], ['satellite', 1, 'n'], ['lanterns', 1, 'n', '', { n: 12 }]],
     },
-    // the drafts (biomes/drafts.js)
     savannah: {
-      // (it has its own herds, elephants, people and truck, a river and a pan: nothing that walks)
-      drop: [['lightning', 3], ['murmuration', 4, 'dk'], ['balloons', 2, 'd'], ['train', 2], ['fireflies', 3, 'n', 'sync'], ['meteors', 2, 'n']],
+      // (it has its own herds, standing and on the move: biomes/savannah.js)
+      drop: [['flock', 3, 'dk', 'flamingos'], ['lightning', 3], ['murmuration', 4, 'dk'], ['balloons', 2, 'd'], ['train', 2], ['fireflies', 3, 'n', 'sync'], ['meteors', 2, 'n']],
       calm: [['balloons', 3, 'dk'], ['skein', 2, 'dk', 'pelicans'], ['fireflies', 3, 'n'], ['meteors', 2, 'n']],
-      ambient: [['raptors', 3, 'dk', 'vultures'], ['contrail', 1, 'dk'], ['raptors', 1, 'dk', 'storks'], ['dustdevil', 2, 'd', 'sand'], ['flock', 1, 'dk', '', { n: 8 }],
+      ambient: [['flock', 2, 'dk', 'flamingos', { n: 14 }], ['dustdevil', 2, 'd', 'sand'], ['flock', 1, 'dk', '', { n: 8 }],
         ['balloons', 1, 'dk', '', { n: 1 }], ['satellite', 2, 'n'], ['satellite', 1, 'n', 'flare'], ['fireflies', 2, 'n', '', { n: 60 }]],
     },
     port: {
       drop: [['lasers', 4, 'n'], ['fireworks', 3, 'kn'], ['drones', 3, 'n'], ['jets', 3, 'd'], ['flock', 2, 'dk'], ['train', 3]],
       calm: [['drones', 2, 'n'], ['lanterns', 2, 'kn'], ['skein', 2, 'dk', 'pelicans'], ['flock', 1, 'dk']],
-      ambient: [['blimp', 2], ['helicopter', 2], ['skein', 1, 'dk', 'pelicans', { n: 5 }], ['flurry', 1, 'dk', 'spray'], ['aircraft', 2, 'kn'], ['jets', 1, 'd', 'pair']],
+      ambient: [['blimp', 2], ['helicopter', 2], ['skein', 1, 'dk', 'pelicans', { n: 5 }], ['aircraft', 2, 'kn']],
     },
     fjord: {   // (held in the polar night: everything here has to show in the dark)
       drop: [['aurora', 5, 'n'], ['breach', 2], ['flurry', 2, 'dkn', 'snow'], ['avalanche', 2, 'dk'], ['fireworks', 2, 'n'], ['jets', 1, 'd'], ['train', 1]],
       calm: [['aurora', 4, 'n'], ['meteors', 3, 'n'], ['lanterns', 2, 'kn'], ['skein', 2, 'dk', 'swans']],
-      ambient: [['rider', 2, 'dkn', 'dogsled', { d: 27 }], ['satellite', 2, 'n'], ['satellite', 1, 'n', 'flare'], ['satellite', 1, 'n', 'train'], ['flurry', 1, 'dkn', 'spindrift'],
-        ['lanterns', 1, 'kn', '', { n: 12 }], ['raptors', 3, 'dk', 'seaeagles'], ['skein', 1, 'dk', 'swans', { n: 7 }], ['rainbow', 1, 'd']],
+      ambient: [['satellite', 2, 'n'], ['satellite', 1, 'n', 'flare'], ['satellite', 1, 'n', 'train'],
+        ['lanterns', 1, 'kn', '', { n: 12 }], ['skein', 1, 'dk', 'swans', { n: 7 }], ['rainbow', 1, 'd']],
     },
+  };
+  // The big birds of each scenery, gliding on paths of their own (shows/raptors.js). They are part of
+  // the country rather than an event, so they keep a clock apart from the ambient shows: gap is the
+  // seconds (least, most) between the last leaving and the next coming. An entry of list is
+  // [kind, weight, hours, opt]. (Birds drawn in the scenery itself and carried along by the shader
+  // with their wings held still looked hung on wires: none of the big ones are drawn so now.)
+  const BIRDS = {
+    downs: { gap: [15, 45], list: [['kites', 3, 'dk', { d: 135, k: 1.1 }], ['buzzards', 2, 'dk', { d: 120, k: 1.2 }]] },
+    pinewood: { gap: [25, 60], list: [['eagles', 2, 'dk', { n: 1 }], ['ospreys', 2, 'dk', { n: 1, d: 110 }], ['seaeagles', 1, 'dk', { n: 1 }], ['buzzards', 1, 'dk', { d: 110, k: 1.2 }]] },
+    saltflat: { gap: [20, 50], list: [['condors', 1, 'dk']] },
+    dunes: { gap: [20, 50], list: [['vultures', 1, 'dk']] },
+    karst: { gap: [25, 60], list: [['cranes', 1, 'dk'], ['blackkites', 2, 'dk', { d: 110, k: 1.2 }]] },
+    himalaya: { gap: [12, 40], list: [['lammergeiers', 2, 'dk'], ['vultures', 2, 'dk'], ['eagles', 1, 'dk']] },
+    fuji: { gap: [20, 50], list: [['blackkites', 3, 'dk', { d: 110, k: 1.2 }], ['cranes', 1, 'dk', { n: 2 }]] },
+    tropics: { gap: [12, 35], list: [['frigates', 3, 'dk', { d: 120 }], ['ospreys', 1, 'dk', { n: 1, d: 110 }]] },
+    alps: { gap: [15, 45], list: [['eagles', 3, 'dk'], ['lammergeiers', 1, 'dk', { n: 1 }]] },
+    monsoon: { gap: [25, 60], list: [['storks', 1, 'dk'], ['blackkites', 2, 'dk', { d: 110, k: 1.2 }]] },
+    tuscany: { gap: [25, 60], list: [['buzzards', 2, 'dk', { d: 120, k: 1.2 }], ['kites', 1, 'dk', { n: 1, d: 135, k: 1.1 }]] },
+    autumn: { gap: [20, 50], list: [['baldeagles', 3, 'dk', { n: 1 }], ['ospreys', 1, 'dk', { n: 1, d: 110 }]] },
+    atlantic: { gap: [3, 10], list: [['gulls', 5, 'dk'], ['gannets', 2, 'dk'], ['seaeagles', 1, 'dk', { n: 1 }]] },
+    estuary: { gap: [8, 25], list: [['gulls', 3, 'dk'], ['storks', 1, 'dk']] },
+    bayou: { gap: [20, 50], list: [['turkeyvultures', 3, 'dk'], ['ospreys', 1, 'dk', { n: 1, d: 110 }]] },
+    savannah: { gap: [6, 25], list: [['vultures', 3, 'dk'], ['storks', 1, 'dk'], ['eagles', 1, 'dk', { n: 1 }], ['blackkites', 1, 'dk', { d: 110, k: 1.2 }]] },
+    port: { gap: [4, 14], list: [['gulls', 1, 'dk']] },
+    fjord: { gap: [15, 45], list: [['seaeagles', 1, 'dk']] },
   };
   // The shows kept in their own files (./shows): each is a module { name, make(T, rng, ctx,
   // strength, opt) } handed the toolkit T.
-  const T = { THREE, S, sky, params, push, set, hide, block, blockShow, meshOf, drop, touched, smooth01, pick, fract, CAMERA_HEIGHT, SOLID, SHARP, hashInts, makeRng };
+  const T = { THREE, PackedSplats, S, sky, params, reducedMotion, push, pushQ, set, hide, block, blockShow, meshOf, drop, touched, smooth01, pick, fract, CAMERA_HEIGHT, SOLID, SHARP, hashInts, makeRng };
   const register = (mod) => { MAKERS[mod.name] = (rng, ctx, strength, opt) => mod.make(T, rng, ctx, strength, opt); };
   SHOW_MODULES.forEach(register);
 
@@ -1352,10 +1304,11 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
   // -> [show, opt] or null, from the scenery's list for a drop, a breakdown or 'ambient'. Never one
   // of the last two shows of its tier, while the scenery has others.
   function choose(kind, ctx) {
-    const tbl = EVENTS[ctx.biome.name] || EVENTS._default;
+    const tbl = EVENTS[ctx.biome.name] || EVENTS._default, birds = BIRDS[ctx.biome.name];
     const phase = ctx.night ? 'n' : ctx.dusk ? 'k' : 'd';
-    const tier = kind === 'ambient' ? 'amb' : 'high', last = lastKeys[tier];
-    const all = (kind === 'drop' ? tbl.drop : kind === 'breakdown' ? tbl.calm : kind === 'ambient' ? tbl.ambient || EVENTS._default.ambient : [])
+    const tier = kind === 'ambient' ? 'amb' : kind === 'birds' ? 'bird' : 'high', last = lastKeys[tier];
+    const all = (kind === 'drop' ? tbl.drop : kind === 'breakdown' ? tbl.calm : kind === 'ambient' ? tbl.ambient || EVENTS._default.ambient
+      : kind === 'birds' && birds ? birds.list.map(([style, w, when, opt]) => ['raptors', w, when, style, opt]) : [])
       // (a scenery may say a show does not suit the country outside just now: biome.suits)
       .filter(([k, , when = 'dkn', style]) => MAKERS[k] && (when || 'dkn').includes(phase) && (!NEEDS_STARS.has(k) || ctx.starsOut)
         && (!ctx.biome.suits || ctx.biome.suits(k, style, S.travelled + 60, ctx.rawTerrain || ctx.terrain)));
@@ -1379,15 +1332,25 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
     const sh = slots[tier];
     if (!sh) return;
     sh.obj.dispose(); slots[tier] = null;
+    if (tier === 'bird') birdDue = -1;
     if (tier === 'amb') ambDue = S.time + AMBIENT_GAP[0] + (AMBIENT_GAP[1] - AMBIENT_GAP[0]) * Math.random();
   }
-  const endAll = () => { end('high'); end('amb'); ambDue = -1; };
+  const traffic = createTraffic(T);
+  const endAll = () => { for (const tier of TIERS) end(tier); ambDue = birdDue = -1; traffic.clear(); };
   // An ambient show, now: one of the scenery's, at half strength.
   function startAmbient(ctx, direct = false) {
     const pickd = choose('ambient', ctx);
     ambCount++;
     if (pickd) start('amb', pickd[0], ctx, { direct, strength: 0.5, seed: hashInts(S.seed, 7003, ambCount), opt: pickd[1] });
     else ambDue = S.time + AMBIENT_GAP[1];
+  }
+
+  // The scenery's big birds, now (and when to look again, if there are none at this hour).
+  function startBirds(ctx) {
+    const pickd = choose('birds', ctx);
+    birdCount++;
+    if (pickd) start('bird', pickd[0], ctx, { strength: 0.5, seed: hashInts(S.seed, 7004, birdCount), opt: pickd[1] });
+    else birdDue = S.time + 30;
   }
 
   // Once a frame. ctx: { dt, running, stopped, biome, terrain, tanHalfH, tanHalfV, shift }
@@ -1408,6 +1371,7 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
       if (landFor.t !== t || landFor.b !== b) { const w = Object.create(t); w.height = (wx, d) => b.ground(wx, d, t); landFor = { t, b, w }; }
       ctx.rawTerrain = t; ctx.terrain = landFor.w;
     }
+    traffic.update(ctx);                 // (part of the scenery: it runs whether or not the shows are switched on)
     // fire= in the URL (read each frame, so a script can change it): a kind of event goes through
     // the director; 'ambient' starts one of the scenery's ambient shows; a show starts directly,
     // once the view is running and out of any tunnel
@@ -1417,7 +1381,7 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
       else if (pending === 'drop' || pending === 'breakdown') { director.fireEvent(pending); pending = ''; }
       else if (pending === 'ambient') { if (free) { startAmbient(ctx); pending = ''; } }
       // (a show by name, its style after a colon and any options after another: fire=flurry:leaves,
-      // fire=herd:reindeer, fire=flock::n=9)
+      // fire=skein:swans, fire=flock::n=9)
       else if (!MAKERS[pending.split(':')[0]]) pending = '';
       else if (free) {
         fired++;
@@ -1445,6 +1409,11 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
       if (ambDue < 0) ambDue = S.time + AMBIENT_FIRST[0] + (AMBIENT_FIRST[1] - AMBIENT_FIRST[0]) * Math.random();
       else if (S.time >= ambDue && (S.beat > 0.7 || S.time >= ambDue + 2.5)) startAmbient(ctx);
     }
+    if (free && !slots.bird && BIRDS[ctx.biome.name]) {
+      const [a, b] = BIRDS[ctx.biome.name].gap;
+      if (birdDue < 0) birdDue = S.time + (a + (b - a) * Math.random()) * (birdCount ? 1 : 0.4);
+      else if (S.time >= birdDue) startBirds(ctx);
+    }
     for (const tier of TIERS) {
       const sh = slots[tier];
       if (!sh) continue;
@@ -1461,14 +1430,14 @@ export function createEvents({ THREE, SplatMesh, PackedSplats, scene, sky, direc
   const statOf = (sh) => (sh ? { kind: sh.kind, style: sh.opt.style || '', t: +sh.t.toFixed(2), splats: sh.obj.splats() } : null);
   return {
     update,
-    table: () => EVENTS,                   // (scripts/check-shows.mjs)
+    table: () => EVENTS, birds: () => BIRDS,   // (scripts/check-shows.mjs)
     register,                           // (a show module not in SHOW_MODULES: the preview script's show=)
-    busy: () => !!(slots.high || slots.amb),   // the engine stays out of its idle mode while a show runs
+    busy: () => !!(slots.high || slots.amb || slots.bird),   // the engine stays out of its idle mode while a show runs
     // What the show now running does to the light and the air, if anything: { flash: 0..1 } lights
     // the land for an instant, { haze: 0..1, color } draws the haze in and colours it. null otherwise.
     look: () => { for (const tier of TIERS) { const sh = slots[tier]; if (sh && sh.obj.look) return sh.obj.look(); } return null; },
     clear: endAll,                         // a change of scenery ends any show
-    stats: () => { const s = statOf(slots.high); const a = statOf(slots.amb); return s || a ? { ...(s || {}), ambient: a } : null; },
+    stats: () => { const s = statOf(slots.high); const a = statOf(slots.amb), b = statOf(slots.bird), n = traffic.count(); return s || a || b || n ? { ...(s || {}), ambient: a, birds: b, traffic: n } : null; },
     dispose: endAll,
   };
 }

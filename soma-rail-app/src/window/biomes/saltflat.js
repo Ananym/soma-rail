@@ -1931,8 +1931,6 @@ function* vultures(ctx, out, p, r, beat) {
     prev = top;
     if (r() < 0.35) vulture(beat, top[0], top[1], fd, r, false);
   }
-  const nc = 3 + Math.floor(r() * 3);
-  for (let k = 0; k < nc; k++) vulture(beat, x + (r() - 0.5) * 50, y0 + 22 + 20 * r(), d + (r() - 0.5) * 20, r, true, r() * 6.283);
   if (out.due()) yield;
 }
 

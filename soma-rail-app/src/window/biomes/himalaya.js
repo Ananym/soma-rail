@@ -2994,77 +2994,6 @@ function* schools(ctx, out, W, dLo, dHi) {
   }
 }
 
-// --- big birds: lammergeiers and griffon vultures circling on the updraughts ---
-// A bird is a slim body, two long wings with a little dihedral and the bird banked into its turn, a
-// tail and a small head, about 1.3 times life size (a 4 m span). Each wing is an arm, a hand that
-// narrows outward and the tip: a griffon's broad wing ends in five dark splayed fingers and its
-// short tail is square; a lammergeier's narrower wing comes to a point and its long tail is a
-// wedge. Wings are given some thickness so a bird seen almost edge-on is still a line with a body,
-// not nothing. (They were two round blobs a side, which at 150 m read as a bee.)
-const BDCELL = 900;
-function birdFlock(W, i) { return cache(W, 'bd', i, () => makeBirds(W, i)); }
-function makeBirds(W, i) {
-  const seed = hashInts(W.ws, 1661, i), r = makeRng(seed);
-  const wx = (i + 0.2 + 0.6 * r()) * BDCELL;
-  if (r() > 0.4 * mood(W, wx).wild) return null;
-  const d = 110 + 170 * r();
-  const g = Math.max(W.H(wx, d), valleyAt(W.ws, wx).fy);
-  const cy = Math.max(g + 25, 10) + 30 * r();
-  const R = 14 + 22 * r(), n = 2 + Math.floor(r() * 4), sp = r() < 0.5 ? 1 : -1;
-  const birds = [];
-  for (let k = 0; k < n; k++) {
-    const a = r() * 6.28;
-    birds.push({ wx: wx + Math.cos(a) * R, d: d + Math.sin(a) * R * 0.7, y: cy + (r() - 0.5) * 14, yaw: a + sp * Math.PI / 2, bank: sp * (0.25 + 0.2 * r()), lam: r() < 0.4, flap: r() < 0.2 });
-  }
-  return { i, wx, d, y: cy, seed, birds };
-}
-function* bird(ctx, out, b) {
-  out = flashOut(out);
-  const k = 1.3, x0 = b.wx - ctx.x0;
-  const q = quatMul(quatYaw(b.yaw), quatAxis(1, 0, 0, b.bank));
-  // local frame: x forward, y up, z the span
-  const R = (u, h, v) => {
-    const t = [2 * (q[1] * v - q[2] * h), 2 * (q[2] * u - q[0] * v), 2 * (q[0] * h - q[1] * u)];
-    return [u + q[3] * t[0] + (q[1] * t[2] - q[2] * t[1]), h + q[3] * t[1] + (q[2] * t[0] - q[0] * t[2]), v + q[3] * t[2] + (q[0] * t[1] - q[1] * t[0])];
-  };
-  const E = (u, h, v, rx, ry, rz, c, qq = q) => {
-    const p = R(u * k, h * k, v * k);
-    const fl = 0.0006 * b.d;
-    out(x0 + p[0], b.y + p[1], -b.d + p[2], Math.max(rx * k, fl), Math.max(ry * k, fl), Math.max(rz * k, fl), c[0], c[1], c[2], 1, qq[0], qq[1], qq[2], qq[3], KIND.OTHER);
-  };
-  const wing = b.lam ? [0.2, 0.19, 0.18] : [0.34, 0.26, 0.18], wingD = b.lam ? [0.12, 0.11, 0.11] : [0.16, 0.12, 0.09];
-  const body = b.lam ? [0.6, 0.42, 0.24] : [0.6, 0.52, 0.4];
-  const th = Math.max(0.07, 0.0006 * b.d / k);
-  const up = b.flap ? 0.45 : 0.12;
-  const tip = [0.07, 0.06, 0.06], lam = b.lam;
-  for (const s of [1, -1]) {
-    const qw = quatMul(q, quatAxis(1, 0, 0, -s * up)), sh = s > 0 ? 1 : 0.88;
-    // height of a point along the span (the dihedral, as the old pieces had it)
-    const hy = (v) => 0.05 + up * (0.35 + 0.5 * Math.max(0, (v - 0.62) / 0.68));
-    E(-0.03, hy(0.5), s * 0.5, lam ? 0.19 : 0.25, th, 0.46, mul3(wing, sh), qw);                  // the arm
-    E(-0.06, hy(0.5) - 0.01, s * 0.5, lam ? 0.07 : 0.08, th * 1.05, 0.44, mul3(wingD, sh), qw);  // its dark trailing edge
-    E(-0.06, hy(1.1), s * 1.1, lam ? 0.13 : 0.19, th * 0.9, 0.3, mul3(wingD, sh), qw);            // the hand
-    if (lam) E(-0.16, hy(1.5), s * 1.5, 0.06, th * 0.8, 0.2, mul3(tip, sh), quatMul(qw, quatYaw(s * 0.35)));   // the pointed tip, swept back
-    else for (let f = 0; f < 5; f++) {                                                             // the fingers, splayed
-      const a = (f - 2) * 0.16, u = 0.06 - 0.07 * f;
-      E(u - 0.1 * Math.sin(a) - 0.06, hy(1.48), s * (1.46 - 0.04 * Math.abs(f - 2)), 0.028, th * 0.7, 0.17, mul3(tip, sh), quatMul(qw, quatYaw(s * a)));
-    }
-  }
-  E(0, 0, 0, 0.4, 0.12, 0.13, body);
-  E(0.4, 0.03, 0, 0.1, 0.06, 0.06, mix3(body, [0.7, 0.66, 0.6], 0.5));                             // the neck
-  E(0.5, 0.04, 0, 0.08, 0.065, 0.065, lam ? [0.66, 0.55, 0.42] : [0.72, 0.68, 0.6]);               // the head
-  if (lam) { E(-0.62, 0, 0, 0.3, th * 0.8, 0.12, wingD); E(-0.9, 0, 0, 0.1, th * 0.7, 0.06, wingD); }   // the long wedge tail
-  else E(-0.52, 0, 0, 0.18, th * 0.8, 0.17, wingD);                                                   // the short square tail
-  if (out.due()) yield;
-}
-function* birds(ctx, out, W, dLo, dHi) {
-  for (let i = Math.floor((ctx.x0 - 60) / BDCELL); i <= Math.floor((ctx.x0 + ctx.length + 60) / BDCELL); i++) {
-    const f = birdFlock(W, i);
-    if (!f || !inX(ctx, f.wx, 60)) continue;
-    for (const b of f.birds) if (inD(b.d, dLo, dHi) && inX(ctx, b.wx, 3)) yield* bird(ctx, out, b);
-  }
-}
-
 // --- icefalls: frozen waterfalls hanging down cliff steps on the wall ---
 // Traced down the fall line from a point high on a steep face: a curtain of pale blue-white ice
 // fluted into columns, darker blue in the grooves, wider and bulging at the foot where it spreads.
@@ -4107,7 +4036,6 @@ function* near(ctx0, emit) {
   yield* wheelWalls(ctx, out, W, lo, hi);
   yield* schools(ctx, out, W, lo, hi);
   yield* hamletAdds(ctx, out, W, lo, hi);
-  yield* birds(ctx, out, W, lo, hi);
   yield* lakes(ctx, out, W, lo, hi);
   yield* forts(ctx, out, W, lo, hi);
   yield* snowfall(ctx, out, W, lo, Math.min(hi, 140), 0.018);
@@ -4327,7 +4255,6 @@ function layout(seedStr, x0, x1) {
     camps: list(NCCELL, camp, (c) => ({ wx: Math.round(c.wx), d: Math.round(c.d), tents: c.tents.length, horses: c.horses.length })),
     schools: list(SHCELL, school, (s) => ({ wx: Math.round(s.wx), d: Math.round(s.d), kids: s.kids.length })),
     orchards: list(HCELL, hamlet, (h) => { const e = hamletExtras(W, h); return { wx: Math.round(h.wx), d: Math.round(h.d), orchard: e.orchard.length ? [Math.round(e.orchard[0].wx), Math.round(e.orchard[0].d)] : null, field: e.field ? [Math.round((e.field.x0 + e.field.x1) / 2), Math.round((e.field.d0 + e.field.d1) / 2)] : null, gate: e.gate ? [Math.round(e.gate.wx), Math.round(e.gate.d)] : null }; }),
-    birds: list(BDCELL, birdFlock, (b) => ({ wx: Math.round(b.wx), d: Math.round(b.d), y: Math.round(b.y), n: b.birds.length })),
     icefalls: list(ICCELL, icefall, (f) => ({ wx: Math.round(f.wx), d: Math.round(f.pts[f.pts.length >> 1][0]), y: Math.round(f.pts[f.pts.length >> 1][1]), H: Math.round(f.H) })),
     hangingGlaciers: list(HGCELL, hangingIce, (f) => ({ wx: Math.round(f.wx), d: Math.round(f.pts[f.pts.length >> 1][0]), y: Math.round(f.pts[f.pts.length >> 1][1]), w: Math.round(f.w) })),
     lakes: list(LKCELL, lake, (l) => ({ wx: Math.round(l.wx), d: Math.round(l.d), y: Math.round(l.y), rx: Math.round(l.rx) })),
@@ -4336,4 +4263,4 @@ function layout(seedStr, x0, x1) {
     snow: (() => { const res = []; let on = false; for (let x = x0; x <= x1; x += 100) { const a = snowAmt(W, x) > 0.05; if (a !== on) { res.push(Math.round(x)); on = a; } } return res; })(),
   };
 }
-export const _debug = { sherpaTrail, stand, drift, lineShrine, trailParty, trailD, world, at, layout, valleyAt, heightAt, footAt, WL, surface, village, gompa, hamlet, flagSite, herd, sheepGroup, bridge, caravan, monkLine, wheelWall, lodge, camp, school, birdFlock, icefall, lake, fort, snowAmt, hamletExtras, hangingIce };
+export const _debug = { sherpaTrail, stand, drift, lineShrine, trailParty, trailD, world, at, layout, valleyAt, heightAt, footAt, WL, surface, village, gompa, hamlet, flagSite, herd, sheepGroup, bridge, caravan, monkLine, wheelWall, lodge, camp, school, icefall, lake, fort, snowAmt, hamletExtras, hangingIce };

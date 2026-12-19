@@ -3387,7 +3387,7 @@ function* flowers(ctx, out, W, dLo, dHi) {
     }
   }
 }
-// Birds on the wing within 84 m of the line: a kite soaring over the valley, herons and egrets
+// Birds on the wing within 84 m of the line: herons and egrets
 // beating slowly along the streams and terraces, gulls over the shore, crows over the town.
 function* birds(ctx, out, W, dLo, dHi) {
   for (const { i, wx0 } of cellsAround(ctx, FLY_CELL, 0)) {
@@ -3399,27 +3399,21 @@ function* birds(ctx, out, W, dLo, dHi) {
     const d = 42 + 36 * r();
     if (!inD(d, dLo, dHi)) continue;
     const x = c.wx - ctx.x0 + (r() - 0.5) * 6, gy = Math.max(SEA, W.H(c.wx, d));
-    if (k === K.VALLEY && r() < 0.5) flier(out, x, gy + 22 + 20 * r(), -d, c.dir, FUJI_FLY.kite, FLIGHT.SOAR);
-    else if (k === K.VALLEY) flier(out, x, gy + 6 + 6 * r(), -d, c.dir, FUJI_FLY.heron, FLIGHT.STEADY);
+    if (k === K.VALLEY) flier(out, x, gy + 6 + 6 * r(), -d, c.dir, FUJI_FLY.heron, FLIGHT.STEADY);
     else if (k === K.TERRACE) flier(out, x, gy + 7 + 8 * r(), -d, c.dir, FUJI_FLY.egret, FLIGHT.STEADY);
-    else if (k === K.COAST) {
-      const n = 1 + Math.floor(r() * 3);
-      for (let j = 0; j < n; j++) flier(out, x + (j - 1) * 4, gy + 5 + 12 * r(), -(d + (r() - 0.5) * 6), c.dir, FUJI_FLY.gull, FLIGHT.STEADY);
-    } else flier(out, x, gy + 14 + 8 * r(), -d, c.dir, FUJI_FLY.crow, FLIGHT.BURST);
+    else if (k === K.COAST) continue;   // (the gulls were here: events.js BIRDS)
+    else flier(out, x, gy + 14 + 8 * r(), -d, c.dir, FUJI_FLY.crow, FLIGHT.BURST);
   }
   if (out.due()) yield;
 }
 // The birds on the wing, drawn as large as they always were here (span as drawn, m). They were a
 // round body as long as a wing with two straight bars for wings; now flier() below.
 const FUJI_FLY = {
-  // a black kite over the valley: brown, a pale head, a shallow forked tail, fingered tips
-  kite: { span: 7.7, len: 3.2, chord: 0.3, sweep: 0.1, fingers: 4, tail: 'fork', pose: 'glide', dh: 0.08, body: [0.34, 0.24, 0.16], head: [0.5, 0.44, 0.36], bill: [0.16, 0.14, 0.1], billL: 0.05, wing: [0.3, 0.22, 0.15], hand: [0.24, 0.18, 0.13], tip: [0.07, 0.06, 0.05], tailC: [0.36, 0.26, 0.17], broad: 1, trail: [0.2, 0.15, 0.11] },
   // a grey heron, neck drawn back and legs trailing, broad bowed wings with black flight feathers
   heron: { span: 7.2, len: 3.0, chord: 0.34, sweep: 0.12, fingers: 3, tail: 'short', pose: 'up', up: 0.55, neck: 'fold', legs: [0.3, 0.28, 0.22], body: [0.5, 0.52, 0.56], head: [0.72, 0.72, 0.72], bill: [0.7, 0.6, 0.2], billL: 0.12, wing: [0.46, 0.48, 0.52], hand: [0.3, 0.31, 0.34], tip: [0.1, 0.1, 0.11], broad: 1 },
   // an egret: all white, neck drawn back, black legs trailing
   egret: { span: 6.7, len: 2.8, chord: 0.3, sweep: 0.12, fingers: 3, tail: 'short', pose: 'up', up: 0.55, neck: 'fold', legs: [0.1, 0.1, 0.1], body: [0.8, 0.8, 0.78], bill: [0.78, 0.66, 0.12], billL: 0.11, wing: [0.79, 0.79, 0.77], hand: [0.74, 0.74, 0.72], broad: 1 },
   // a black-tailed gull: white, grey wings with black tips, long and narrow
-  gull: { span: 5.7, len: 2.3, chord: 0.22, sweep: 0.2, tail: 'wedge', pose: 'up', up: 0.5, body: [0.8, 0.8, 0.78], bill: [0.8, 0.68, 0.12], billL: 0.07, wing: [0.55, 0.57, 0.6], hand: [0.5, 0.52, 0.56], tip: [0.07, 0.07, 0.08], tailC: [0.78, 0.78, 0.76] },
   // a jungle crow over the town: black, fingered, a rounded tail
   crow: { span: 4.8, len: 2.6, chord: 0.3, sweep: 0.06, fingers: 4, tail: 'wedge', pose: 'up', up: 0.6, body: [0.08, 0.08, 0.09], bill: [0.06, 0.06, 0.06], billL: 0.08, wing: [0.07, 0.07, 0.08], tip: [0.05, 0.05, 0.06] },
 };

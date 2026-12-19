@@ -20,11 +20,11 @@ const SLOT_WEIGHTS = { dawn: 0.22, day: 0.46, dusk: 0.32, night: 0 };
 const NEIGHBOURS = {
   downs: ['pinewood', 'karst', 'alps', 'tuscany', 'atlantic'], pinewood: ['downs', 'winter', 'alps', 'autumn'], saltflat: ['dunes', 'himalaya'],
   nightcity: ['motorway', 'estuary'], motorway: ['nightcity', 'estuary'], karst: ['fuji', 'downs', 'monsoon'],
-  dunes: ['saltflat'], himalaya: ['pinewood', 'winter'], winter: ['pinewood', 'himalaya'],
+  dunes: ['saltflat', 'savannah'], himalaya: ['pinewood', 'winter'], winter: ['pinewood', 'himalaya', 'fjord'],
   fuji: ['karst', 'downs', 'monsoon'], tropics: ['karst', 'fuji', 'monsoon', 'bayou'], alps: ['pinewood', 'downs', 'tuscany'],
   monsoon: ['karst', 'fuji', 'bayou'], tuscany: ['downs', 'alps'], autumn: ['pinewood', 'alps'],
-  savannah: ['dunes', 'saltflat', 'tuscany'],
-  atlantic: ['downs', 'pinewood', 'autumn'], estuary: ['nightcity', 'motorway', 'atlantic'], bayou: ['tropics', 'monsoon', 'autumn'],
+  savannah: ['dunes', 'saltflat', 'tuscany', 'tropics'], port: ['estuary', 'nightcity', 'motorway'], fjord: ['winter', 'himalaya', 'atlantic'],
+  atlantic: ['downs', 'pinewood', 'autumn'], estuary: ['nightcity', 'motorway', 'atlantic', 'port'], bayou: ['tropics', 'monsoon', 'autumn'],
 };
 // What each kind of scenery is like, for matching it to a song (see chooseBiome): [energy, bright].
 // energy 0 (still, spacious) .. 1 (driving); bright 0 (dark, cold, heavy) .. 1 (bright, warm, airy).

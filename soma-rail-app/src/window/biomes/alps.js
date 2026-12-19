@@ -64,7 +64,7 @@ import { makeTerrain } from '../terrain.js';
 import {
   KIND, MOVE, makeOut, worldSeed, worldRng, cellsAround, detail, shade, jitter, mul3, mix3, smooth,
   clamp, lerp, quatYaw, quatRoll, quatMul, quatXTo, rotY, SUN,
-  overheadLine, flightCell, flyBody, flyWing, FLIGHT, Q_ID, broadleaf, floatingIsland, chorus,
+  overheadLine, flightCell, flyBody, flyWing, Q_ID, broadleaf, floatingIsland, chorus,
   facetRock, grove,
 } from './kit.js';
 
@@ -2568,8 +2568,15 @@ function* person(ctx, out0, wx, y, d, o) {
   let lean = 0, hipH = 0.92;
   if (pose === 'scythe' || pose === 'rake') lean = 0.38; else if (pose === 'ride') { lean = 0.5; hipH = 1.0; } else if (pose === 'sit') hipH = 0.55; else if (pose === 'walk') lean = 0.1;
   if (pose === 'sit') { seg([0, hipH, 0.1], [0.42, hipH + 0.02, 0.1], lr, legC); seg([0.42, hipH, 0.1], [0.45, 0.1, 0.1], lr, legC); seg([0, hipH, -0.1], [0.42, hipH + 0.02, -0.1], lr, legC); }
-  else if (pose === 'ride') { seg([0, hipH, 0.1], [0.16, 0.62, 0.12], lr, legC); seg([0.16, 0.62, 0.12], [0.08, 0.3, 0.12], lr, legC); seg([0, hipH, -0.1], [0.22, 0.75, -0.12], lr, legC); seg([0.22, 0.75, -0.12], [0.3, 0.45, -0.12], lr, legC); }
-  else {
+  else if (pose === 'ride') {
+    // each foot on its pedal, half a turn apart, the knee ahead of the line from hip to foot
+    for (const sg of [1, -1]) {
+      const a = -((o.ph || 0) + (sg > 0 ? 0 : 0.5)) * Math.PI * 2, fu = 0.2 + 0.17 * Math.cos(a), fh = 0.4 + 0.17 * Math.sin(a);
+      const dx = fu, dy = fh - hipH, D = Math.hypot(dx, dy), bow = Math.sqrt(Math.max(0, 0.41 * 0.41 - D * D / 4));
+      const ku = dx / 2 - (dy / D) * bow, kh = hipH + dy / 2 + (dx / D) * bow;
+      seg([0, hipH, sg * 0.1], [ku, kh, sg * 0.12], lr, legC); seg([ku, kh, sg * 0.12], [fu, fh, sg * 0.12], lr, legC);
+    }
+  } else {
     const st = pose === 'walk' ? 0.26 * sw : pose === 'scythe' ? 0.2 : 0.04;
     seg([0, hipH, 0.1], [st, 0.04, 0.12], lr, legC);
     seg([0, hipH, -0.1], [-st, 0.04, -0.12], lr, legC);
@@ -2609,7 +2616,8 @@ function* person(ctx, out0, wx, y, d, o) {
   if (out0.due()) yield;
 }
 // A bicycle and its rider, heading along the road.
-function* cyclist(ctx, out0, wx, y, d, yaw, r, k = 1.45) {
+// ph (0..1) is how far round the pedals are.
+function* cyclist(ctx, out0, wx, y, d, yaw, r, k = 1.45, ph = 0) {
   const { P, seg } = figure(ctx, out0, wx, y, d, yaw, k, KIND.OTHER);
   const tr = Math.max(0.03 * k, thin(d, 0.8)) / k, dk = [0.08, 0.08, 0.09];
   // wheels: rings of short struts
@@ -2621,7 +2629,7 @@ function* cyclist(ctx, out0, wx, y, d, yaw, r, k = 1.45) {
   seg([-0.52, 0.36, 0], [-0.1, 0.92, 0], tr, fc); seg([-0.1, 0.92, 0], [0.42, 0.88, 0], tr, fc); seg([0.42, 0.88, 0], [0.52, 0.36, 0], tr, fc); seg([-0.1, 0.92, 0], [0.08, 0.36, 0], tr, fc); seg([0.08, 0.36, 0], [0.42, 0.88, 0], tr, fc);
   const ci = Math.floor(r() * COAT_COL.length);
   const p = P(-0.12, 0, 0);
-  yield* person(ctx, out0, p[0] + ctx.x0, y, -p[2], { yaw, k, coat: COAT_COL[ci], legs: [0.08, 0.08, 0.1], pose: 'ride', hat: COAT_COL[(ci + 3) % COAT_COL.length] });
+  yield* person(ctx, out0, p[0] + ctx.x0, y, -p[2], { yaw, k, coat: COAT_COL[ci], legs: [0.08, 0.08, 0.1], pose: 'ride', ph, hat: COAT_COL[(ci + 3) % COAT_COL.length] });
 }
 // A box on wheels heading along yaw: a post bus (yellow, a red band, a white roof), a car, or a
 // tractor with a trailer of hay. Sides, ends and top are all drawn; the window sees the top.
@@ -2772,64 +2780,19 @@ function* deer(ctx, out, W, dLo, dHi) {
     }
   }
 }
-// A golden eagle soaring, or a flock of choughs (black, yellow bills), over the meadows near the
-// line. They fly (MOVE.FLY): everything in one flight cell goes the same way, wings drawn up.
-// The eagle soars (FLIGHT.SOAR: wings held, two slow beats now and then); the choughs flap in bursts.
-// The eagle hangs facing the train, nose a little up, as a soaring bird drifts on the wind (as in
-// pinewood.js): seen from below and in front, its long broad wings spread across the frame in a
-// shallow V, each an arm, a hand and dark splayed fingers, the golden head small over a short,
-// foreshortened body, the tail beyond. Seen from the side, a bird flying along the line is a long
-// body with its wings end on (a stroke), which is what this replaced.
-function soaringEagle(out, x, y, z, dir, yaw) {
-  const S = 2.0, d = -z, K_ = KIND.OTHER, SO = FLIGHT.SOAR, minR = 0.0008 * d, pitch = 0.5;
-  const sy = Math.sin(yaw), cy = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch);
-  const F0 = [dir * cy, 0, -sy], A = [dir * sy, 0, cy], F = [F0[0] * cp, sp, F0[2] * cp], U = [-F0[0] * sp, cp, -F0[2] * sp];
-  // u forward along the body, s out along the span, w up from the back (all in units of S)
-  const P = (u, s, w) => [x + (u * F[0] + s * A[0] + w * U[0]) * S, y + (u * F[1] + s * A[1] + w * U[1]) * S, z + (u * F[2] + s * A[2] + w * U[2]) * S];
-  const piece = (a, b, r, c) => {
-    const pa = P(...a), pb = P(...b), lift = Math.max(0.02, 0.3 * Math.abs(a[1] + b[1]) / 2 * S);
-    flyWing(out, pa[0], pa[1], pa[2], pb[0], pb[1], pb[2], Math.max(r * S, minR), c, 1, (pa[1] + pb[1]) / 2 - lift, K_, SO);
-  };
-  // body pieces: flat ovals facing the window, laid along the body as the eye sees it
-  const vl = Math.hypot(y - 2.6, z) || 1, vY = (y - 2.6) / vl, vZ = z / vl;
-  const fh = F[0], fv = -F[1] * vZ + F[2] * vY, fl = Math.hypot(fh, fv), th = Math.atan2(fv, fh) / 2, QB = [0, 0, Math.sin(th), Math.cos(th)];
-  const bodyC = (p, sx, sy2, c) => flyBody(out, p[0], p[1], p[2], Math.max(sy2 * S, sx * fl * S, minR), Math.max(sy2 * S, minR), c, QB, K_, SO);
-  const brown = [0.24, 0.17, 0.1], cov = [0.36, 0.27, 0.16], flight = [0.2, 0.15, 0.1], tip = [0.07, 0.06, 0.05];
-  for (const sg of [1, -1]) {
-    const sh = sg > 0 ? 1 : 0.82;   // the far wing a little darker
-    // the arm: leading edge (pale coverts), middle, trailing edge; the wing broadest at the wrist
-    piece([0.18, sg * 0.1, 0], [0.22, sg * 0.85, 0.1], 0.08, mul3(cov, sh));
-    piece([-0.03, sg * 0.1, 0], [-0.03, sg * 0.85, 0.1], 0.09, mul3(brown, sh));
-    piece([-0.24, sg * 0.1, 0], [-0.28, sg * 0.85, 0.1], 0.08, mul3(flight, sh));
-    // the hand, narrowing toward the fingers
-    piece([0.2, sg * 0.85, 0.1], [0.12, sg * 1.25, 0.17], 0.065, mul3(cov, sh * 0.85));
-    piece([-0.2, sg * 0.85, 0.1], [-0.14, sg * 1.25, 0.17], 0.075, mul3(flight, sh));
-    // the fingers: four primaries splayed at the tip, the leading one shortest
-    for (let f = 0; f < 4; f++) {
-      const u = 0.1 - 0.08 * f;
-      piece([u, sg * 1.2, 0.16], [u + (u + 0.03) * 0.6 - 0.03, sg * (1.5 + 0.05 * (f === 1 || f === 2 ? 1 : 0)), 0.2], 0.024, mul3(tip, sh));
-    }
-  }
-  // the tail: a fan behind the body, in the plane of the wings
-  piece([-0.3, 0, 0], [-0.72, 0.1, 0], 0.06, flight);
-  piece([-0.3, 0, 0], [-0.72, -0.1, 0], 0.06, flight);
-  // body, golden nape and head, bill
-  bodyC(P(0, 0, 0), 0.38, 0.12, brown);
-  bodyC(P(0.32, 0, 0.02), 0.1, 0.085, [0.5, 0.38, 0.2]);
-  bodyC(P(0.44, 0, 0.03), 0.08, 0.07, [0.6, 0.47, 0.24]);
-  bodyC(P(0.55, 0, 0.02), 0.04, 0.025, [0.26, 0.24, 0.2]);
-}
+// A flock of choughs (black, yellow bills) over the meadows near the line. They fly (MOVE.FLY):
+// everything in one flight cell goes the same way, wings drawn up for the burst beat. (The eagle that
+// hung here is one of events.js BIRDS now, circling.)
 function* birds(ctx, out, W, dLo, dHi) {
   for (const { i, wx0 } of cellsAround(ctx, BIRDCELL, 30)) {
     const r = worldRng(ctx, 661, i);
     if (r() > 0.7) continue;
-    const fc = flightCell(wx0 + r() * BIRDCELL), d = 46 + 62 * r(), eagle = r() < 0.45;
+    const fc = flightCell(wx0 + r() * BIRDCELL), d = 46 + 62 * r();
+    if (r() < 0.45) continue;
     if (!inD(d, dLo, dHi) || !inX(ctx, fc.wx, 12)) continue;
-    const y0 = W.H(fc.wx, d) + (eagle ? 16 + 14 * r() : 9 + 10 * r()), K_ = KIND.OTHER, dir = fc.dir;
-    note(eagle ? 'eagle' : 'choughs', fc.wx, d, y0);
-    if (eagle) {
-      soaringEagle(out, fc.wx - ctx.x0, y0, -d, dir, -Math.PI / 2 + 0.3 * Math.sin(i * 1.7));
-    } else {
+    const y0 = W.H(fc.wx, d) + 9 + 10 * r(), K_ = KIND.OTHER, dir = fc.dir;
+    note('choughs', fc.wx, d, y0);
+    {
       // a chough from the side: a slim black body, a small head with the curved yellow bill, a
       // square tail, and long wings (drawn up for the burst beat) with their chord showing, the
       // hand's fingers spread
@@ -2894,9 +2857,8 @@ function* people(ctx, out, W, dLo, dHi) {
     }
   }
 }
-// Along the valley road: white marker posts with black caps, a wooden fence in stretches, and
-// what is on the road: the yellow post bus, cars, a tractor with a load of hay, cyclists.
-const VEHCELL = 340;
+// Along the valley road: white marker posts with black caps and a wooden fence in stretches. (What
+// drives on it moves, so no chunk holds it: see `traffic` at the end.)
 function* roadLife(ctx, out, W, dLo, dHi) {
   for (const { i, wx0 } of cellsAround(ctx, 24, 0)) {
     const xx = xAt(W, wx0), d = xx.rd + 3.6;
@@ -2917,21 +2879,9 @@ function* roadLife(ctx, out, W, dLo, dHi) {
     for (const h of [0.5, 1.0]) bar(out, x, ya + h, -da, x + 3.4, yb + h, -db, tr * 0.8, mul3(pc, 1.15), 2, KIND.FENCE);
     if (out.due()) yield;
   }
-  for (const { i, wx0 } of cellsAround(ctx, VEHCELL, 20)) {
-    const r = worldRng(ctx, 695, i);
-    if (r() > 0.6) continue;
-    const wx = wx0 + r() * VEHCELL, xx = xAt(W, wx), u = r(), dirn = r() < 0.5 ? 1 : -1;
-    const d = xx.rd + dirn * 1.35, yaw = Math.atan((xAt(W, wx + 4).rd - xAt(W, wx - 4).rd) / 8) + (dirn > 0 ? 0 : Math.PI);
-    if (!inD(d, dLo, dHi) || !inX(ctx, wx, 12)) continue;
-    note(u < 0.25 ? 'bus' : u < 0.5 ? 'tractor' : u < 0.68 ? 'car' : 'cyclists', wx, d);
-    if (u < 0.25) yield* vehicle(ctx, out, W, wx, d, yaw, 'bus', r);
-    else if (u < 0.5) yield* vehicle(ctx, out, W, wx, d, yaw, 'tractor', r);
-    else if (u < 0.68) yield* vehicle(ctx, out, W, wx, d, yaw, 'car', r);
-    else { const n = 2 + Math.floor(r() * 3); for (let j = 0; j < n; j++) { const ax = wx + dirn * j * 3.2, ad = xAt(W, ax).rd + dirn * (1.2 + 0.5 * (j % 2)); yield* cyclist(ctx, out, ax, W.H(ax, ad) + 0.05, ad, yaw, r); } }
-  }
 }
 // The branch road: a pale ribbon across the floor from its bridge and to and fro up the slope,
-// marker posts at the bends, a post bus somewhere on the climb. Drawn piecewise by every band.
+// marker posts at the bends. Drawn piecewise by every band.
 function* hairpins(ctx, out, W, dLo, dHi) {
   for (const { i } of cellsAround(ctx, HPCELL, 260)) {
     const h = hairpin(W, i);
@@ -2957,7 +2907,7 @@ function* hairpins(ctx, out, W, dLo, dHi) {
       d += step;
       if (out.due()) yield;
     }
-    // posts at the bends, and the bus
+    // posts at the bends
     for (let j = 0; j <= h.n; j++) {
       const d = h.d0 + j * h.sp, wx = j % 2 === 0 ? h.xa : h.xb, sg = Math.sign(wx - h.wx);
       if (!inD(d, dLo, dHi)) continue;
@@ -2965,14 +2915,6 @@ function* hairpins(ctx, out, W, dLo, dHi) {
         const px = wx + sg * (4 + 0.004 * d), pd = d + (m - 1.5) * 4, y = W.H(px, pd), tr = thin(pd, 1.5);
         if (inX(ctx, px, 1)) bar(out, px - ctx.x0, y, -pd, px - ctx.x0, y + 1.3 + 0.002 * pd, -pd, tr, m % 2 ? [0.75, 0.2, 0.12] : [0.78, 0.78, 0.75], 2, KIND.FENCE);
       }
-    }
-    const r = makeRng(hashInts(h.seed, 9));
-    const bd = h.d0 + (1.5 + Math.floor(r() * 3)) * h.sp + 0.5 * h.sp * 0, bj = Math.floor((bd - h.d0) / h.sp);
-    const bdm = h.d0 + (bj + 0.5) * h.sp, bwx = hairpinX(h, bdm);
-    if (inD(bdm, dLo, dHi) && inX(ctx, bwx, 16)) {
-      const dirn = bj % 2 === 0 ? Math.sign(h.xb - h.xa) : Math.sign(h.xa - h.xb);
-      note('hairpin bus', bwx, bdm);
-      yield* vehicle(ctx, out, W, bwx, bdm, Math.atan2(h.sp, 2 * h.L * dirn), 'bus', r, 1.25 + bdm / 420);
     }
   }
 }
@@ -3419,6 +3361,24 @@ function* far(ctx0, emit) {
   yield* fillView(ctx, out, W, { cover: 2.3, strips: 40, far: true, far2: true, minR: 0.001, maxR: 0.02, floor: 0.08, occl: occlBefore(W, [900, 1300, 1800, 2300, 2900]) });
 }
 
+// What drives on the valley road (traffic.js moves it, and says what these two are). The lane the
+// train's way is the far one; each vehicle is drawn as the rest of this valley is, at the size that
+// suits REFD metres out, and the cyclists' frames are the turn of their pedals.
+const REFD = 42;
+function roadLane(wx, dir, terrain) {
+  const W = world({ terrain }), d = xAt(W, wx).rd + dir * 1.35;
+  return { d, y: W.H(wx, d) };
+}
+function roadBody(kind, seed, phase, dir) {
+  const list = [], r = makeRng(seed), n = 2 + Math.floor(r() * 3), yaw = dir > 0 ? 0 : Math.PI;
+  const ctx = { x0: 0, length: 1e6, rng: r, count: 1, layer: 'near' }, flat = { H: () => 0 };
+  const out = (x, y, z, sx, sy, sz, cr, cg, cb, o = 1, qx = 0, qy = 0, qz = 0, qw = 1) => { list.push([x, y, z + REFD, sx, sy, sz, cr, cg, cb, o, qx, qy, qz, qw]); return true; };
+  out.due = () => false; out.left = () => 1e6; out.density = 1; out.detailK = 0.8; out.ctx = ctx; out.n = 0; out.limit = Infinity;
+  if (kind === 'cyclists') for (let j = 0; j < n; j++) for (const _ of cyclist(ctx, out, (j - (n - 1) / 2) * 3.4, 0.05, REFD + 0.5 * (j % 2), yaw, r, 1.45, phase + j * 0.23)) void _;
+  else for (const _ of vehicle(ctx, out, flat, 0, REFD, yaw, kind, r)) void _;
+  return list;
+}
+
 export const alpsBiome = {
   name: 'alps',
   palette: PAL,
@@ -3440,6 +3400,11 @@ export const alpsBiome = {
   // For the shows (events.js): the ground's height as drawn here (the engine's terrain is flat
   // under this valley). Pure; draws nothing.
   ground: (wx, d, terrain) => world({ terrain }).H(wx, d),
+  traffic: {
+    kinds: { bus: { w: 2, v: [13, 16], len: 14 }, car: { w: 4, v: [17, 22], len: 6 }, tractor: { w: 1.5, v: [6, 8], len: 13 }, cyclists: { w: 4, v: [6.5, 9], len: 12, stride: 8, steps: 10 } },
+    gap: [90, 260],
+    lane: roadLane, build: roadBody,
+  },
 };
 
 // ---------------------------------------------------------------------------------------------

@@ -3096,103 +3096,6 @@ function* skeins(ctx, out, W, dLo, dHi) {
     if (out.due()) yield;
   }
 }
-// The bald eagle (pinewood's sea eagle, with a white head and tail on a dark brown bird), facing
-// the train, nose up, wings spread across the frame, hanging over the lake at or below the eye so
-// the water and the far shore stand behind it. FLIGHT.SOAR: it glides with its wings as drawn, and
-// every twelve seconds or so makes two slow, deep beats; each wing piece is given a lift in
-// proportion to how far out along the wing it lies (EAGLE.lift metres per metre of half span, none
-// for the body and tail), and the shader swings it from a third of that above where it is drawn to
-// a little more than all of it below.
-const EAGLE = {
-  S: 2.6, lift: 0.42,
-  wing: [[0.06, 0.2, -0.34, 0], [0.48, 0.24, -0.37, 0.05], [0.88, 0.2, -0.22, 0.1]],
-  arm: [[0.17, 0.12, 0.08], [0.14, 0.1, 0.07], [0.1, 0.08, 0.06]], hand: [[0.15, 0.11, 0.08], [0.11, 0.08, 0.06], [0.08, 0.06, 0.05]],
-  fingers: [7, 0.32, 0.02, [0.06, 0.05, 0.045]],
-  tail: [0.3, 0.07, 0.15, 0.4, [0.78, 0.77, 0.74]],
-  body: [0.36, 0.13, [0.15, 0.11, 0.08]], head: [0.46, 0.075, [0.78, 0.77, 0.74]], bill: [0.6, 0.05, [0.8, 0.64, 0.15]],
-};
-function drawEagle(out, x, y, z, b) {
-  const R = EAGLE, S = R.S * (0.92 + 0.18 * smooth(50, 110, -z)), dir = b.dir, d = -z, K = KIND.OTHER, minR = 0.0008 * d;
-  const yaw = b.yaw, pitch = b.pitch, bank = b.bank;
-  const sy = Math.sin(yaw), cy = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch), sb = Math.sin(bank), cb = Math.cos(bank);
-  const F0 = [dir * cy, 0, -sy], A0 = [dir * sy, 0, cy];
-  const Fv = [F0[0] * cp, sp, F0[2] * cp], U1 = [-F0[0] * sp, cp, -F0[2] * sp];
-  const A = [A0[0] * cb + U1[0] * sb, U1[1] * sb, A0[2] * cb + U1[2] * sb], U = [U1[0] * cb - A0[0] * sb, U1[1] * cb, U1[2] * cb - A0[2] * sb];
-  const P = (u, s, w) => [x + (u * Fv[0] + s * A[0] + w * U[0]) * S, y + (u * Fv[1] + s * A[1] + w * U[1]) * S, z + (u * Fv[2] + s * A[2] + w * U[2]) * S];
-  const SOAR = FLIGHT.SOAR;
-  const piece = (a, e, r, col, n, wing = true) => {
-    for (let i = 0; i < n; i++) {
-      const t0 = i / n, t1 = (i + 1) / n;
-      const pa = P(lerp(a[0], e[0], t0), lerp(a[1], e[1], t0), lerp(a[2], e[2], t0));
-      const pb = P(lerp(a[0], e[0], t1), lerp(a[1], e[1], t1), lerp(a[2], e[2], t1));
-      // the lift: metres out from the body along the span, at the piece's middle
-      const span = Math.abs(lerp(a[1], e[1], (t0 + t1) / 2)) * S;
-      const lift = wing ? Math.max(0.02, R.lift * span) : 0.02;
-      flyWing(out, pa[0], pa[1], pa[2], pb[0], pb[1], pb[2], Math.max(r, minR), col, 1, (pa[1] + pb[1]) / 2 - lift, K, SOAR);
-    }
-  };
-  // body pieces are flat ovals facing the window: each laid along the body as the eye sees it, so a
-  // bird facing the train shows a short, foreshortened body and not a long bar across its wings
-  const vl = Math.hypot(y - CAMY, z) || 1, vY = (y - CAMY) / vl, vZ = z / vl;
-  const fh = Fv[0], fv = -Fv[1] * vZ + Fv[2] * vY, fl = Math.hypot(fh, fv), fth = Math.atan2(fv, fh) / 2, QB = [0, 0, Math.sin(fth), Math.cos(fth)];
-  const bodyC = (p, sx, sy2, c) => flyBody(out, p[0], p[1], p[2], Math.max(sy2, sx * fl, minR), Math.max(sy2, minR), c, QB, K, SOAR);
-  for (const sg of [1, -1]) {
-    const shd = sg > 0 ? 1 : 0.82, pts = R.wing;
-    for (let j = 0; j + 1 < pts.length; j++) {
-      const Ap = pts[j], Bp = pts[j + 1], chord = (Ap[1] - Ap[2] + Bp[1] - Bp[2]) / 2, r = chord / 8 * 1.35 * S;
-      for (let k = 0; k < 4; k++) {
-        const f = (k + 0.5) / 4, ua = lerp(Ap[1], Ap[2], f), ub = lerp(Bp[1], Bp[2], f);
-        const col = (j === 0 ? R.arm : R.hand)[Math.min(2, Math.max(0, k - (k > 1 ? 1 : 0)))];
-        const n = Math.max(1, Math.ceil(Math.hypot(Bp[0] - Ap[0], ub - ua) * S / (1.6 * r)));
-        piece([ua, sg * Ap[0], Ap[3]], [ub, sg * Bp[0], Bp[3]], r, mul3(col, shd), n);
-      }
-    }
-    const Hh = pts[pts.length - 1], [nf, fl, sweep, fc] = R.fingers, mid = (Hh[1] + Hh[2]) / 2, rf = (Hh[1] - Hh[2]) / (2 * nf) * 1.2 * S;
-    for (let q = 0; q < nf; q++) {
-      const f = (q + 0.5) / nf, ub = lerp(Hh[1], Hh[2], f), len = fl * (1 - 0.45 * Math.pow(Math.abs(2 * f - 1.3) / 1.3, 1.5));
-      piece([ub, sg * (Hh[0] - 0.04), Hh[3]], [ub + (ub - mid) * 0.7 - sweep, sg * (Hh[0] + len), Hh[3] + 0.04], rf, mul3(fc, shd), 2);
-    }
-  }
-  const [tl, tw0, tw1, wedge, tc] = R.tail, u0 = -R.body[0] * 0.75, rt = tw1 / 3.2 * S;
-  for (const f of [-1, -0.5, 0, 0.5, 1]) piece([u0, f * tw0, 0], [u0 - tl * (1 + wedge * 0.35 * (1 - Math.abs(f))), f * tw1, 0], rt, tc, 2, false);
-  const [bl, br, bc] = R.body, [hu, hr, hc] = R.head, [bu, bR, bcol] = R.bill;
-  bodyC(P(0, 0, 0), bl * S, br * S, bc);
-  bodyC(P(hu * 0.7, 0, 0.02), hr * 1.4 * S, br * 0.7 * S, mix3(bc, hc, 0.4));
-  bodyC(P(hu, 0, 0.03), hr * 1.25 * S, hr * S, hc);
-  bodyC(P(bu, 0, 0.01), bR * 1.6 * S, bR * S, bcol);
-}
-const EAGLECELL = 4200;
-function eagleOf(W, i) {
-  return cache(W, ST.EAGLE, i, () => {
-    const r = makeRng(hashInts(W.ws, 151, i));
-    if (r() > 0.85) return null;
-    for (let t = 0; t < 8; t++) {
-      let fc = flightCell((i + 0.32 + 0.36 * r()) * EAGLECELL);
-      if (fc.dir < 0) fc = flightCell(fc.wx + FLY_CELL);
-      const m = ((fc.wx % 200) + 200) % 200;
-      if (m < 16 || m > 184) continue;                     // the whole bird inside one near-band chunk
-      const x = xAt(W, fc.wx, { ...XT });
-      // out over the water, within the flight class's 120 m, and at or a little below the eye, so
-      // the lake and the far shore stand behind it and it is seen whole
-      const d = Math.max(x.nd + 20, 70) + 40 * r();
-      if (d > 116 || d > x.fd - 25) continue;
-      const y = CAMY - 1 - 6 * r();
-      return { wx: fc.wx, d, y, dir: fc.dir, yaw: -Math.PI / 2 + (r() - 0.5) * 0.6, pitch: 0.3 + 0.1 * r(), bank: (r() - 0.5) * 0.4 };
-    }
-    return null;
-  });
-}
-function* eagles(ctx, out, W) {
-  for (const { i } of cellsAround(ctx, EAGLECELL, 40)) {
-    const b = eagleOf(W, i);
-    if (!b) continue;
-    const x = b.wx - ctx.x0;
-    if (x < -20 || x > ctx.length + 20) continue;
-    drawEagle(out, x, b.y, -b.d, b);
-    note('eagle', b.wx, b.d, { y: Math.round(b.y) });
-    if (out.due()) yield;
-  }
-}
 
 // ---------------------------------------------------------------------------------------------
 // Leaves. Falling: maple leaves drifting down among the nearer trees (MOVE.FALL with a round
@@ -3665,7 +3568,6 @@ function* near(ctx0, emit) {
   yield* waterThings(ctx, out, W, ctx.zNear, ctx.zFar);
   yield* wildlife(ctx, out, W, ctx.zNear, ctx.zFar);
   yield* skeins(ctx, out, W, ctx.zNear, ctx.zFar);
-  yield* eagles(ctx, out, W);
   yield* fallingLeaves(ctx, out, W, ctx.zNear, 75, 5, 8);
   yield* floating(ctx, out, W, ctx.zNear, 90, 10);
   yield* mist(ctx, out, W, 40, ctx.zFar, 40, 26);
@@ -3944,7 +3846,6 @@ function layout(seedStr, x0, x1) {
     stations: list(STACELL, stationOf, (t) => ({ wx: R(t.wx) })),
     stores: list(STORECELL, storeOf, (t) => ({ wx: R(t.wx) })),
     towers: list(TOWERCELL, towerOf, (t) => ({ wx: R(t.wx), d: R(t.d), h: R(t.h) })),
-    eagles: list(EAGLECELL, eagleOf, (b) => ({ wx: R(b.wx), d: R(b.d), y: R(b.y) })),
     skeins: list(GEESECELL, skeinOf, (k) => ({ wx: k.fc.wx, dir: k.fc.dir, d: R(k.d), y: R(k.y), n: k.n, pair: k.pair, high: k.high })),
     wild: Object.keys(WILD).flatMap((k) => list(WILD[k].cell, (W2, i) => wildOf(W2, k, i), (g) => ({ kind: k, wx: R(g.wx), d: R(g.d), n: g.n }))),
     boats: list(BOATCELL, boatOf, (b) => ({ wx: R(b.wx), d: R(b.d), type: b.type, moving: b.moving })),

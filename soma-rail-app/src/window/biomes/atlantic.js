@@ -34,21 +34,20 @@
 // and crag foot stand proud of the water.
 //
 // THE SEA'S LIFE. Grey and common seals hauled out in threes to eights on skerries within 220 m
-// (the banana pose, head and tail raised), more heads in the water by them; a pod of dolphins at
-// 150-460 m, each a frozen moment of the leap (MOVE.RIDE carries them along at their own pace);
-// a basking shark's fin and tail tip nearer in (RIDE too); a minke's back, a whale's blow or a
-// humpback's fluke at 650-1150 m, still. Boats: strings of lobster-pot buoys off rock (each float a
+// (the banana pose, head and tail raised), more heads in the water by them;
+// a basking shark's fin and tail tip nearer in (MOVE.RIDE). Nothing that leaps or dives is drawn here, where it
+// would hang in the air: dolphins and whales are a show (shows/breach.js). Boats: strings of lobster-pot buoys off rock (each float a
 // chorus group, so they bob in turns), a currach rowed by three, a trawler a mile out with gulls
 // over her stern. All are drawn larger than life (1.5-5x) so they read at their distance.
 //
 // THE BEAT. Split, never in unison (beatKinds is only KIND.LIGHT): breaker lines take the group
 // pairs 0/2 and 1/3 alternately and change group every 30-60 m along a line; the waterline, rock
-// foam, crag foam and gannet splashes are grouped by place; swell crests, whitecaps out to 1.5 km
+// foam and crag foam are grouped by place; swell crests, whitecaps out to 1.5 km
 // and pot buoys are chorus groups; cottages take 1/3 by place, gorse and fuchsia 0/2, hawthorns
 // 1/3, the rowan in a ruin 1/3; machair flowers and thrift are chorus groups by colour and place;
 // marram sways; sheep, cattle, seals, people, rowers, dogs and the trawler's gulls FLASH; boats,
-// creels, whales and peat stacks are STILL, pennants and washing FLAG; chimney smoke, spray, a
-// whale's blow and the water off a fluke VAPOUR. The lighthouse lamp and its beam (dusk and night,
+// creels and peat stacks are STILL, pennants and washing FLAG; chimney smoke and
+// spray VAPOUR. The lighthouse lamp and its beam (dusk and night,
 // centred on the lamp so the whole beam flares with it) are MOVE.CHASE, as are the quay and
 // breakwater lamps (strung along the line, so they chase) and the far islands' lights by night.
 // Lit windows carry the village and the crofts at night.
@@ -61,12 +60,8 @@
 // stub, rubble, nettles, often a rowan growing inside. The lighthouse keepers' cottages stand on
 // the crag top beside the tower.
 //
-// BIRDS. Gannets glide (FLIGHT.SOAR) and dive (a folded white streak over a splash), herring gulls
-// and fulmars glide too (SOAR); now and then a skein of geese (STEADY, within 84 m). The seabirds'
-// wings are smooth arcs (seabirdWing()): six overlapping pieces along a bent line from the body to
-// the swept tip, each lifted in proportion to its distance out, so the shader's whole-bird drop on
-// the down-stroke bends the wing down through a curve rather than folding it at a joint. Gulls have
-// a grey upper wing, black tips and a white trailing edge.
+// BIRDS. Now and then a skein of geese (STEADY, within 84 m). The gulls, gannets and sea eagles are in
+// events.js BIRDS: they wheel and bank on paths of their own.
 //
 // No overhead line (a Hebridean branch has none): old timber telegraph poles and two wires instead.
 //
@@ -77,7 +72,7 @@ import { hashInts, hashString, makeRng, noise1, noise2 } from '../rng.js';
 import { makeTerrain } from '../terrain.js';
 import {
   KIND, MOVE, makeOut, worldSeed, cellsAround, detail, shade, jitter, mul3, mix3, smooth, clamp, lerp, norm3,
-  quatYaw, quatUpTo, quatXTo, strut, facetRock, flightCell, rideCell, flyBody, flyWing, FLIGHT, grove, chorus, Q_ID,
+  quatYaw, quatUpTo, quatXTo, strut, facetRock, flightCell, rideCell, FLIGHT, grove, chorus, 
   wires, swayStrut, church, floatingIsland,
 } from './kit.js';
 
@@ -2111,92 +2106,9 @@ function* lighthouse(ctx, out, x, y0, d, r, L, night) {
 }
 
 // --- birds ---------------------------------------------------------------------------------------
-// Gannets: big white birds with black wingtips, gliding on long straight wings (FLIGHT.SOAR), and
-// out over the water folded into a white streak diving onto a splash (the splash answers the beat).
-// Gulls about the harbour and the strand and fulmars stiff-winged along the cliffs, all gliding
-// (FLIGHT.SOAR), and now and then a skein of geese low along the shore (a steady beat, within 84 m
-// of the line).
-//
-// A wing is a curve, not a bent stick. The gull used to have two straight pieces a side meeting at
-// a sharp elbow, drawn up in a V and dropped in bursts: it read as an angular stick. Now every wing
-// is drawn by seabirdWing() from a list of stations from the shoulder to the tip, one short piece
-// between each pair, neighbours overlapping and turning by no more than about 20 degrees, thinning
-// to the tip, with a thin pale strand along the trailing edge and the hand in its own colour.
-//
-// How the shader moves it (sparkPatch.js, flight; kit.js FLIGHT): each piece is carried up and down
-// by a multiple of its lift, which is its height above rootY. Here the lift is LAM times the piece's
-// distance out from the body, so the beat shears the whole wing about the shoulder: the curve keeps
-// its shape and only tilts. Worked out for the gull (stations below, LAM 0.45, k the bird's scale):
-// drawn, the wing rises from the shoulder to the wrist (0.10 k up at 45% out) and droops to the
-// tip (0.01 k below the shoulder), the hand swept back; at the top of a SOAR beat (+1/3 lift) the
-// tip is 0.11 k up, a shallow raised gull wing; at the bottom (-1.15 lift) the wrist is 0.09 k and
-// the tip 0.39 k below the shoulder, the wing bowed down in a smooth arc 29 degrees below level,
-// which is a downstroke. Six pieces a side, 0.12 k long: neighbours then stand 0.06 k further apart
-// in height than drawn, inside their overlap (the pieces are 0.11 to 0.05 k thick where they
-// join), so the wing bends rather than parting into beads (seen pinned in the CPU preview).
-// Why SOAR for the gulls (they were BURST): a gull over a shore spends most of its time gliding on
-// the wind, wings held in that crooked arc, with a few slow deep beats now and then, and SOAR is
-// exactly that (held as drawn, two slow beats every twelve seconds or so). STEADY (1.7 lift, twice a
-// second without pause) is a goose's beat, and its deeper swing would break a curved wing into a
-// zig-zag at the bottom of every stroke; BURST snaps between two frames, which is what made the
-// old wing look mechanical.
-const SB_LAM = 0.45;
-// st: stations [forward, up, out] in units of k from the bird's middle (forward is along dir, out is
-// across the line, mirrored for the far wing by sg); r0, r1 the thickness at shoulder and tip;
-// col(i) the colour of piece i; te the trailing edge's [colour, offset back in k, pieces it runs].
-function seabirdWing(out, x, y, z, dir, sg, k, st, r0, r1, col, te, flight, lam = SB_LAM) {
-  const mv = MOVE.FLY | ((flight & 3) << 4), n = st.length - 1, o0 = st[0][2];
-  const piece = (a, b, i, r, c, back) => {
-    const ax = x + dir * (a[0] - back) * k, ay = y + a[1] * k, az = z + sg * a[2] * k;
-    const bx = x + dir * (b[0] - back) * k, by = y + b[1] * k, bz = z + sg * b[2] * k;
-    const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.hypot(dx, dy, dz) || 1e-6;
-    const q = quatXTo(dx / len, dy / len, dz / len);
-    const lift = Math.max(0.02, lam * ((a[2] + b[2]) / 2 - o0) * k);
-    out((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2, len * 0.62, r, lift / 50, Math.min(c[0], 0.82), Math.min(c[1], 0.82), Math.min(c[2], 0.82), 1, q[0], q[1], q[2], q[3], KIND.OTHER, mv);
-  };
-  for (let i = 0; i < n; i++) {
-    const t = (i + 0.5) / n, r = lerp(r0, r1, t);
-    piece(st[i], st[i + 1], i, r, col(i), 0);
-    if (te && i < te[2]) piece(st[i], st[i + 1], i, r * 0.42, te[0], te[1] * (1 - 0.4 * t));
-  }
-}
-// The stations of each kind of wing, shoulder to tip: [forward, up, out] in k.
-const GULL_WING = [[0, 0.02, 0.06], [0.012, 0.065, 0.18], [0.022, 0.095, 0.3], [0.012, 0.1, 0.42], [-0.03, 0.08, 0.54], [-0.09, 0.045, 0.66], [-0.18, -0.01, 0.8]];
-const GANNET_WING = [[-0.02, 0.02, 0.08], [-0.035, 0.04, 0.28], [-0.055, 0.055, 0.48], [-0.085, 0.063, 0.68], [-0.13, 0.065, 0.88], [-0.2, 0.058, 1.07], [-0.3, 0.045, 1.26]];
-const FULMAR_WING = [[0, 0.01, 0.05], [-0.008, 0.022, 0.19], [-0.02, 0.03, 0.33], [-0.04, 0.028, 0.47], [-0.065, 0.018, 0.6], [-0.1, 0.0, 0.73], [-0.15, -0.03, 0.86]];
-function gannet(out, x, y, d, dir, k = 2.4) {
-  const K = KIND.OTHER, z = -d, SO = FLIGHT.SOAR, wht = [0.8, 0.8, 0.78], blk = [0.08, 0.08, 0.09];
-  // (the body's sigma was 0.48 k: it showed nearly 2 k long against a 2.5 k span)
-  flyBody(out, x, y, z, 0.32 * k, 0.075 * k, wht, Q_ID, K, SO);
-  flyBody(out, x + dir * 0.4 * k, y + 0.02 * k, z, 0.11 * k, 0.05 * k, [0.8, 0.74, 0.5], Q_ID, K, SO);   // the golden head and the bill
-  flyBody(out, x - dir * 0.44 * k, y, z, 0.15 * k, 0.035 * k, wht, Q_ID, K, SO);
-  // long, narrow wings held nearly level, swept back from the wrist, the hand black
-  // (a shallower beat than the gull's: its pieces are longer, and a deep one would part them)
-  const th = Math.max(0.058 * k, 0.0008 * d);
-  for (const sg of [-1, 1]) seabirdWing(out, x, y, z, dir, sg, k, GANNET_WING, th, Math.max(0.032 * k, 0.0007 * d), (i) => (i >= 5 ? blk : i === 4 ? [0.42, 0.42, 0.42] : wht), null, SO, 0.28);
-}
-// A herring gull: white head and body, pale grey back and wings with a white trailing edge and
-// black tips; gliding (see above).
-function gull(out, x, y, d, dir, k = 2.2) {
-  const K = KIND.OTHER, z = -d, SO = FLIGHT.SOAR, wht = [0.8, 0.8, 0.79], grey = [0.6, 0.63, 0.68], blk = [0.07, 0.07, 0.08];
-  // (a body sigma of 0.2 k, not 0.3 k: it showed 1.2 k long against a 1.6 k span)
-  flyBody(out, x, y, z, 0.2 * k, 0.06 * k, wht, Q_ID, K, SO);
-  flyBody(out, x + dir * 0.23 * k, y + 0.025 * k, z, 0.07 * k, 0.05 * k, wht, Q_ID, K, SO);                 // the head
-  flyBody(out, x + dir * 0.32 * k, y + 0.018 * k, z, 0.04 * k, 0.016 * k, [0.8, 0.68, 0.12], Q_ID, K, SO);   // the yellow bill
-  flyBody(out, x - dir * 0.27 * k, y + 0.01 * k, z, 0.09 * k, 0.03 * k, wht, Q_ID, K, SO);                 // the tail
-  const th = Math.max(0.055 * k, 0.0008 * d);
-  for (const sg of [-1, 1]) seabirdWing(out, x, y + 0.01 * k, z, dir, sg, k, GULL_WING, th, Math.max(0.024 * k, 0.0006 * d), (i) => (i === 5 ? blk : i === 4 ? mix3(grey, blk, 0.2) : grey), [wht, 0.07, 5], SO);
-}
-// A fulmar: a stiff-winged grey petrel gliding along the cliffs, wings straight and a little bowed.
-function fulmar(out, x, y, d, dir, k = 2.4) {
-  const K = KIND.OTHER, z = -d, SO = FLIGHT.SOAR, wht = [0.78, 0.78, 0.76], grey = [0.52, 0.54, 0.56];
-  // (a body sigma of 0.17 k, not 0.26 k, and a tail: it was a soft lump as long as a wing)
-  flyBody(out, x, y, z, 0.17 * k, 0.06 * k, wht, Q_ID, K, SO);
-  flyBody(out, x + dir * 0.2 * k, y + 0.02 * k, z, 0.065 * k, 0.05 * k, wht, Q_ID, K, SO);
-  flyBody(out, x - dir * 0.23 * k, y + 0.005 * k, z, 0.08 * k, 0.03 * k, grey, Q_ID, K, SO);
-  const th = Math.max(0.05 * k, 0.0008 * d);
-  for (const sg of [-1, 1]) seabirdWing(out, x, y, z, dir, sg, k, FULMAR_WING, th, Math.max(0.026 * k, 0.0006 * d), (i) => (i >= 5 ? mul3(grey, 0.7) : grey), null, SO, 0.4);
-}
+// Now and then a skein of geese low along the shore (a steady beat, within 84 m of the line). The
+// gulls and gannets are not here: carried along the line with their wings held they slid past in dead
+// straight lines. They wheel about on paths of their own now (events.js BIRDS, shows/raptors.js).
 // A barnacle goose in a skein (k 2.5: span 6.25 m as drawn, as before): a slim grey-brown body, the
 // black neck stretched out to a pale face, long wings drawn up (flier() below). It was a body
 // sigma of 0.42 k, as long as a wing, under two thick round wings.
@@ -2267,28 +2179,7 @@ function* birds(ctx, out, W, X, dLo, dHi) {
     const xi = xAt(W, fc.wx);
     const x = fc.wx - ctx.x0;
     if (x < -14 || x > ctx.length + 14) continue;
-    if (u < 0.09) {
-      // gannets gliding out over the water, one to three together
-      const n = 1 + Math.floor(r() * 3);
-      for (let k = 0; k < n; k++) {
-        const d = clamp(xi.shore + 10 + 70 * r(), 40, 115), y = SEA + 14 + 22 * r();
-        if (inD(d, dLo, dHi)) gannet(out, x + (r() - 0.5) * 14, y, d, fc.dir);
-      }
-    } else if (u < 0.15 + 0.15 * xi.harb + 0.05 * xi.dune) {
-      // gulls, a few together, lower
-      const n = 1 + Math.floor(r() * 4);
-      for (let k = 0; k < n; k++) {
-        const d = clamp(xi.shore - 20 + 60 * r(), 14, 110), y = W.H(fc.wx, d) + 6 + 14 * r();
-        if (inD(d, dLo, dHi)) gull(out, x + (r() - 0.5) * 16, y, d, fc.dir);
-      }
-    } else if (u < 0.21 && xi.cliff > 0.5) {
-      // fulmars along the cliff edge, at the eye's height and below it, over the drop
-      const n = 1 + Math.floor(r() * 3);
-      for (let k = 0; k < n; k++) {
-        const d = xi.e + 6 + 50 * r(), y = SEA + 4 + 10 * r();
-        if (inD(d, dLo, dHi)) fulmar(out, x + (r() - 0.5) * 14, y, d, fc.dir);
-      }
-    } else if (u > 0.992) {
+    if (u > 0.992) {
       // a skein of geese low along the shore
       const d = clamp(xi.shore + 10, 30, 70), y = SEA + 18 + 10 * r(), n = 5 + Math.floor(r() * 6);
       if (inD(d, dLo, dHi)) for (let m = 0; m < n; m++) {
@@ -2300,39 +2191,13 @@ function* birds(ctx, out, W, X, dLo, dHi) {
   }
 }
 const FLY_CELL_ATL = 24;
-// Gannets diving: out over the water, a folded bird as a white streak with black tips, head down,
-// above the splash it is about to make; the splash is grouped and answers the kick.
-function* dives(ctx, out, W, X, dLo, dHi) {
-  for (const { i, wx0 } of cellsAround(ctx, 70, 10)) {
-    const r = makeRng(hashInts(W.ws, 771, i));
-    if (r() > 0.22) continue;
-    const wx = wx0 + 70 * r(), x = wx - ctx.x0;
-    if (x < 0 || x >= ctx.length) continue;
-    const xi = xAt(W, wx);
-    const d = xi.shore + 40 + 1400 * Math.pow(r(), 1.8);
-    if (!inD(d, dLo, dHi)) continue;
-    const k = 2.4 * Math.max(1, d / 300), mv = grove(Math.floor(wx / 70) & 3);
-    // the splash, standing up off the water
-    out(x, SEA + 0.6 * k, -d, 0.35 * k, 0.7 * k, 0.3 * k, 0.8, 0.8, 0.8, 0.9, 0, 0, 0, 1, KIND.OTHER, mv);
-    out(x, SEA + 0.05, -d, 0.9 * k, 0.05, 0.6 * k, C.foam[0], C.foam[1], C.foam[2], 0.9, 0, 0, 0, 1, KIND.OTHER, mv);
-    if (r() < 0.7) {
-      // the bird, folded, falling
-      const hgt = (3 + 14 * r()) * Math.max(1, d / 300), lean = (r() - 0.5) * 0.5;
-      const q = quatXTo(lean, -1, 0);
-      out(x - lean * hgt * 0.3, SEA + hgt, -d, 0.55 * k, 0.07 * k, 0.07 * k, 0.8, 0.8, 0.78, 1, q[0], q[1], q[2], q[3], KIND.OTHER, ST);
-      out(x - lean * (hgt * 0.3 + 0.6 * k), SEA + hgt + 0.55 * k, -d, 0.12 * k, 0.05 * k, 0.05 * k, 0.08, 0.08, 0.09, 1, q[0], q[1], q[2], q[3], KIND.OTHER, ST);
-    }
-    if (out.due()) yield;
-  }
-}
 
 // ---------------------------------------------------------------------------------------------
-// Life in the sea: seals on the skerries, a pod of dolphins, a basking shark, a whale far out
+// Life in the sea: seals on the skerries, a basking shark
 // ---------------------------------------------------------------------------------------------
 // All of it from world cells, drawn by whichever band holds it, each rare enough to be an event.
-// Sizes follow the pixel rule (1158 h / d): the seals are twice life size at 40-220 m, the dolphins
-// three and a half times at 150-460 m, the whales five times at 650-1150 m, so each is a shape and
-// not a speck.
+// Sizes follow the pixel rule (1158 h / d): the seals are twice life size at 40-220 m, so each
+// is a shape and not a speck.
 
 // The height of a crag's drawn top at plan fraction f (0 the middle, 1 the rim) and angle th, and
 // where that is: the same sums crag() makes for its top, so a seal lies on the rock and not in it.
@@ -2373,50 +2238,7 @@ function* seals(ctx, out, W, dLo, dHi) {
   }
 }
 
-// A dolphin at one moment of its leap: its body laid along an arc of a circle whose top stands
-// above the water, the part of the arc above the water drawn. ph says which part: 0.2 the beak and
-// head just out (rising), 0.5 the back arched with the fin up (cresting), 0.8 the fin and the tail
-// stock going down. A curved dorsal fin, swept back, where the middle of the back is out of the
-// water; white water where the body breaks the surface, and a pale ring. K is the scale (3.5 is
-// three and a half times life: a common dolphin two metres long drawn seven, 20 px at 300 m). Dark grey back, a paler
-// flank. Every splat is MOVE.RIDE (see the pod below).
-function dolphin(out, x, d, dir, ph, K, mv) {
-  const z = -d, L = 2.1 * K, Rc = 0.45 * L, al = 0.75, yc = SEA - Rc * Math.cos(al);
-  const back = [0.11, 0.12, 0.14], flank = [0.3, 0.32, 0.35];
-  const th = (sv) => (ph - sv) * L / Rc;                      // angle from the arc's top of the body point sv
-  const at = (sv) => { const t = th(sv); return [x + dir * Rc * Math.sin(t), yc + Rc * Math.cos(t), t]; };
-  const girth = (sv) => K * (0.04 + 0.16 * Math.sin(Math.PI * Math.min(1, Math.pow(sv, 0.8) * 1.05)));
-  const n = 9;
-  for (let k = 0; k < n; k++) {
-    const sv = (k + 0.5) / n, [px, py, t] = at(sv);
-    if (Math.abs(t) > al + 0.05) continue;
-    const g = girth(sv), tx = dir * Math.cos(t), ty = -Math.sin(t);
-    const q = quatXTo(tx, ty, 0);
-    out(px, py, z, L / n * 0.75, g, g * 0.9, back[0], back[1], back[2], 1, q[0], q[1], q[2], q[3], KIND.OTHER, mv);
-    // the paler flank toward the window, low on the body
-    out(px, py - g * 0.4, z + g * 0.6, L / n * 0.6, g * 0.5, g * 0.4, flank[0], flank[1], flank[2], 1, q[0], q[1], q[2], q[3], KIND.OTHER, mv);
-  }
-  // the dorsal fin at the middle of the back, curved and swept back
-  const [fx, fy, ft] = at(0.48);
-  if (Math.abs(ft) < al) {
-    const nx = dir * Math.sin(ft), ny = Math.cos(ft), bx = -dir * Math.cos(ft), by = Math.sin(ft);   // up from the back, and back along it
-    const g = girth(0.48);
-    for (let k = 0; k < 3; k++) {
-      const h = (k + 0.6) / 3, sw = 0.12 * K * h * h, wd = 0.13 * K * (1 - 0.7 * h);
-      out(fx + nx * (g + 0.3 * K * h) + bx * sw, fy + ny * (g + 0.3 * K * h) + by * sw, z, wd, 0.06 * K, 0.03 * K, back[0], back[1], back[2], 1, 0, 0, 0, 1, KIND.OTHER, mv);
-    }
-  }
-  // white water where the body enters and leaves the surface, and the ring spreading round it
-  for (const sgn of [-1, 1]) {
-    const ex = x + dir * sgn * Rc * Math.sin(al);
-    const big = (sgn > 0) === (ph > 0.5);                     // the splash is where it is going in
-    const sh = (big ? 0.35 : 0.18) * K;
-    out(ex, SEA + sh * 0.6, z, sh * 0.8, sh * 0.7, sh * 0.5, 0.8, 0.8, 0.78, 0.9, 0, 0, 0, 1, KIND.OTHER, mv);
-  }
-  out(x, SEA + 0.04, z, L * 0.55, 0.03, L * 0.2, 0.62, 0.7, 0.72, 0.65, 0, 0, 0, 1, KIND.OTHER, mv);
-}
-// Marine cells along the line: in about one cell of five a pod of dolphins in the middle distance,
-// in one of twelve a basking shark nearer in; never in a harbour.
+// Marine cells along the line: in one of twelve a basking shark; never in a harbour.
 const MCELL = 600;
 function marineCell(W, i) {
   return cache(W, 'mc', i, () => {
@@ -2424,40 +2246,14 @@ function marineCell(W, i) {
     const u = r(), wx = (i + 0.2 + 0.6 * r()) * MCELL, dd = r(), n = 3 + Math.floor(r() * 4), seed = hashInts(W.ws, 912, i);
     const xi = xinfo(W, wx);
     if (xi.harb > 0.3) return null;
-    if (u < 0.18) return { pod: true, wx, d: clamp(xi.shore + 110 + 320 * dd, 150, 460), n, seed };
     // (the shark wants water the window can see: off a cliff top the near water is under the edge)
-    if (u < 0.26) return { shark: true, wx, d: clamp(xi.shore + 60 + 140 * dd + 90 * xi.cliff, 80, 280), seed };
+    if (u >= 0.18 && u < 0.26) return { shark: true, wx, d: clamp(xi.shore + 60 + 140 * dd + 90 * xi.cliff, 80, 280), seed };
     return null;
   });
 }
-// A pod: three to six dolphins strung along the line, each at its own stage of the leap, a frozen
-// moment (the surface cannot be animated through with the motion classes there are). They travel:
-// MOVE.RIDE carries everything in a 24 m cell of the line along it at about a sixth of the train's
-// speed, which is a dolphin's travelling speed, the way the cell's parity says. So the pod takes
-// every other cell (cells of one parity go the same way), one or two animals to a cell, each within
-// 8 m of its cell's middle (the rule for riders), side by side at different distances. Water is
-// level, so the carry never lifts anything off the sea.
-function* dolphins(ctx, out, W, dLo, dHi) {
-  for (const { i } of cellsAround(ctx, MCELL, 300)) {
-    const M = marineCell(W, i);
-    if (!M || !M.pod) continue;
-    const r = makeRng(M.seed);
-    const c0 = rideCell(M.wx);
-    let k = 0, cell = Math.round(M.wx / FLY_CELL_ATL);
-    while (k < M.n) {
-      const per = 1 + (r() < 0.5 ? 1 : 0);
-      for (let j = 0; j < per && k < M.n; j++, k++) {
-        const wx = cell * FLY_CELL_ATL + (r() - 0.5) * 6, d = M.d + (j ? 9 + 8 * r() : 0) + (r() - 0.5) * 12, ph = 0.15 + 0.7 * r(), K = 3.2 + 0.6 * r();
-        if (inD(d, dLo, dHi) && inX(ctx, wx, 8)) dolphin(out, wx - ctx.x0, d, c0.dir, ph, K, MOVE.RIDE);
-      }
-      cell += 2;
-    }
-    if (out.due()) yield;
-  }
-}
 // A basking shark cruising with its mouth at the surface: the tall dorsal fin, the tip of the tail
 // fin a few metres behind it swaying out of the water, a pale wake off the snout. Dark grey-brown,
-// two and a half times life size, a rider (MOVE.RIDE) inside one cell like the dolphins.
+// two and a half times life size, a rider (MOVE.RIDE) inside one cell.
 function* sharks(ctx, out, W, dLo, dHi) {
   for (const { i } of cellsAround(ctx, MCELL, 300)) {
     const M = marineCell(W, i);
@@ -2477,61 +2273,6 @@ function* sharks(ctx, out, W, dLo, dHi) {
     for (const sg of [-1, 1]) out(x + dir * 1.3 * K, SEA + 0.05, z + sg * 0.5 * K, 1.2 * K, 0.04, 0.12 * K, 0.7, 0.76, 0.76, 0.85, 0, 0, 0, 1, KIND.OTHER, mv);
     out(x - dir * 1.2 * K, SEA + 0.04, z, 2.2 * K, 0.04, 0.25 * K, 0.1, 0.12, 0.13, 0.85, 0, 0, 0, 1, KIND.OTHER, mv);
     out(x + dir * 1.6 * K, SEA + 0.12, z, 0.35 * K, 0.08 * K, 0.3 * K, 0.8, 0.8, 0.78, 0.9, 0, 0, 0, 1, KIND.OTHER, mv);
-    if (out.due()) yield;
-  }
-}
-// Far out, very occasionally (a cell in three of 3 km), a whale: a minke's long low back with its
-// small hooked fin, the back of a bigger whale rolling with a blow going up off its head (a pale
-// plume, MOVE.VAPOUR, so it billows), or a humpback's fluke lifted as it dives, water streaming off
-// it. Five times life size at 650-1150 m (a minke's back, drawn 3 m high, is 3 to 5 px there; a
-// blow 27 m tall, 30 px).
-// They stay where they are drawn: a whale rolls and sounds in one place.
-const WCELL = 3000;
-function whaleSite(W, i) {
-  return cache(W, 'wh', i, () => {
-    const r = makeRng(hashInts(W.ws, 921, i));
-    const u = r(), wx = (i + 0.15 + 0.7 * r()) * WCELL, d = 650 + 500 * r(), kind = r(), dir = r() < 0.5 ? -1 : 1;
-    return u < 0.33 ? { wx, d, kind: kind < 0.4 ? 'minke' : kind < 0.75 ? 'blow' : 'fluke', dir } : null;
-  });
-}
-function* whales(ctx, out, W, dLo, dHi) {
-  for (const { i } of cellsAround(ctx, WCELL, 200)) {
-    const S2 = whaleSite(W, i);
-    if (!S2 || !inD(S2.d, dLo, dHi) || !inX(ctx, S2.wx, 120)) continue;
-    const x = S2.wx - ctx.x0, z = -S2.d, dir = S2.dir, K = 5, ST2 = ST;
-    const dark = [0.08, 0.09, 0.1];
-    if (S2.kind === 'fluke') {
-      // the tail stock rising out of the water, the two flukes spread across the top, white
-      // undersides toward the window, water pouring off them
-      const q = quatXTo(-dir * 0.3, 1, 0);
-      out(x, SEA + 1.5 * K, z, 0.8 * K, 0.32 * K, 0.3 * K, dark[0], dark[1], dark[2], 1, q[0], q[1], q[2], q[3], KIND.OTHER, ST2);
-      for (const sg of [-1, 1]) {
-        const qf = quatXTo(sg, 0.35, 0);
-        out(x + sg * 0.8 * K - dir * 0.45 * K, SEA + 3.0 * K + 0.3 * K, z, 0.8 * K, 0.2 * K, 0.06 * K, dark[0], dark[1], dark[2], 1, qf[0], qf[1], qf[2], qf[3], KIND.OTHER, ST2);
-        out(x + sg * 0.75 * K - dir * 0.45 * K, SEA + 3.0 * K + 0.18 * K, z + 0.12 * K, 0.6 * K, 0.1 * K, 0.05 * K, 0.66, 0.66, 0.64, 1, qf[0], qf[1], qf[2], qf[3], KIND.OTHER, ST2);
-        for (const [fy, fw, fo] of [[2.6, 0.07, 0.4], [1.5, 0.12, 0.28], [0.5, 0.2, 0.2]]) out(x + sg * (1.2 + 0.05 * fy) * K - dir * 0.45 * K, SEA + fy * K, z + 0.1 * K, fw * K, 0.5 * K, fw * K, 0.76, 0.8, 0.82, fo, 0, 0, 0, 1, KIND.OTHER, V);
-      }
-      out(x, SEA + 0.1, z, 2.2 * K, 0.05, 0.7 * K, 0.6, 0.68, 0.7, 0.5, 0, 0, 0, 1, KIND.OTHER, ST2);
-    } else {
-      // the back: a long low arc, the fin two-thirds of the way back (a minke's small and hooked,
-      // a bigger whale's lower); a blow off the head for the rolling whale
-      const L = (S2.kind === 'minke' ? 4.5 : 7) * K, hgt = (S2.kind === 'minke' ? 0.55 : 0.8) * K;
-      for (let k = 0; k < 9; k++) {
-        const t = (k + 0.5) / 9 - 0.5, y = SEA + hgt * Math.cos(t * Math.PI) - 0.1 * K;
-        const q = quatXTo(1, -dir * hgt * Math.PI / L * Math.sin(t * Math.PI) * 2, 0);
-        out(x + dir * t * L, y, z, L / 9 * 0.8, 0.28 * K, 0.4 * K, dark[0], dark[1], dark[2], 1, q[0], q[1], q[2], q[3], KIND.OTHER, ST2);
-      }
-      const fx = x - dir * 0.22 * L, fh = (S2.kind === 'minke' ? 0.55 : 0.4) * K;
-      for (let k = 0; k < 3; k++) { const h = (k + 0.5) / 3; out(fx - dir * 0.25 * K * h * h, SEA + hgt * 0.9 + fh * h, z, 0.3 * K * (1 - 0.6 * h), 0.12 * K, 0.06 * K, dark[0], dark[1], dark[2], 1, 0, 0, 0, 1, KIND.OTHER, ST2); }
-      out(x, SEA + 0.08, z, L * 0.7, 0.05, 0.9 * K, 0.6, 0.68, 0.7, 0.75, 0, 0, 0, 1, KIND.OTHER, ST2);
-      if (S2.kind === 'blow') {
-        const bx = x + dir * 0.42 * L;
-        for (let k = 0; k < 5; k++) {
-          const h = (k + 0.5) / 5, w = (0.5 + 1.4 * h) * K;
-          out(bx + dir * 0.4 * K * h, SEA + hgt + 5.5 * K * h, z, w, 1.2 * K, w * 0.7, 0.8, 0.8, 0.8, 0.55 - 0.3 * h, 0, 0, 0, 1, KIND.OTHER, V);
-        }
-      }
-    }
     if (out.due()) yield;
   }
 }
@@ -2769,7 +2510,6 @@ function* near(ctx0, emit) {
   yield* harbour(ctx, out, W, X, lo, hi, night);
   // the sea's life early: a few hundred splats, and the crags after them can fill the allowance
   yield* seals(ctx, out, W, lo, hi);
-  yield* dolphins(ctx, out, W, lo, hi);
   yield* sharks(ctx, out, W, lo, hi);
   yield* potBuoys(ctx, out, W, lo, hi);
   yield* currachs(ctx, out, W, lo, hi);
@@ -2784,7 +2524,6 @@ function* near(ctx0, emit) {
   yield* wrackLine(ctx, out, W, X, lo, hi);
   yield* flowers(ctx, out, W, X, lo, hi, 600);
   yield* birds(ctx, out, W, X, lo, hi);
-  yield* dives(ctx, out, W, X, lo, hi);
   yield* breakers(ctx, out, W, X, lo, hi);
   yield* shoreLine(ctx, out, W, X, lo, hi);
   out.limit = ctx.count * 0.97;
@@ -2802,13 +2541,9 @@ function* mid(ctx0, emit) {
   const dz = ctx.dials || {};
   if ((dz.topology || 0) > 0) yield* floatingIsles(ctx, out, W, lo, hi, dz.topology);
   if ((dz.scale || 0) > 0) yield* giantStacks(ctx, out, W, lo, hi, dz.scale);
-  // the whales and dolphins before the crags: an island near by can take the whole allowance
-  yield* dolphins(ctx, out, W, lo, hi);
-  yield* whales(ctx, out, W, lo, hi);
   yield* trawlers(ctx, out, W, lo, hi, lightsOn(ctx));
   yield* lighthouses(ctx, out, W, lo, hi, lightsOn(ctx), 2600);
   yield* crags(ctx, out, W, lo, hi, 2600);
-  yield* dives(ctx, out, W, X, lo, hi);
   yield* breakers(ctx, out, W, X, lo, hi);
   out.limit = Infinity;
   yield* swellCrests(ctx, out, W, X, lo, hi);
@@ -2887,4 +2622,4 @@ function sites(seedStr, x0, x1) {
   for (let i = Math.floor(x0 / 1900); i <= Math.floor(x1 / 1900); i++) { const r = makeRng(hashInts(W.ws, 821, i)); if (r() <= 0.6 * 0.6) res.isles.push(Math.round(i * 1900 + 1900 * r())); }
   return res;
 }
-export const _debug = { world, at, sections, sites, xinfo, heightAt, secAt, secType, secEnd, harbourSite, croftCell, lighthouseSite, skerry, headland, island, sealColony, marineCell, whaleSite, boatCell, BOATCELL, TYPES: ['strand', 'rocky', 'cliff', 'harbour', 'croft'] };
+export const _debug = { world, at, sections, sites, xinfo, heightAt, secAt, secType, secEnd, harbourSite, croftCell, lighthouseSite, skerry, headland, island, sealColony, marineCell, boatCell, BOATCELL, TYPES: ['strand', 'rocky', 'cliff', 'harbour', 'croft'] };

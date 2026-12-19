@@ -538,3 +538,42 @@ between screenshots stalls a test: take a small zoom every few seconds to keep i
   traced one with a half-second lag, the kick is eased and pulls 4%, the band crosses once a bar,
   turns ease over two bars: 95th centile 22 m/s, accelerations about seventy times lower. It was
   also a tenth of the window wide (one shrink factor for width and height); now about a third.
+
+## 16 December 2026: birds that fly, roads that move, the drafts released
+
+Owner's notes, and what each thing turned out to be:
+
+- **Kites "close or big, wings backwards".** The wing ran straight back from the shoulder and the
+  hand was swept a further half of its length; with the long tail it read as a bird flying tail
+  first. A bird's arm reaches *forward* to the wrist. `shows/raptors.js` is redrawn: three rows of
+  small splats a wing, wrist ahead, hand back to about level, taper, separate fingers. An untapered
+  wing seen from above is a plank, so the hand narrows to 0.58.
+- **Static hovering birds of prey.** `FLIGHT.SOAR` birds drawn into chunks (wings held, carried
+  along a straight line). All removed, from nine sceneries. Big birds now have a third show tier with
+  its own clock: the `BIRDS` table in events.js. Draw no big soaring bird into a chunk again.
+- **Gulls in straight lines.** Same cause. Gulls and gannets are a raptors kind with `wander`:
+  sums of slow swings for the path, bank from the turn, flapping while they climb.
+- **Things frozen over the water.** Leaping dolphins, diving gannets and whales' flukes drawn as a
+  held moment. Removed (Atlantic, tropics). `breach:dolphins` is the moving one.
+- **Splat animals at the run.** `herd` is gone; horse, camel and dogsled riders are not listed. What
+  works is an animal drawn by its own scenery in the same detail as the standing ones, *walking*.
+- **"Planes, splotchy and low".** Three shows: a single-blob airliner, the jet pair, a low contrail.
+  Also they were SOLID, so took the world's motion blur though they keep their place in the window:
+  anything in the eye's frame should be SHARP. Outlines are now in `shows/plane.js`; contrails run
+  along the top of the window; airliners by day only over the city, motorway, port and estuary.
+- **"Vague floating white spots".** Thistledown for certain; spindrift and sea spray looked the same.
+  All three removed. **"Colourful flurry"**: eighty one-splat butterflies; now at most eight, with
+  four wings and a body.
+- **Alps.** No display team (balloons, paragliders, a cloud of choughs). The road's traffic moves.
+- **City at night, flat stretches.** Every light swelled a little together, with no change in
+  brightness. `lightDeep` (sparkPatch.js): lights rest lower, and two blocks in five flare on each kick.
+- **Savannah.** Static birds out; elephants, giraffes, zebra and wildebeest walk by in file and a
+  safari truck drives past; flamingo flocks.
+- Port, fjord and savannah are released; `drafts.js` and `?drafts=1` are gone.
+
+`traffic.js` moves things through a scenery: a biome gives `traffic` (kinds, gap, lane, build) and
+each vehicle or party is its own mesh, with a frame per step of its stride chosen by the distance
+covered, so feet do not skate. `check-shows.mjs` runs it, and the birds.
+
+To see one kind of traffic, change the weights in the page: import the biome by the URL in
+`performance.getEntriesByType('resource')` (with its `?t=`), or you get a second copy of the module.

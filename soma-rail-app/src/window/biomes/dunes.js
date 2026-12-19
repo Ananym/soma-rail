@@ -45,7 +45,7 @@ import { makeRng } from '../rng.js';
 import { makeTerrain } from '../terrain.js';
 import {
   KIND, MOVE, strut, makeOut, worldSeed, worldRng, worldHash, cellsAround, stick, blob, wires, lamp, detail, treeSplats,
-  flightCell, flyBody, flyWing, FLIGHT, facetRock, grove, chorus,
+  facetRock, grove, chorus,
   jitter, mul3, mix3, shade, smooth, clamp, lerp, quatYaw, quatRoll, quatPitch, quatMul, quatUpTo, norm3, rotY, Q_ID, SUN,
 } from './kit.js';
 import { telegraphPole } from './saltflat.js';
@@ -2859,52 +2859,6 @@ function vulture(o, x, y0, d, dir, r) {
   part(o, X(0.25), y0 + 0.89, z, 0.075, 0.055, 0.055, dir, -0.25, 0, bare, K);
   strut(o, X(0.3), y0 + 0.88, z, X(0.37), y0 + 0.8, z, limb(0.018, d), [0.15, 0.13, 0.12], 1, 1, K);   // bill
 }
-// How a soaring bird (span Sp m, its middle at chunk-local x, y and distance d, flying dir along the
-// line) sits in the air, from its own height and distance (no draw from the rng): a heading 55 to
-// 75 degrees off the line either way, a slight bank either way, and its wings' plane turned about
-// 25 degrees further towards the window than level. From the window, below and well out, a level
-// bird flying along the line is edge on: its wings end on, and the body was all it showed. (A
-// bird circling in a thermal shows every heading; this keeps to the ones that show its shape.)
-// P(a, e, sg, c): the point a along the heading, e out along wing sg (-1, 1) and c up from the
-// wings' plane (default: up in a V of dh radians), all shares of the span; q lays a splat along
-// the heading.
-function soarPose(x, y, d, dir, Sp, dh) {
-  const h1 = ((Math.sin(y * 12.9898 + d * 78.233) * 43758.5453) % 1 + 1) % 1, h2 = ((Math.sin(y * 39.346 + d * 11.135) * 24634.6345) % 1 + 1) % 1;
-  const yaw = (0.95 + 0.4 * h1) * (h2 < 0.5 ? 1 : -1), bank = (((h1 * 7.31 + h2 * 3.7) % 1) - 0.5) * 0.3, tau = 0.45;
-  const cb = Math.cos(bank), sb = Math.sin(bank), ct = Math.cos(tau), st = Math.sin(tau);
-  const R = (v) => [v[0], v[1] * ct + v[2] * st, v[2] * ct - v[1] * st];                // (the turn towards the window)
-  const h = [dir * Math.cos(yaw), 0, Math.sin(yaw)];
-  const f = R(h), s = R([-h[2] * cb, sb, h[0] * cb]), u = R([h[2] * sb, cb, -h[0] * sb]);
-  const td = Math.tan(dh), z = -d;
-  const P = (a, e, sg, cc = e * td) => [x + (f[0] * a + s[0] * sg * e + u[0] * cc) * Sp, y + (f[1] * a + s[1] * sg * e + u[1] * cc) * Sp, z + (f[2] * a + s[2] * sg * e + u[2] * cc) * Sp];
-  return { P, q: quatXTo(f[0], f[1], f[2]) };
-}
-// A vulture soaring, drawn in three dimensions like the raptors show's birds: a slim body with a
-// pale head and a short wedge of tail along its heading, and each wing an arm (two pieces deep, a
-// third of the half-span from front to back) and a hand ending in splayed dark fingers, held in a
-// shallow V, posed by soarPose. S is its scale (the span is 2.9 S, as it was). FLIGHT.SOAR: the
-// shader holds the wings and now and then makes two slow beats, each wing piece lifted in
-// proportion to its distance out; MOVE.FLY, so it only goes through flyBody / flyWing (one piece
-// each, rootY set for that lift).
-function soarer(out, x, y, d, dir, S) {
-  const K = KIND.OTHER, FL = FLIGHT.SOAR, Sp = 2.9 * S;
-  const c = [0.14, 0.11, 0.1], lin = [0.24, 0.19, 0.15], tip = [0.06, 0.05, 0.045], head = [0.7, 0.62, 0.55];
-  const { P, q } = soarPose(x, y, d, dir, Sp, 0.12);
-  flyBody(out, ...P(-0.02, 0, 1), 0.085 * Sp, 0.036 * Sp, c, q, K, FL);
-  flyBody(out, ...P(0.15, 0, 1, 0.005), 0.034 * Sp, 0.022 * Sp, head, q, K, FL);
-  flyBody(out, ...P(-0.19, 0, 1), 0.05 * Sp, 0.026 * Sp, c, q, K, FL);
-  const wing = (A, B, r, col, eMid) => flyWing(out, ...A, ...B, limb(r * Sp, d), col, 1, (A[1] + B[1]) / 2 - 0.35 * eMid * Sp, K, FL);
-  for (const sg of [-1, 1]) {
-    wing(P(0.04, 0.03, sg), P(0.03, 0.15, sg), 0.032, lin, 0.09);                       // the arm: its lining in front,
-    wing(P(0.03, 0.14, sg), P(0.01, 0.26, sg), 0.03, lin, 0.2);
-    wing(P(-0.07, 0.05, sg), P(-0.08, 0.26, sg), 0.034, c, 0.15);                       // the flight feathers behind
-    wing(P(-0.025, 0.25, sg), P(-0.05, 0.39, sg), 0.036, c, 0.32);                       // the hand
-    for (let k = 0; k < 4; k++) {                                                        // and its fingers, splayed
-      const g = (k - 1.5) / 4;
-      wing(P(-0.035 + 0.06 * g, 0.37, sg), P(-0.045 + 0.2 * g, 0.5 - 0.05 * Math.abs(g), sg), 0.008, tip, 0.44);
-    }
-  }
-}
 // A dead tree: a pale leaning trunk forking into a few bare crooked boughs. Returns the bough ends.
 function snag(out, x, y0, d, r) {
   const z = -d, K = KIND.TREE, wood = jitter([0.4, 0.34, 0.28], r, 0.06), dk = mul3(wood, 0.6);
@@ -2939,13 +2893,8 @@ function* vultureTree(ctx, out, W, w, r) {
     const dir = r() < 0.5 ? 1 : -1, py = ey - 0.12;
     vulture(magOut(out, ex, py, ez, k, MOVE.FLASH), ex, py, -ez, dir, r);
   }
-  // one on the sand below, now and then, and a few wheeling above
+  // one on the sand below, now and then (those on the wing are events.js BIRDS)
   if (r() < 0.5) { const gx = w.x + (r() < 0.5 ? -1 : 1) * (4 + 3 * r()), gd = w.d - 2 * r(), gy0 = heightAt(W, gx, gd); vulture(magOut(out, gx - ctx.x0, gy0, -gd, k, MOVE.FLASH), gx - ctx.x0, gy0, gd, r() < 0.5 ? 1 : -1, r); }
-  const fc = flightCell(w.x), nf = 1 + Math.floor(r() * 3);
-  for (let f = 0; f < nf; f++) {
-    const fx = fc.wx + (r() - 0.5) * 13, fd = Math.max(34, w.d + (r() - 0.5) * 16), fy = y0 + 13 + 9 * r() + 0.08 * w.d;
-    soarer(out, fx - ctx.x0, fy, fd, fc.dir, BIG.vulture * 1.25);
-  }
   if (out.due()) yield;
 }
 

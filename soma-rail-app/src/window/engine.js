@@ -487,6 +487,7 @@ export function createEngine({ canvas, params, reducedMotion = false, profile = 
     const beatGain = biome.beatGain || 1;
     uniforms.uBeat.value = params.beatPin >= 0 ? params.beatPin : Math.min(1.6, S.beat * beatGain);
     uniforms.uLightBig.value = biome.lightsOnKick ? 1 : 0;
+    uniforms.uLightDeep.value = reducedMotion ? 0 : biome.lightDeep || 0;
     uniforms.uMidHue.value = reducedMotion ? 0 : biome.midHue || 0;
     // music signals (director.js): each part's strength from the URL, 0 leaving the picture as it was
     {

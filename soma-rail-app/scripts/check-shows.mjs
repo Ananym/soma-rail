@@ -4,8 +4,8 @@
 // block, runs past two minutes, or uses more than 6,000 splats (the passing train is the big one, at 5,000). Then it prints, per scenery, how many
 // highlights (drop), calm set pieces and ambient shows there are at each hour, and fails a scenery
 // with no highlight or fewer than three ambient shows at an hour it can be seen at.
+// The big birds (BIRDS) and whatever a scenery has on the move (traffic.js) are run as well.
 //   node scripts/check-shows.mjs            (ONLY=<scenery> for one)
-process.env.DRAFTS = '1';
 const APP = new URL('../src/window', import.meta.url).href;
 const THREE = await import('three');
 const { createEvents } = await import(`${APP}/events.js`);
@@ -25,7 +25,7 @@ class PackedSplats {
   pushSplat(...v) { this.ensureSplats(this.numSplats + 1); this.setSplat(this.numSplats, ...v); this.numSplats++; }
   dispose() {}
 }
-class SplatMesh { constructor({ packedSplats }) { this.packed = packedSplats; this.position = { x: 0, y: 0, z: 0 }; this.visible = true; } updateVersion() {} dispose() {} }
+class SplatMesh { constructor({ packedSplats }) { this.packed = packedSplats; this.position = new THREE.Vector3(); this.quaternion = new THREE.Quaternion(); this.visible = true; } updateVersion() {} dispose() {} }
 const TINT = { d: 1, k: 0.55, n: 0.25 }, tanV = Math.tan((25 * Math.PI) / 180);
 const seed = hashString('7');
 
@@ -58,6 +58,30 @@ function life(biome, terrain, entry, phase, bpm, n) {
   return t;
 }
 
+// Two minutes of a scenery's traffic: some of it in view, all of it numbers, none of it through another going its way.
+function traffic(biome, terrain) {
+  const S = { seed, travelled: 3000, tunnel: null }, meshes = new Set(), K = biome.traffic;
+  const scene = { add: (m) => meshes.add(m), remove: (m) => meshes.delete(m) };
+  const ev = createEvents({ THREE, SplatMesh, PackedSplats, scene, sky: { lightTint: { r: 1, g: 1, b: 1 }, stars: () => 0 }, director: { state: S }, params: { events: 0 }, reducedMotion: false });
+  let seen = 0, most = 0, slow = 0;
+  bad = '';
+  for (let i = 0; i < 3600; i++) {
+    S.travelled += 25 / 30;
+    const t0 = performance.now();
+    ev.update({ dt: 1 / 30, running: true, stopped: false, biome, terrain, tanHalfH: tanV * 16 / 9, tanHalfV: tanV, shift: 0 });
+    if (i > 5) slow = Math.max(slow, performance.now() - t0);
+    const vis = [...meshes].filter((m) => m.visible);
+    if (vis.length) seen++;
+    most = Math.max(most, vis.length);
+    for (const m of vis) if (![...m.position.toArray(), m.quaternion.x, m.quaternion.w].every(Number.isFinite)) bad = 'a vehicle with no place';
+  }
+  ev.dispose(); runs++;
+  if (bad) fault(`${biome.name} traffic: ${bad}`);
+  if (seen < 900) fault(`${biome.name} traffic: something in view only ${Math.round(seen / 36)}% of the time`);
+  if (meshes.size) fault(`${biome.name} traffic: ${meshes.size} meshes left behind`);
+  console.log(`${biome.name} traffic (${Object.keys(K.kinds).join(', ')}): in view ${Math.round(seen / 36)}% of the time, at most ${most} at once, slowest frame ${slow.toFixed(1)} ms`);
+}
+
 const probe = createEvents({ THREE, SplatMesh, PackedSplats, scene: { add() {}, remove() {} }, sky: { lightTint: { r: 1, g: 1, b: 1 }, stars: () => 0 }, director: { state: { event: null } }, params: {}, reducedMotion: false });
 const EVENTS = probe.table();
 // the hours a scenery can be seen at: one with its own window of hours that holds the clock inside
@@ -78,6 +102,11 @@ for (const [name, biome] of Object.entries(BIOMES)) {
       }
     }
   }
+  // the big birds (they count for one ambient show at an hour they fly), and what is on the move (traffic.js)
+  const birds = probe.birds()[name];
+  for (const [style, w, when, opt] of birds ? birds.list : []) for (const phase of when) life(biome, terrain, ['raptors', w, when, style, opt], phase, n % 2 ? 0 : 120, n++);
+  if (birds) for (const p of ['d', 'k']) if (birds.list.some((b) => b[2].includes(p))) count.ambient[p] = (count.ambient[p] || 0) + 1;
+  if (biome.traffic) traffic(biome, terrain);
   const row = (tier) => ['d', 'k', 'n'].map((p) => `${p} ${count[tier][p] || 0}`).join(', ');
   console.log(`${name}: highlights ${row('drop')}; calm ${row('calm')}; ambient ${row('ambient')}`);
   for (const p of phasesOf(biome)) {

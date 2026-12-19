@@ -10,6 +10,7 @@
 // path function, never stored: each puff is where its jet was a moment ago, carried back by the
 // train's speed since (the smoke hangs in the air while the land slides by), sagging and spreading.
 // The jets are drawn larger than life, with a floor on their size, so they never shrink to nothing.
+import { JET, drawPlane } from './plane.js';
 export const name = 'jets';
 const STYLES = {
   arrows: { smoke: [[0.8, 0.1, 0.08], [0.8, 0.8, 0.8], [0.1, 0.22, 0.7]], body: [0.4, 0.07, 0.06] },
@@ -18,7 +19,7 @@ const STYLES = {
 };
 
 export function make(T, rng, ctx, strength, opt = {}) {
-  const { S, set, hide, fract, CAMERA_HEIGHT } = T;
+  const { S, set, hide, fract, CAMERA_HEIGHT, SHARP } = T;
   const K = STYLES[opt.style] || STYLES.arrows, pair = !!K.pair;
   const n = Math.max(1, Math.min(11, opt.n || (pair ? 2 : rng() < 0.25 + 0.5 * Math.min(1, strength) ? 9 : rng() < 0.6 ? 7 : 5)));
   const smoke = opt.smoke == null ? 1 : +opt.smoke;
@@ -39,7 +40,7 @@ export function make(T, rng, ctx, strength, opt = {}) {
   }
   const backMax = Math.max(...slots.map((s) => s.back)), m = 1.2 * L + 20, E = W + m + backMax;   // E: the jets are drawn while within E of the middle
   // (the lowest jet of the formation over the hedgerows' and woods' tops too: alt(f) is the lead's height)
-  const floor = Math.max(CAMERA_HEIGHT + 0.06 * (top - CAMERA_HEIGHT), gMax + 0.04 * D + 12) + Math.max(0, ...slots.map((s) => -s.up));
+  const floor = Math.max(CAMERA_HEIGHT + 0.36 * (top - CAMERA_HEIGHT), gMax + 0.04 * D + 12) + Math.max(0, ...slots.map((s) => -s.up));
   const alt = (f) => floor + Math.max(0.05 * D, top - floor) * f;
 
   // The timing: each pass crosses the window's edge on a beat, and the break falls on the first beat
@@ -93,8 +94,8 @@ export function make(T, rng, ctx, strength, opt = {}) {
   }
   const TRAIL = pair ? 3.5 : 4.6, M = pair ? 16 : 26, DA = TRAIL / M;   // seconds of smoke, puffs along it
   const END = (brk ? tB + 1.8 - 0.2 * TRAIL : passes[0].t0 + (W + E + backMax) / Math.abs(vx(dir1))) + TRAIL;
-  const NB = pair ? 6 : 10, PER = 5 + M + NB;                   // (NB: the beads a trail can carry)
-  const thick = (a) => (pair ? 0.5 + 0.9 * a : 1.4 + 2.6 * a);   // a trail's thickness (one sd, m) at age a
+  const NB = pair ? 6 : 10, JP = JET.length + 1, PER = JP + M + NB;                   // (NB: the beads a trail can carry)
+  const thick = (a) => (pair ? 0.5 + 0.9 * a : 0.8 + 1.2 * a);   // a trail's thickness (one sd, m) at age a
   const fade = (a) => smoke * (pair ? 0.55 : 0.85) * Math.max(0, 1 - a / TRAIL) ** 1.3;
   const pts = new Float64Array((M + 1) * 2), ok = new Uint8Array(M + 1);
 
@@ -113,17 +114,13 @@ export function make(T, rng, ctx, strength, opt = {}) {
     for (let k = 0; k < n; k++) {
       let i = k * PER;
       const s = slots[k], col = K.smoke[s.c % K.smoke.length], z = -D + s.z, J = at(k, t);
-      // the jet: fuselage, wing, fin, canopy, and a strobe on the fin
-      if (!J) for (let j = 0; j < 5; j++) hide(B.packed, i++);
+      // the jet, and a strobe on its fin
+      if (!J) for (let j = 0; j < JP; j++) hide(B.packed, i++);
       else {
-        const [x, y, ph, dir] = J, fx = Math.cos(ph), fy = Math.sin(ph), ux = -dir * fy, uy = dir * fx, b = K.body;
-        const thin = Math.max(0.075 * L, px * 0.9);
-        set(B.packed, i++, x, y, z, 0.5 * L, thin, 0.1 * L, b[0], b[1], b[2], 1, ph);
-        set(B.packed, i++, x - 0.05 * L * fx - 0.02 * L * ux, y - 0.05 * L * fy - 0.02 * L * uy, z + 0.5, 0.27 * L, Math.max(0.035 * L, px * 0.6), 0.1 * L, b[0] * 0.6, b[1] * 0.6, b[2] * 0.6, 1, ph);
-        set(B.packed, i++, x - 0.38 * L * fx + 0.13 * L * ux, y - 0.38 * L * fy + 0.13 * L * uy, z, 0.1 * L, Math.max(0.1 * L, px * 0.8), 0.05 * L, b[0], b[1], b[2], 1, ph - dir * 0.5);
-        set(B.packed, i++, x + 0.2 * L * fx + 0.065 * L * ux, y + 0.2 * L * fy + 0.065 * L * uy, z + 0.3, 0.1 * L, Math.max(0.035 * L, px * 0.6), 0.05 * L, 0.5, 0.56, 0.62, 1, ph);
+        const [x, y, ph, dir] = J, fx = Math.cos(ph), fy = Math.sin(ph), ux = -dir * fy, uy = dir * fx;
+        i = drawPlane(T, B.packed, i, JET, x, y, z, L, ph, dir, K.body, 1, px);
         const st = hat > 0.5 ? (ctx.dusk ? 1 : 0.7) : 0;
-        if (st) set(B.packed, i++, x - 0.42 * L * fx + 0.22 * L * ux, y - 0.42 * L * fy + 0.22 * L * uy, z + 1, px * 1.6, px * 1.6, px, 1.0, 1.0, 1.0, st);
+        if (st) set(B.packed, i++, x - 0.42 * L * fx + 0.17 * L * ux, y - 0.42 * L * fy + 0.17 * L * uy, z + 1, px * 1.2, px * 1.2, px, 1.0, 1.0, 1.0, st, 0, SHARP);
         else hide(B.packed, i++);
       }
       // the smoke: where the jet was DA, 2 DA ... ago, carried back with the air past the train
@@ -143,7 +140,7 @@ export function make(T, rng, ctx, strength, opt = {}) {
         // thicker at the tail with the kick now, and a great puff where they broke
         const puff = a < 0.8 ? 1 + 2 * kick * (1 - a / 0.8) : 1, burst = Math.abs(te - tB) < 0.3 ? 1.8 : 1;
         const w = Math.max(px * 0.8, thick(a) * puff * burst);
-        set(B.packed, i++, (x0 + x1) / 2, (y0 + y1) / 2, z - 1, 0.5 * len + 0.6 * w, w, w, col[0], col[1], col[2], Math.min(1, fade(a) * (1 + 0.3 * (puff - 1))), Math.atan2(y1 - y0, x1 - x0));
+        set(B.packed, i++, (x0 + x1) / 2, (y0 + y1) / 2, z - 1, 0.5 * len + 0.6 * w, w, w, col[0], col[1], col[2], Math.min(1, fade(a) * (1 + 0.3 * (puff - 1))), Math.atan2(y1 - y0, x1 - x0), SHARP);
       }
       // a bead of thicker smoke on every beat, bigger on the first of a bar: laid where the jet was
       // when the beat fell, so the trails carry the beat on after the jets have gone
@@ -151,8 +148,8 @@ export function make(T, rng, ctx, strength, opt = {}) {
       for (let j = 0; j < NB; j++) {
         const bb = bNow - j, te = (bb - chase0) * beatLen, a = t - te, P = smoke > 0 && te >= 0 && a < TRAIL ? at(k, te) : null;
         if (!P) { hide(B.packed, i++); continue; }
-        const w = Math.max(px * 1.2, thick(a) * ((bb % perBar + perBar) % perBar === 0 ? 2.2 : 1.7)) * (a < 0.3 ? 0.5 + a / 0.6 : 1);
-        set(B.packed, i++, P[0] - drift * a + 1.5 * a, P[1] - 0.7 * a * a, z - 0.5, w * 1.5, w, w, col[0], col[1], col[2], Math.min(1, 0.95 * fade(a)), P[2]);
+        const w = Math.max(px * 1.2, thick(a) * ((bb % perBar + perBar) % perBar === 0 ? 1.8 : 1.4)) * (a < 0.3 ? 0.5 + a / 0.6 : 1);
+        set(B.packed, i++, P[0] - drift * a + 1.5 * a, P[1] - 0.7 * a * a, z - 0.5, w * 1.5, w, w, col[0], col[1], col[2], Math.min(1, 0.95 * fade(a)), P[2], SHARP);
       }
     }
     T.touched(B.mesh, B.packed);

@@ -1,8 +1,10 @@
-// Savannah (a draft): East African grassland under a big sky. A wide golden plain of tall grass
+// Savannah: East African grassland under a big sky. A wide golden plain of tall grass
 // that sways, flat-topped umbrella acacias alone and in open groves, baobabs, termite mounds,
 // granite kopjes, a far escarpment and now and then a lone snow-capped volcano behind it; and in
 // the middle distance the animals: giraffes among the acacias, elephants, zebra and wildebeest,
-// gazelles, hippos and flamingos at the water, vultures and storks on the wing.
+// gazelles, hippos and flamingos at the water. Near the line others are on the move: elephants in
+// file with a calf, giraffes, files of zebra and wildebeest, a safari truck trailing dust (`walkers`
+// at the end, moved by traffic.js). What is on the wing is in events.js (BIRDS and the flocks).
 //
 // The line passes through seven kinds of stretch, each 600 m to 2 km long, dealt so that no kind
 // follows itself (seg(), kindAt()); the border between two is a ragged interleaving about 350 m wide:
@@ -31,9 +33,9 @@
 import { hashInts, makeRng, noise1, noise2, fbm2 } from '../rng.js';
 import { makeTerrain } from '../terrain.js';
 import {
-  KIND, MOVE, FLIGHT, Q_ID, clamp, lerp, smooth, mix3, mul3, quatXTo, strut, flightCell, flyBody, flyWing,
+  KIND, MOVE, clamp, lerp, smooth, mix3, mul3, strut,
   swayBlob, swayStrut, makeOut, worldSeed, cellsAround, detail, shade, jitter, fillGround, facetRock, grove,
-  chorus, blob,
+  chorus,
 } from './kit.js';
 
 const PAL = {
@@ -703,6 +705,18 @@ const BEASTS = {
   gazelle: { a: 0.46, by: 0.64, rb: 0.19, rw: 0.15, n0: [0.36, 0.76], n1: [0.56, 1.1], nr: 0.07, hl: 0.17, lr: 0.03, tail: [-0.5, 0.74, -0.56, 0.5] },
   cattle: { a: 0.82, by: 1.0, rb: 0.38, rw: 0.33, n0: [0.7, 1.1], n1: [1.02, 1.2], nr: 0.2, hl: 0.3, lr: 0.07, tail: [-0.86, 1.22, -0.94, 0.5] },
 };
+// A walking leg at phase ph (0..1) of its stride: the foot planted and carried back under the body for
+// STANCE of it, then lifted and swung forward. A: how far it reaches ahead and behind. -> [forward, up].
+// (So a stride covers 2 A / STANCE, in the animal's own metres: what traffic.js is told.)
+const STANCE = 0.62;
+function tread(ph, A) {
+  const p = ((ph % 1) + 1) % 1;
+  if (p < STANCE) return [A * (1 - 2 * p / STANCE), 0];
+  const q = (p - STANCE) / (1 - STANCE), e = q * q * (3 - 2 * q);
+  return [A * (2 * e - 1), A * 0.42 * Math.sin(Math.PI * q)];
+}
+// When each leg of a walk falls: hind, then the fore of that side, then the other two.
+const fallOf = (fore, side) => (fore ? 0.25 : 0) + (side > 0 ? 0 : 0.5);
 // The skin of a body: small flat splats lying in the surface of an ellipsoid a long (along the
 // frame's forward, tilted by o.slope), rb high and rw wide about (cx, cy), in ni rings of nj, lit
 // from above and dark beneath, over a core that fills the gaps. One splat the size of the body is a
@@ -728,6 +742,9 @@ function hull(out, F, cx, cy, a, rb, rw, ni, nj, colorAt, o = {}) {
 }
 // The shadow under a standing animal (the sun is high and to the left).
 function shadow(out, x, y0, d, rx, rz) { out(x + rx * 0.25, y0 + 0.04, -d, rx, 0.03, rz, 0.2, 0.16, 0.08, 0.5, 0, 0, 0, 1, KIND.GROUND); }
+// How far ahead and behind a foot reaches at a walk (m at life size).
+const WALK = { zebra: 0.32, gnu: 0.32, gazelle: 0.2, cattle: 0.28, giraffe: 0.55, elephant: 0.46 };
+// (o.walk: how far through its stride it is, 0..1, if it is walking)
 function beast(out, x, y0, d, fx, fd, type, r, o = {}) {
   const B = BEASTS[type], F = frame(x, y0, d, fx, fd);
   const col = o.col || (type === 'zebra' ? C.zebra : type === 'gnu' ? jitter(C.gnu, r, 0.12) : type === 'gazelle' ? jitter(C.gazelle, r, 0.08) : CATTLE[Math.floor(r() * CATTLE.length)]);
@@ -735,8 +752,9 @@ function beast(out, x, y0, d, fx, fd, type, r, o = {}) {
   const rl = limb(B.lr, d), st = r(), ly = B.by - B.rb * 0.6, graze = !!o.graze, wade = o.wade || 0, coarse = d > 105 || out.density < 0.55;
   if (!wade) shadow(out, x, y0, d, B.a * 1.25, B.rw * 1.5);
   for (const [lx, side] of wade ? [] : [[0.7, 1], [-0.76, 1], [0.76, -1], [-0.7, -1]]) {
-    const sw = (side > 0 ? st - 0.5 : 0.5 - st) * (lx > 0 ? 0.3 : -0.3) * B.a;
-    const top = F(lx * B.a, ly, side * B.rw * 0.55), knee = F(lx * B.a + sw * 0.4, ly * 0.45, side * B.rw * 0.55), foot = F(lx * B.a + sw, 0.02, side * B.rw * 0.55);
+    const tr = o.walk != null ? tread(o.walk + fallOf(lx > 0, side), WALK[type] || 0.3) : null;
+    const sw = tr ? tr[0] : (side > 0 ? st - 0.5 : 0.5 - st) * (lx > 0 ? 0.3 : -0.3) * B.a, up = tr ? tr[1] : 0;
+    const top = F(lx * B.a, ly, side * B.rw * 0.55), knee = F(lx * B.a + sw * 0.4 + up * 0.7 * (lx > 0 ? 1 : -0.5), ly * 0.45 + up * 0.6, side * B.rw * 0.55), foot = F(lx * B.a + sw, 0.02 + up, side * B.rw * 0.55);
     const lc = type === 'zebra' ? (side > 0 ? [0.4, 0.39, 0.37] : [0.56, 0.55, 0.52]) : type === 'gnu' ? mul3(col, 0.7) : side > 0 ? mul3(cs, 0.8) : cs;
     strut(out, ...top, ...knee, rl * 1.3, lc, 1, 1, KIND.OTHER);
     strut(out, ...knee, ...foot, rl, lc, 1, 1, KIND.OTHER);
@@ -789,19 +807,22 @@ function beast(out, x, y0, d, fx, fd, type, r, o = {}) {
 }
 // A giraffe: long legs, a back that slopes down from the shoulders, the neck, and the patches.
 // neckK stretches the neck (the dreamlike "logic" dial).
-function giraffe(out, x, y0, d, fx, fd, r, neckK = 1, browse = false) {
+function giraffe(out, x, y0, d, fx, fd, r, neckK = 1, browse = false, walk = null) {
   const F = frame(x, y0, d, fx, fd), col = jitter(C.giraffe, r, 0.06), cs = mul3(col, 0.72), pt = jitter(C.patch, r, 0.1);
   const rl = limb(0.085, d), st = r() - 0.5;
   for (const [lx, ty, side] of [[0.62, 2.35, 1], [-0.62, 2.05, 1], [0.7, 2.35, -1], [-0.56, 2.05, -1]]) {
-    const sw = st * side * (lx > 0 ? 0.3 : -0.3), lc = side > 0 ? cs : col;
-    strut(out, ...F(lx, ty, side * 0.2), ...F(lx + sw * 0.4, ty * 0.48, side * 0.2), rl * 1.35, lc, 2, 1, KIND.OTHER);
-    strut(out, ...F(lx + sw * 0.4, ty * 0.48, side * 0.2), ...F(lx + sw, 0.03, side * 0.2), rl, mix3(lc, C.pale, 0.35), 2, 1, KIND.OTHER);
+    const tr = walk != null ? tread(walk + fallOf(lx > 0, side), WALK.giraffe) : null, up = tr ? tr[1] : 0;
+    const sw = tr ? tr[0] : st * side * (lx > 0 ? 0.3 : -0.3), lc = side > 0 ? cs : col;
+    const ku = lx + sw * 0.4 + up * 0.6 * (lx > 0 ? 1 : -0.5), kh = ty * 0.48 + up * 0.5;
+    strut(out, ...F(lx, ty, side * 0.2), ...F(ku, kh, side * 0.2), rl * 1.35, lc, 2, 1, KIND.OTHER);
+    strut(out, ...F(ku, kh, side * 0.2), ...F(lx + sw, 0.03 + up, side * 0.2), rl, mix3(lc, C.pale, 0.35), 2, 1, KIND.OTHER);
   }
   // the body: a skin of patches and the pale net between them, deep at the shoulder
   const coarse = d > 105 || out.density < 0.55, gi = coarse ? 5 : 7, gj = coarse ? 6 : 8, cream = mix3(col, C.pale, 0.35);
   shadow(out, x, y0, d, 1.3, 0.7);
   hull(out, F, 0.05, 2.52, 1.02, 0.56, 0.4, gi, gj, (i, t, cn, sn) => (cn < -0.7 ? cream : ((i * 3 + Math.floor((Math.atan2(sn, cn) + 3.1416) * gj / 6.2832) * 5) % 7) < 4 ? pt : cream), { slope: 0.26, core: mul3(pt, 0.9), prof: (t) => 1 + 0.22 * smooth(-0.1, 0.8, t), tight: 1.15 });
-  const nL = 2.25 * neckK, nd = browse ? [0.6, 0.8] : [0.4, 0.92], nx0 = 0.82, ny0 = 3.1, np = Math.max(4, Math.round(4 * neckK));
+  const nod = walk != null ? 0.06 * Math.sin(4 * Math.PI * walk) : 0;   // (the neck swings to and fro with the walk)
+  const nL = 2.25 * neckK, nd = browse ? [0.6, 0.8] : walk != null ? [0.5 + nod, 0.87 - 0.5 * nod] : [0.4, 0.92], nx0 = 0.82, ny0 = 3.1, np = Math.max(4, Math.round(4 * neckK));
   for (let i = 0; i < np; i++) {
     const t = (i + 0.5) / np, rr = lerp(0.24, 0.12, t);
     ell(out, ...F(nx0 + nd[0] * nL * t, ny0 + nd[1] * nL * t), (nL / np) * 0.62, rr, rr * 0.8, ...F.dir(nd[0], nd[1], 0), col);
@@ -821,11 +842,12 @@ function elephant(out, x, y0, d, fx, fd, r, o = {}) {
   // the hide: creased, so no two neighbouring pieces quite the same tone
   const hide = (i, t, cn, sn) => mul3(col, 0.9 + 0.07 * ((i * 5 + Math.round((cn + 1) * 2.5) * 3 + Math.round((sn + 1) * 2)) % 4));
   shadow(out, x, y0, d, 2.5, 1.4);
-  for (const [lx, side, sw] of [[0.95, 1, step], [-1.0, 1, -step], [1.05, -1, -step], [-0.9, -1, step]]) {
+  for (const [lx, side, sw0] of [[0.95, 1, step], [-1.0, 1, -step], [1.05, -1, -step], [-0.9, -1, step]]) {
+    const tr = o.walk != null ? tread(o.walk + fallOf(lx > 0, side), WALK.elephant) : null, sw = tr ? tr[0] : sw0, up = tr ? tr[1] : 0;
     const lc = side > 0 ? mul3(cs, 0.82) : mul3(col, 0.8);
-    strut(out, ...F(lx, 1.75, side * 0.48), ...F(lx + sw * 0.4, 0.9, side * 0.48), lr * 1.08, lc, 2, 1, KIND.OTHER);
-    strut(out, ...F(lx + sw * 0.4, 0.9, side * 0.48), ...F(lx + sw, 0.12, side * 0.48), lr, lc, 2, 1, KIND.OTHER);
-    ell(out, ...F(lx + sw + 0.06, 0.12, side * 0.48), 0.34, 0.13, 0.3, ...F.dir(1, 0, 0), mul3(lc, 0.85));        // the foot
+    strut(out, ...F(lx, 1.75, side * 0.48), ...F(lx + sw * 0.4 + up * 0.5, 0.9 + up * 0.5, side * 0.48), lr * 1.08, lc, 2, 1, KIND.OTHER);
+    strut(out, ...F(lx + sw * 0.4 + up * 0.5, 0.9 + up * 0.5, side * 0.48), ...F(lx + sw, 0.12 + up, side * 0.48), lr, lc, 2, 1, KIND.OTHER);
+    ell(out, ...F(lx + sw + 0.06, 0.12 + up, side * 0.48), 0.34, 0.13, 0.3, ...F.dir(1, 0, 0), mul3(lc, 0.85));        // the foot
   }
   hull(out, F, -0.1, 2.22, 1.72, 1.0, 0.86, coarse ? 5 : 7, coarse ? 6 : 8, hide, { core: cs, prof: (t) => 1 + 0.07 * Math.cos(t * 3.4), lift: (t) => 0.1 * Math.cos(t * 3.2) });
   hull(out, F, 1.9, 2.66, 0.68, 0.72, 0.56, coarse ? 3 : 4, 6, (i, t, cn, sn) => mul3(hide(i, t, cn, sn), 1.08), { slope: -0.5, core: col });
@@ -836,7 +858,8 @@ function elephant(out, x, y0, d, fx, fd, r, o = {}) {
     for (const [ex, ey, ea, eb, k] of [[1.35, 3.0, 0.42, 0.34, 1.08], [0.98, 2.7, 0.4, 0.42, 1], [1.5, 2.5, 0.4, 0.4, 0.92], [1.0, 2.2, 0.36, 0.4, 0.94], [1.38, 2.0, 0.34, 0.34, 0.86], [0.72, 2.45, 0.2, 0.5, 1.12]])
       ell(out, ...F(ex, ey, side * (0.7 + (1.5 - ex) * 0.22)), ea, eb, 0.05, ...F.dir(1, 0, side * 0.2), mul3(ec, k));
   }
-  const tr = o.up ? [F(2.4, 2.4), F(2.85, 2.3), F(3.1, 2.8), F(3.0, 3.35), F(2.8, 3.6)] : [F(2.4, 2.4), F(2.66, 1.75), F(2.7, 1.1), F(2.6, 0.55), F(2.38, 0.28)];
+  const sway = o.walk != null ? 0.16 * Math.sin(2 * Math.PI * o.walk) : 0;                        // the trunk swings as it walks
+  const tr = o.up ? [F(2.4, 2.4), F(2.85, 2.3), F(3.1, 2.8), F(3.0, 3.35), F(2.8, 3.6)] : [F(2.4, 2.4), F(2.66 + 0.3 * sway, 1.75), F(2.7 + 0.7 * sway, 1.1), F(2.6 + 1.1 * sway, 0.55), F(2.38 + 1.4 * sway, 0.28)];
   poly(out, tr, limb(0.23, d), limb(0.1, d), col, KIND.OTHER, 2);
   if (!o.calf) for (const side of [-1, 1]) poly(out, [F(2.22, 2.0, side * 0.27), F(2.62, 1.66, side * 0.33), F(3.0, 1.7, side * 0.34)], limb(0.07, d), limb(0.04, d), C.ivory, KIND.OTHER, 2);
   poly(out, [F(-1.72, 2.5), F(-1.86, 1.9), F(-1.84, 1.3)], limb(0.05, d), limb(0.04, d), cs, KIND.OTHER, 1);
@@ -901,91 +924,6 @@ function person(out, x, y0, d, fx, fd, r, o = {}) {
   strut(out, ...F(0.05, 1.42, -0.2), ...F(0.22, 1.0, -0.26), limb(0.045, d), C.skin, 2, 1, KIND.OTHER);
   ell(out, ...F(0.02, 1.66, 0), 0.11, 0.13, 0.11, 0, 1, 0, C.skin);
   if (!o.noStaff) strut(out, ...F(0.3, 0.02, -0.26), ...F(0.24, 2.0, -0.26), limb(0.02, d), [0.4, 0.32, 0.22], 3, 1, KIND.OTHER);
-}
-// How a bird on the wing (span Sp m, its middle at chunk-local x, y and distance d, flying dir along
-// the line) sits in the air, from its own height and distance (no draw from the rng): a heading
-// yaw0 to yaw1 radians off the line either way, a slight bank either way, and its wings' plane
-// turned tau further towards the window than level. From the window, below and well out, a level
-// bird flying along the line is edge on: its wings end on, and the body was all it showed.
-// P(a, e, sg, c): the point a along the heading, e out along wing sg (-1, 1) and c up from the
-// wings' plane (default: up in a V of dh radians), all shares of the span; q lays a splat along
-// the heading, qd(A, B) along the way from A to B.
-function birdPose(x, y, d, dir, Sp, dh, yaw0, yaw1, tau) {
-  const h1 = ((Math.sin(y * 12.9898 + d * 78.233) * 43758.5453) % 1 + 1) % 1, h2 = ((Math.sin(y * 39.346 + d * 11.135) * 24634.6345) % 1 + 1) % 1;
-  const yaw = (yaw0 + (yaw1 - yaw0) * h1) * (h2 < 0.5 ? 1 : -1), bank = (((h1 * 7.31 + h2 * 3.7) % 1) - 0.5) * 0.3;
-  const cb = Math.cos(bank), sb = Math.sin(bank), ct = Math.cos(tau), st = Math.sin(tau);
-  const R = (v) => [v[0], v[1] * ct + v[2] * st, v[2] * ct - v[1] * st];                // (the turn towards the window)
-  const h = [dir * Math.cos(yaw), 0, Math.sin(yaw)];
-  const f = R(h), s = R([-h[2] * cb, sb, h[0] * cb]), u = R([h[2] * sb, cb, -h[0] * sb]);
-  const td = Math.tan(dh), z = -d;
-  const P = (a, e, sg, cc = e * td) => [x + (f[0] * a + s[0] * sg * e + u[0] * cc) * Sp, y + (f[1] * a + s[1] * sg * e + u[1] * cc) * Sp, z + (f[2] * a + s[2] * sg * e + u[2] * cc) * Sp];
-  const qd = (A, B) => { const v = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], l = Math.hypot(...v) || 1; return quatXTo(v[0] / l, v[1] / l, v[2] / l); };
-  return { P, q: quatXTo(f[0], f[1], f[2]), qd };
-}
-// A big bird soaring (FLIGHT.SOAR), drawn in three dimensions like the raptors show's birds: a slim
-// body with its head and tail along the heading, each wing an arm two pieces deep (the lining in
-// front, the flight feathers behind) and a hand ending in splayed dark fingers, held in a shallow V
-// and posed by birdPose. Sp is the span drawn. o: body, lining, wing, tip, head and tail colours;
-// chord (the arm's depth, a share of the span), fingers, dh (the V), sweep (how far the hand is
-// swept back: a kite's angled wing), fork (a forked tail), slim (the body's breadth). The wing
-// pieces carry a lift in proportion to their distance out, which the shader's two slow beats use.
-function soarBird(out, x, y, d, dir, Sp, o) {
-  const Kd = KIND.OTHER, FL = FLIGHT.SOAR, { P, q, qd } = birdPose(x, y, d, dir, Sp, o.dh, 0.95, 1.35, 0.45);
-  const ch = o.chord, sw = o.sweep || 0, bw = o.slim || 0.036;
-  flyBody(out, ...P(-0.02, 0, 1), 0.085 * Sp, bw * Sp, o.body, q, Kd, FL);
-  flyBody(out, ...P(0.15, 0, 1, 0.005), 0.034 * Sp, 0.6 * bw * Sp, o.head, q, Kd, FL);
-  if (o.fork) for (const sg of [-1, 1]) { const A = P(-0.15, 0.004, sg, 0), B = P(-0.36, 0.028, sg, 0); flyBody(out, (A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2, 0.065 * Sp, 0.016 * Sp, o.tail, qd(A, B), Kd, FL); }
-  else flyBody(out, ...P(-0.19, 0, 1), 0.05 * Sp, 0.7 * bw * Sp, o.tail, q, Kd, FL);
-  const wing = (A, B, r, col, eMid) => flyWing(out, ...A, ...B, limb(r * Sp, d), col, 1, (A[1] + B[1]) / 2 - 0.35 * eMid * Sp, Kd, FL);
-  for (const sg of [-1, 1]) {
-    const wa = 0.04 + sw * 0.3;                                                          // the wrist (forward on a kite)
-    wing(P(0.35 * ch, 0.03, sg), P(0.35 * ch + sw * 0.15, 0.14, sg), 0.19 * ch, o.lining, 0.09);
-    wing(P(0.35 * ch + sw * 0.15, 0.13, sg), P(wa, 0.26, sg), 0.18 * ch, o.lining, 0.2);
-    wing(P(-0.55 * ch, 0.05, sg), P(-0.5 * ch + sw * 0.2, 0.26, sg), 0.2 * ch, o.wing, 0.15);
-    wing(P(wa - 0.35 * ch, 0.25, sg), P(-0.05 - sw, 0.39, sg), 0.21 * ch, o.wing, 0.32);
-    for (let k = 0; k < o.fingers; k++) {                                                // the fingers, splayed
-      const g = (k - (o.fingers - 1) / 2) / o.fingers;
-      wing(P(-0.035 - sw + 0.06 * g, 0.37, sg), P(-0.045 - 1.3 * sw + 0.2 * g, 0.5 - 0.05 * Math.abs(g), sg), 0.008, o.tip, 0.44);
-    }
-  }
-}
-// A soaring vulture (white-backed): broad dark wings with pale linings in a shallow V, fingered,
-// a short tail. S is its scale (the span is 2.6 S, as it was).
-function vulture(out, x, y, d, dir, S) {
-  soarBird(out, x, y, d, dir, 2.6 * S, { body: [0.3, 0.24, 0.18], lining: [0.6, 0.54, 0.44], wing: [0.2, 0.15, 0.11], tip: [0.07, 0.06, 0.05], head: [0.5, 0.44, 0.38], tail: [0.16, 0.12, 0.1], chord: 0.17, fingers: 4, dh: 0.1 });
-}
-// A bird on the wing that flaps: a stork in a skein (FLIGHT.STEADY: white, black flight feathers,
-// the neck out with a red bill and red legs trailing) or a small bird in a flock (queleas, BURST).
-// A slim body with head and tail along a heading near the line's (birdPose, 15 to 30 degrees off),
-// each wing an arm and a hand drawn UP (the beat drops each piece 1.7 times its height above the
-// root and brings it back). S is its scale (the span is 1.7 S, as it was).
-function flier(out, x, y, d, dir, S, col, wing, flight) {
-  const Sp = 1.7 * S, K = KIND.OTHER, stork = flight === FLIGHT.STEADY;
-  const { P, q } = birdPose(x, y, d, dir, Sp, 0.55, 0.26, 0.52, 0.3);
-  // (each wing piece lifted 0.55 of its distance out above the root, whatever the bank)
-  const piece = (a0, e0, a1, e1, sg, r, c) => { const A = P(a0, e0, sg), B = P(a1, e1, sg); flyWing(out, ...A, ...B, limb(r * Sp, d), c, 1, (A[1] + B[1]) / 2 - 0.55 * (e0 + e1) / 2 * Sp, K, flight); };
-  if (stork) {
-    const red = [0.66, 0.24, 0.18];
-    flyBody(out, ...P(0, 0, 1), 0.085 * Sp, 0.03 * Sp, col, q, K, flight);
-    flyBody(out, ...P(0.17, 0, 1, -0.005), 0.075 * Sp, 0.016 * Sp, col, q, K, flight);       // the neck and head
-    flyBody(out, ...P(0.28, 0, 1, -0.012), 0.035 * Sp, 0.008 * Sp, red, q, K, flight);       // the bill
-    flyBody(out, ...P(-0.14, 0, 1), 0.04 * Sp, 0.02 * Sp, col, q, K, flight);                // the tail
-    flyBody(out, ...P(-0.25, 0, 1, -0.012), 0.07 * Sp, 0.008 * Sp, red, q, K, flight);       // the legs trailing
-    for (const sg of [-1, 1]) {
-      piece(0.035, 0.03, 0.03, 0.25, sg, 0.026, col);                                    // the white arm
-      piece(-0.05, 0.05, -0.05, 0.25, sg, 0.024, wing);                            // black flight feathers behind it
-      piece(-0.01, 0.24, -0.04, 0.42, sg, 0.026, wing);                            // the black hand
-      for (const g of [-0.25, 0.25]) piece(-0.03 + 0.04 * g, 0.4, -0.04 + 0.16 * g, 0.5, sg, 0.007, wing);   // fingers
-    }
-  } else {
-    flyBody(out, ...P(0, 0, 1), 0.12 * Sp, 0.045 * Sp, col, q, K, flight);
-    flyBody(out, ...P(0.2, 0, 1, 0.01), 0.045 * Sp, 0.035 * Sp, col, q, K, flight);           // the head
-    flyBody(out, ...P(-0.24, 0, 1), 0.07 * Sp, 0.022 * Sp, mul3(col, 0.85), q, K, flight);   // the tail
-    for (const sg of [-1, 1]) {
-      piece(0.02, 0.04, -0.01, 0.24, sg, 0.05, wing);                              // the arm
-      piece(-0.01, 0.23, -0.08, 0.48, sg, 0.03, mul3(wing, 0.8));                  // the hand, pointed
-    }
-  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1059,17 +997,6 @@ function* burnThings(ctx, out, W, dLo, dHi, night) {
       else { const rs = (0.25 + 0.5 * sz) * (1 + d / 200); facetRock(out, x, y0, d, rs * 1.3, rs * 0.8, rs, { color: jitter([0.3, 0.27, 0.25], r2, 0.1), rng: r2, n: Math.round(14 * clamp(out.density, 0.5, 1.5)), sides: 6, slab: 0.1, lichen: 0, cracks: 0, kind: KIND.ROCK, sink: 0.2 * rs }); }
       if (out.due()) yield;
     }
-  }
-}
-// A black kite quartering the burn: long angled wings (the hand swept back from a forward wrist),
-// a long forked tail, a pale head (FLIGHT.SOAR). S is its scale (the span is 2.35 S, as it was).
-function kite(out, x, y, d, dir, S) {
-  soarBird(out, x, y, d, dir, 2.35 * S, { body: [0.3, 0.2, 0.12], lining: [0.34, 0.24, 0.15], wing: [0.24, 0.17, 0.11], tip: [0.07, 0.06, 0.05], head: [0.56, 0.5, 0.42], tail: [0.34, 0.22, 0.13], chord: 0.11, fingers: 3, dh: 0.05, sweep: 0.05, fork: 1, slim: 0.03 });
-}
-function kites(ctx, out, W, wx, d, r, n) {
-  for (let k = 0; k < n; k++) {
-    const fc = flightCell(wx + (k - (n - 1) / 2) * 48), fd = clamp(d + (r() - 0.5) * 40, ctx.zNear + 4, 116);
-    kite(out, fc.wx - ctx.x0 + (r() - 0.5) * 8, W.H(fc.wx, fd) + 9 + 14 * r(), fd, fc.dir, 2.5);
   }
 }
 // A fire on the ground: a few tongues of light and the glow it throws around.
@@ -1221,15 +1148,15 @@ function* kopjes(ctx, out, W, dLo, dHi) {
 // ---------------------------------------------------------------------------------------------
 const PC = 160;
 const TABLE = [
-  /* PLAIN   */ [['zebra', 2], ['gnu', 2.6], ['gazelle', 2], ['giraffe', 0.9], ['baobab', 0.8], ['mounds', 1.3], ['eles', 0.8], ['truck', 0.6], ['vultures', 0.9], ['', 0.8]],
+  /* PLAIN   */ [['zebra', 2], ['gnu', 2.6], ['gazelle', 2], ['giraffe', 0.9], ['baobab', 0.8], ['mounds', 1.3], ['eles', 0.8], ['truck', 0.6], ['', 1.7]],
   /* WOOD    */ [['giraffe', 3.2], ['eles', 1.8], ['gazelle', 1.6], ['zebra', 1], ['mounds', 1], ['', 0.8]],
   /* RIVER   */ [['crossing', 1.5], ['hippos', 2], ['drink', 1.7], ['storks', 1.4], ['giraffe', 0.6], ['', 0.6]],
-  /* KOPJE   */ [['gazelle', 1.6], ['baobab', 1.2], ['zebra', 1], ['mounds', 0.8], ['vultures', 0.8], ['', 1.6]],
+  /* KOPJE   */ [['gazelle', 1.6], ['baobab', 1.2], ['zebra', 1], ['mounds', 0.8], ['', 2.4]],
   /* WATER   */ [['zebra', 2], ['gnu', 2], ['eles', 1.4], ['gazelle', 1], ['giraffe', 0.7], ['', 0.8]],
   /* VILLAGE */ [['cattle', 2.6], ['baobab', 1.2], ['people', 1], ['truck', 1.4], ['', 1.2]],
   /* BURN    */ [['storks', 2.2], ['gazelle', 1.6], ['smoke', 1.6], ['zebra', 0.6], ['mounds', 0.6], ['', 1.4]],
 ];
-const ROOM = { zebra: [40, 18], gnu: [48, 20], gazelle: [34, 16], giraffe: [8, 8], baobab: [9, 9], mounds: [10, 8], eles: [26, 14], truck: [8, 6], cattle: [30, 14], people: [8, 6], storks: [20, 10], crossing: [40, 34], hippos: [14, 8], drink: [20, 8], smoke: [6, 6], vultures: [0, 0] };
+const ROOM = { zebra: [40, 18], gnu: [48, 20], gazelle: [34, 16], giraffe: [8, 8], baobab: [9, 9], mounds: [10, 8], eles: [26, 14], truck: [8, 6], cattle: [30, 14], people: [8, 6], storks: [20, 10], crossing: [40, 34], hippos: [14, 8], drink: [20, 8], smoke: [6, 6] };
 function placeIn(W, i) {
   return cache(W.places, i, () => {
     const r = makeRng(hashInts(W.ws, 5101, i));
@@ -1255,7 +1182,6 @@ function placeIn(W, i) {
       if (type === 'truck') { if (rd > 200) return null; d = rd; } else d = rd + 14 + 70 * dd;
       for (const b of s.bomas) if (Math.abs(wx - b.x) < b.r + 40 && Math.abs(d - b.d) < b.r + 20) return null;
     } else if (type === 'truck') d = 40 + 14 * dd;
-    if (type === 'vultures') d = 50 + 60 * dd;
     const rm = ROOM[type];
     return { type, x: wx, d, seed, rx: rm[0], rd: rm[1], kind: s.kind };
   });
@@ -1316,7 +1242,6 @@ function* places(ctx, out, W) {
     } else if (t === 'storks') {
       const n = 4 + Math.floor(r() * 5);
       for (let k = 0; k < n; k++) { const sx = x + (r() - 0.5) * 34, sd = d + (r() - 0.5) * (p.kind === K.RIVER ? 3 : 16), y = W.H(ctx.x0 + sx, sd); wader(magOut(out, sx, y, -sd, BIG.stork, FL), sx, y, sd, r() < 0.5 ? 1 : -1, r); }
-      if (p.kind === K.BURN) kites(ctx, out, W, p.x, d, r, 2 + Math.floor(r() * 2));
     } else if (t === 'hippos') {
       const n = 3 + Math.floor(r() * 5), wy = W.H(p.x, d);
       for (let k = 0; k < n; k++) { const hx = x + (r() - 0.5) * 24, hd = d + (r() - 0.5) * 10; hippo(magOut(out, hx, wy, -hd, BIG.hippo * (0.8 + 0.3 * r()), FL), hx, wy, hd, r() < 0.5 ? 1 : -1, r, k === 0); }
@@ -1338,9 +1263,6 @@ function* places(ctx, out, W) {
       burntLog(out, x + 5, ly, ld, 9 + 3 * r(), r, true, night);
       smoke(out, x + 6, ly + 0.5, ld + 1, 15, r, 9, 0.55);
       if (night) fire(out, x + 4, ly, ld - 0.5, 0.9, r, true);
-      kites(ctx, out, W, p.x, d, r, 2);
-    } else if (t === 'vultures') {
-      for (let k = 0; k < 3; k++) { const fc = flightCell(p.x + (k - 1) * 48), fd = d + 20 * (k - 1) * (r() - 0.3); if (fd >= ctx.zNear && fd < 118) vulture(out, fc.wx - ctx.x0 + (r() - 0.5) * 8, W.H(fc.wx, fd) + 20 + 22 * r(), fd, fc.dir, BIG.vulture); }
     }
     if (out.due()) yield;
   }
@@ -1387,26 +1309,9 @@ function* panLife(ctx, out, W) {
     }
     for (let i = 0; i < 4; i++) { const u = -0.2 + 0.9 * r(), sx = x + u * p.rx, sd = edge(u, -0.8 + 0.2 * r()); wader(magOut(out, sx, wy - 0.2, -sd, BIG.stork, FL), sx, wy - 0.2, sd, r() < 0.5 ? 1 : -1, r); }
     if (r() < 0.7) for (let i = 0; i < 3; i++) { const hx = x + (r() - 0.5) * p.rx * 0.8, hd = p.d + (r() - 0.5) * p.rd * 0.5; hippo(magOut(out, hx, wy, -hd, BIG.hippo, FL), hx, wy, hd, r() < 0.5 ? 1 : -1, r, i === 0); }
-    // storks on the wing over the water (a short skein, FLIGHT.STEADY)
-    const fc = flightCell(p.x + 60);
-    for (let i = 0; i < 4; i++) { const fd = Math.min(112, p.d - 10 + 6 * i); flier(out, fc.wx - ctx.x0 - fc.dir * i * 4.5, wy + 16 + 1.5 * i, fd, fc.dir, 2.6, C.white, [0.12, 0.12, 0.13], FLIGHT.STEADY); }
     if (out.due()) yield;
   }
 }
-// Flocks of small birds low over the grass (queleas): a ball of them in one flight cell.
-const BC = 420;
-function* flocks(ctx, out, W) {
-  for (const { i } of cellsAround(ctx, BC, 30)) {
-    const r = makeRng(hashInts(W.ws, 5401, i));
-    if (r() > 0.42) continue;
-    const fc = flightCell((i + 0.2 + 0.6 * r()) * BC), d = 40 + 60 * r(), n = 10 + Math.floor(r() * 14);
-    if (d < ctx.zNear || d >= ctx.zFar) continue;
-    const y0 = W.H(fc.wx, d) + 5 + 9 * r();
-    for (let k = 0; k < n; k++) flier(out, fc.wx - ctx.x0 + (r() - 0.5) * 18, y0 + (r() - 0.5) * 5, d + (r() - 0.5) * 12, fc.dir, 1.5, [0.2, 0.16, 0.13], [0.3, 0.24, 0.18], FLIGHT.BURST);
-    if (out.due()) yield;
-  }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Trees: candidates in cells of world x, kept by how wooded the country is where they fall
 // ---------------------------------------------------------------------------------------------
@@ -1714,7 +1619,6 @@ function* near(ctx0, emit) {
   for (const k of [Math.floor(ctx.x0 / SEG) - 1, Math.floor(ctx.x0 / SEG), Math.floor(ctx.x0 / SEG) + 1]) {
     for (const b of seg(W, k).bomas) if (b.x + b.r + 8 > ctx.x0 && b.x - b.r - 8 < ctx.x0 + ctx.length && b.d < hi) yield* boma(ctx, out, W, b, night);
   }
-  yield* flocks(ctx, out, W);
   out.limit = Math.max(out.n, N * 0.2) + N * 0.24;
   yield* kopjes(ctx, out, W, lo, hi);
   out.limit = Math.max(out.n, N * 0.3) + N * 0.3;
@@ -1761,6 +1665,36 @@ function* far(ctx0, emit) {
   yield* fillGround(ctx, out, { power: 1.0, cover: 2.6, maxR: 0.03, slope: false, color: groundColor(W) });
 }
 
+// One frame of a party on the move, about its own middle and heading along dir (traffic.js): drawn by
+// the same hands as the herds that stand, with the legs at `phase` of the stride.
+const WALK_D = 31;
+function walkers(kind, seed, phase, dir) {
+  const list = [], r = makeRng(seed), d0 = WALK_D;
+  const out = (x, y, z, sx, sy, sz, cr, cg, cb, o = 1, qx = 0, qy = 0, qz = 0, qw = 1) => { list.push([x, y, z + d0, sx, sy, sz, cr, cg, cb, o, qx, qy, qz, qw]); return true; };
+  out.due = () => false; out.left = () => 1e6; out.density = 1; out.detailK = 0.8; out.n = 0; out.limit = Infinity;
+  out.ctx = { x0: 0, length: 1e6, rng: r, count: 1, layer: 'near' };
+  out.q = (x, y, z, sx, sy, sz, c, o, q) => out(x, y, z, sx, sy, sz, c[0], c[1], c[2], o, q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[3] : 1);
+  const file = (n, gap, wide, each) => {
+    for (let k = 0; k < n; k++) { const own = r(), x = dir * ((n - 1) / 2 - k) * gap + (r() - 0.5) * gap * 0.3, d = d0 + (r() - 0.5) * wide; each(k, x, d, phase + own); }
+  };
+  if (kind === 'elephants') {
+    const n = 4 + Math.floor(r() * 2), small = 1 + Math.floor(r() * 2);
+    // (a calf takes two strides to its mother's one, close behind her)
+    file(n, 8.6, 1, (k, x, d, ph) => { const calf = k === small, s = BIG.elephant * (calf ? 0.5 : k ? 0.82 + 0.16 * r() : 1); elephant(magOut(out, x + (calf ? dir * 1.6 : 0), 0, -d, s), x + (calf ? dir * 1.6 : 0), 0, d, dir, 0, r, { calf, walk: calf ? 2 * ph : ph }); });
+  } else if (kind === 'giraffes') {
+    const n = 2 + Math.floor(r() * 2);
+    file(n, 9.5, 1.5, (k, x, d, ph) => { const young = k === 2; giraffe(magOut(out, x, 0, -d, BIG.giraffe * (young ? 0.66 : 1)), x, 0, d, dir, 0, r, 1, false, young ? 2 * ph : ph); });
+  } else if (kind === 'truck') {
+    for (const _ of truck(out, 0, 0.1, d0, dir, r, 0.16, false)) void _;
+    for (let i = 0; i < list.length; i++) { const s = list[i]; for (const j of [0, 1, 2, 3, 4, 5]) s[j] *= BIG.truck; }
+    dust(out, 0, 0, d0, dir, r, 9);
+  } else {
+    const n = kind === 'gnu' ? 8 + Math.floor(r() * 3) : 5 + Math.floor(r() * 3);
+    file(n, kind === 'gnu' ? 4.9 : 5.4, 2.4, (k, x, d, ph) => { const foal = k > 0 && r() < 0.18; beast(magOut(out, x, 0, -d, BIG[kind] * (foal ? 0.6 : 1)), x, 0, d, dir, 0, kind, r, { walk: foal ? 2 * ph : ph }); });
+  }
+  return list;
+}
+
 export const savannahBiome = {
   name: 'savannah',
   palette: PAL,
@@ -1777,6 +1711,20 @@ export const savannahBiome = {
   generators: { trackside, near, mid, far },
   // where a show should stand here: this scenery's own ground (events.js)
   ground: (wx, d, terrain) => world({ terrain }).H(wx, d),
+  // what walks and drives past (traffic.js)
+  traffic: {
+    kinds: {
+      elephants: { w: 3, v: [1.6, 2.3], len: 40, stride: (2 * WALK.elephant / STANCE) * BIG.elephant, steps: 16 },
+      giraffes: { w: 2, v: [2.2, 2.9], len: 26, stride: (2 * WALK.giraffe / STANCE) * BIG.giraffe, steps: 16 },
+      zebra: { w: 3, v: [2.0, 2.7], len: 36, stride: (2 * WALK.zebra / STANCE) * BIG.zebra, steps: 12 },
+      gnu: { w: 3, v: [2.1, 2.8], len: 48, stride: (2 * WALK.gnu / STANCE) * BIG.gnu, steps: 12 },
+      truck: { w: 1.3, v: [9, 12], len: 30 },
+    },
+    gap: [90, 270],
+    // (two lanes between the pole line and the first of the trees, the road, the river and the pan)
+    lane: (wx, dir, terrain) => { const d = WALK_D + (dir > 0 ? 2.3 : -2.3) + 0.8 * Math.sin(wx / 37), y = world({ terrain }).H(wx, d); return { d, y }; },
+    build: walkers,
+  },
 };
 
 // ---------------------------------------------------------------------------------------------
